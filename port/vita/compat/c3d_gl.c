@@ -868,13 +868,21 @@ static void vbo_drop(int i)
 	s_vbo_last = 0;
 }
 
+// A block going back to the heap takes every buffer object made from inside it, not only the one at
+// its start: the maps past 65536 vertices (cc44, cc45, cd11 in the town, ma49, ob01) bind each batch
+// at its own vertex (main.c draw_room_group), and those copies outlived the tile, ready to be drawn
+// in place of whatever the heap put at the same address next.
 void c3d_buf_forget(const void* adr)
 {
-	for (int i = 0; i < s_nvbo; i++)
-		if (s_vbo[i].ptr == adr) {
-			vbo_drop(i);
-			return;
-		}
+	const u8* base;
+	u32 size;
+	if (!c3d_linear_block(adr, &base, &size))
+		base = adr, size = 1;
+	for (int i = 0; i < s_nvbo;)
+		if (s_vbo[i].ptr >= base && s_vbo[i].ptr < base + size)
+			vbo_drop(i);                 // moves the last one into i
+		else
+			i++;
 }
 
 // The buffer object holding need bytes from ptr, bound to target

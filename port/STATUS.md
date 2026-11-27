@@ -448,6 +448,7 @@ Ordered by weight. Each line names where the work starts.
   covers the far half-loaded geometry that showed through with the test, and costs less. The test
   is the Debug tab's Map Test (it was SELECT + L). The test everywhere but the open areas, with 0x476ff0's
   places, was tried (2026-11-24, room 312 and the parking lot's first scene) and taken back by the owner.
+- Vertex copies on the PS Vita (`port/vita/compat/c3d_gl.c` `c3d_buf_forget`): a buffer the layer had copied for the GPU went with its block only when it began at the block's start. The maps past 65536 vertices (the town's cc44, cc45 and cd11, ma49, ob01) bind each batch at its own vertex, so those copies outlived the tile and could be drawn for whatever the heap put at that address next. Now every copy made from inside a freed block goes with it. Found while looking for the white flashes in the distance in the fogged town (#13, item 04); whether it is their cause is not known. Not run on a console.
 - Controls (`move.c`, `combat.c`, `main.c`): the arms' aim pitch and the shotgun's three aim heights
   (0x535a90); the swing lunges (0x558830 per-frame speeds) and the combo window (0x544ac0);
   0x1fba908/0x1fba904 bit 0x40 freeing the gait mid-attack (the port keeps it for the whole attack);
