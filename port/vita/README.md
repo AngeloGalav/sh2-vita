@@ -83,7 +83,8 @@ used to check the picture. What is open, roughly in order:
    Enhanced Edition's sheet when present (`ui.py`).
 3. `C3D_SyncDisplayTransfer` and `C3D_SyncTextureCopy` do nothing yet: the game-over still
    (`gameover.c`) is black and the screenshot (`main.c`) is empty.
-4. Resolution: 960 x 544, the display's own, at a locked 30 fps (`main.c`, `C3D_FrameEnd`). The
+4. Resolution: 960 x 544, the display's own, capped at 30 fps or, with Options > System > FPS Cap, 60
+   (`main.c`, `C3D_FrameEnd`). The
    2x2 target (always on, `supersample.c`) is made at that size with the game's viewports scaled
    (`C3D_RenderTargetCreate`, `C3D_SetViewport`), and `C3D_AspectRatioTop` is the display's shape,
    so the 3D is 16:9 (the scenes' 4:3 framing kept by the EE's ReduceCutsceneFOV, `demo.c`). The 2D,

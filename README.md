@@ -20,12 +20,12 @@ sh2-vita plays Silent Hill 2 from the PC version's own data, as native code on t
 ## What it does
 
 - The main scenario (*Letter from Silent Heaven*) and *Born From a Wish*, with the movies, the scenes' voices and the subtitles
-- Runs at the display's 960 x 544, at a steady 30 fps in most of the game
+- Runs at the display's 960 x 544, at a steady 30 fps in most of the game (60 can be chosen in the options, where the console keeps up)
 - Single-screen menus: title, pause, items, options, save and load, map, drawn after the original game's
 - Enemies, combat, camera and puzzles ported from the PC's code, compared with the original game running side by side
 - The Enhanced Edition's fixes, high resolution font, art, maps and picture set, and its soft shadows
 - Textures in DXT straight from the PC's pixels, with their mipmaps
-- The fog drawn on a smaller target, with a choice of detail in the options
+- The fog drawn on a smaller target, with a choice of detail in the options, and only where the original has it. Inside it is off by default; *Indoor Fog*, *Complex* brings it back, hidden behind the walls
 - Saves from the PC version, converted with `tools/pcsave.py` ([how](port/vita/README.md#saves-from-the-pc))
 
 ## Install
