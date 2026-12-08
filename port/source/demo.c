@@ -1651,6 +1651,20 @@ static bool player_kind(int kind)
 	return (kind >= 0x100 && kind <= 0x103) || (kind == 0x106 && prog_chapter() == 1);
 }
 
+// The scene characters that have a copy behind the mirror: the stage program makes one of kind + 0x20
+// for each (0x48fcc0), and 0x541060 (James, hhh Maria), 0x540890 (Angela) and 0x53b990 (props) place it
+// across the room's plane. EvProgAngelaWithKnife (0x598180, knife_agl): James, Angela, the knife and the
+// photo; EvProgWishStart (0x5740c0, geki): Maria and the gun; EvProgPrologueInToilet (0x5a1670): James.
+// The player's own copy (0x546110) covers James in the other scenes.
+static bool mirror_kind(int kind)
+{
+	switch (S.h->demo_no) {
+	case 0x12: return kind == 0x103 || kind == 0x107 || kind == 0x423 || kind == 0x424;
+	case 0x63: return kind == 0x106 || kind == 0x440;
+	}
+	return player_kind(kind);
+}
+
 // 0x546550 sets the plane by room (0x495220); 0x546110 keeps a second James at the mirrored position.
 // Stand-ins: that copy only mirrors his position and negates his yaw, where this reflects the whole
 // model, so his sides come out as a mirror's would; the floors that reflect (axis 1: rooms 0x25, 0x26,
@@ -1902,7 +1916,7 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 			char_shadow(dc, &model, p);
 		chr_draw(dc->model, uBones);
 		C3D_Mtx reflect;
-		if (player_kind(kind) && demo_mirror(p, &reflect)) {   // Maria too, in Born From a Wish (0xd5)
+		if (mirror_kind(kind) && demo_mirror(p, &reflect)) {
 			C3D_Mtx mirrored, mmv;
 			Mtx_Multiply(&mirrored, &reflect, &model);
 			Mtx_Multiply(&mmv, view, &mirrored);

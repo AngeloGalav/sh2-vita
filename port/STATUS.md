@@ -637,6 +637,10 @@ Not run on a console.
 James' reflection (`demo.c` `demo_mirror`, 0x546550, 0x546110): the rooms with a wall mirror only, by
 reflecting his whole model where the PC mirrors his position and yaw; no weapon in it, no reflecting
 floors, no copy of his lamp (0x546280). Not run on a console.
+In scenes the stage program makes the mirror copies (kind + 0x20 through 0x48fcc0, placed by 0x541060,
+0x540890, 0x53b990): the scene draws them for exactly those kinds (`demo.c` `mirror_kind`). Angela's
+knife scene (0x598180, room 109, #14) had James alone in the mirror; Angela, the knife and the photo are
+in it now, and in Born From a Wish's opening (0x5740c0) the gun with Maria. Not run on a console.
 
 ### 5. Smaller things
 
