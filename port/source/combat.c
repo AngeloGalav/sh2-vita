@@ -2694,6 +2694,18 @@ void combat_draw_weapon(int uBones)
 	draw_flash(uBones);
 }
 
+// 0x48fed0: in the rooms with a mirror (0x493430 sets 0x934d94 bit 0x10 for rooms 1, 0x24, 0xd5) the
+// weapon has a copy behind it too, kind 0x820 + the weapon, beside James' (0x120 / 0x121). Drawn with
+// the mirrored model-view main.c has set; the weapon only, no muzzle flash.
+void combat_draw_weapon_mirrored(int uBones)
+{
+	if (!s_ok || !s_wmodel_ok || demo_active())
+		return;
+	chr_set_mirrored(true);
+	chr_draw(&s_wmodel, uBones);         // skin already taken from his hand by combat_draw_weapon
+	chr_set_mirrored(false);
+}
+
 void combat_weapon_shadow(const float pos[3], float yaw, const float* light)
 {
 	if (!s_ok || !s_wmodel_ok || demo_active())

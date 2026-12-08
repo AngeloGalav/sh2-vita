@@ -83,6 +83,7 @@ bool combat_james_free(void);
 // The clip combat plays (an id that changes with it) and how long to crossfade into it.
 int combat_james_clip(float* blend);
 // After chr_draw(james): the plank on his right hand (same model view and skinning program).
+void combat_draw_weapon_mirrored(int uBones);   // its copy in a wall mirror (0x48fed0)
 void combat_draw_weapon(int uBones);
 // After combat_draw_weapon: the weapon's shadow from James' light (0x5a5c70 copies his light block
 // for it; shadow_cast_james), the plank's wp_kakuzai.kg1 and the rest that have one.

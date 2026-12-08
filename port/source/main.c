@@ -2913,20 +2913,24 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 	shadow_cast_james(&s_james, jat, s_yaw, s_chrflash.room ? s_chrflash.pos : NULL);
 	combat_set_parts(move_last()->state);
 	chr_draw(&s_james, s_uBones);
-	{
-		C3D_Mtx reflect;
-		if (s_state == ST_GAME && s_cam.mode == CAM_PLAYER && demo_mirror(jat, &reflect)) {
-			C3D_Mtx mirrored, mmv;
-			Mtx_Multiply(&mirrored, &reflect, &model);
-			Mtx_Multiply(&mmv, view, &mirrored);
-			C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mmv);
-			chr_set_mirrored(true);
-			chr_draw(&s_james, s_uBones);
-			chr_set_mirrored(false);
-			C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mv);
-		}
+	C3D_Mtx reflect, mmv;
+	bool mirror = s_state == ST_GAME && s_cam.mode == CAM_PLAYER && demo_mirror(jat, &reflect);
+	if (mirror) {
+		C3D_Mtx mirrored;
+		Mtx_Multiply(&mirrored, &reflect, &model);
+		Mtx_Multiply(&mmv, view, &mirrored);
+		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mmv);
+		chr_set_mirrored(true);
+		chr_draw(&s_james, s_uBones);
+		chr_set_mirrored(false);
+		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mv);
 	}
 	combat_draw_weapon(s_uBones);
+	if (mirror) {                          // the weapon's copy (0x48fed0, kind 0x820 + weapon)
+		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mmv);
+		combat_draw_weapon_mirrored(s_uBones);
+		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mv);
+	}
 	combat_weapon_shadow(jat, s_yaw, s_chrflash.room ? s_chrflash.pos : NULL);
 	if (s_state == ST_GAME) {
 		enemy_draw(view, s_uSkinModelView, s_uBones, stereo_eye() ? 0.0f : s_anim_dt);
