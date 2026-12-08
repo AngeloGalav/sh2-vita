@@ -2104,17 +2104,25 @@ static int s_fog_stage = -1;
 // 0x476ff0: the layer runs (0x489d20, 0x489b90) in the open areas (0x494d80: glb 1..4 and 0x11) while the
 // room is light (0x47b1f0, gFlashlightAvailable - 1: the record's dark flag), and on the maps 0x476870
 // lists, light or dark. Dark open areas (the town at night, flag 251) have no fog layer.
-// PS Vita: the sprites go without the depth test there (port/vita/compat/c3d_gl.c), so on the listed
-// maps, all inside but the observation deck (ob01), the fog lay over the walls and came through them.
-// The owner's choice is no fog layer inside at all (port/STATUS.md); the deck keeps it.
+// PS Vita: the sprites go without the depth test (port/vita/compat/c3d_gl.c), so on the listed maps, all
+// inside but the observation deck (ob01), the fog lay over the walls and came through them. By default
+// (Indoor Fog Off, the owner's choice, port/STATUS.md) there is no fog layer inside; the deck keeps it.
+// Indoor Fog Complex runs it on all the listed maps with the PC's depth test (c3d_fog_depth_test).
 static bool fog_here(void)
 {
 	int glb = ev_glb_crd();
-	if (!s_env.dark && ((glb >= 1 && glb <= 4) || glb == 0x11))
-		return true;
+	bool open = !s_env.dark && ((glb >= 1 && glb <= 4) || glb == 0x11);
 #ifdef SH2_VITA
-	return s_env.map_id == 0x50001;
+	extern void c3d_fog_depth_test(bool on);
+	c3d_fog_depth_test(!open && s_env.map_id != 0x50001);
+	if (open || s_env.map_id == 0x50001)
+		return true;
+	if (!s_opt.fog_indoor)
+		return false;
 #else
+	if (open)
+		return true;
+#endif
 	static const int MAPS[] = { 0x50001, 0x90048, 0xb00b9, 0xb00bd, 0xb00c1, 0xc0029, 0xc0047, 0xc005b, 0xd0035,
 	                            0xd0049, 0xe0005, 0x10000d, 0x100015, 0x10001d, 0x100031, 0x100035, 0x10003d,
 	                            0x100051, 0x100055 };
@@ -2122,7 +2130,6 @@ static bool fog_here(void)
 		if (s_env.map_id == MAPS[i])
 			return true;
 	return false;
-#endif
 }
 
 static void fog_frame(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* ortho, float dt)

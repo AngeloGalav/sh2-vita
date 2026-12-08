@@ -452,7 +452,9 @@ Ordered by weight. Each line names where the work starts.
   places, was tried (2026-11-24, room 312 and the parking lot's first scene) and taken back by the owner.
   Instead, since 2026-12-08 the Vita has no fog layer inside: of 0x476870's maps only the observation deck (ob01)
   keeps it, so the fog no longer comes through the walls of apartment 209, the hotel's and the other listed
-  rooms (the owner's choice; stand-in). Run on a console, 2026-12-08.
+  rooms (the owner's choice; stand-in). System > Indoor Fog > Complex brings it back on those maps, drawn at
+  full size with GL's depth test (`c3d_fog_depth_test`), so the walls hide it; the half size's test against the
+  depth as a texture left white dots all over those rooms on a console. Both run on a console, 2026-12-08.
 - Vertex copies on the PS Vita (`port/vita/compat/c3d_gl.c` `c3d_buf_forget`): a buffer the layer had copied for the GPU went with its block only when it began at the block's start. The maps past 65536 vertices (the town's cc44, cc45 and cd11, ma49, ob01) bind each batch at its own vertex, so those copies outlived the tile and could be drawn for whatever the heap put at that address next. Now every copy made from inside a freed block goes with it. Found while looking for the white flashes in the distance in the fogged town (#13, item 04); whether it is their cause is not known. Not run on a console.
 - Controls (`move.c`, `combat.c`, `main.c`): the arms' aim pitch and the shotgun's three aim heights
   (0x535a90); the swing lunges (0x558830 per-frame speeds) and the combo window (0x544ac0);

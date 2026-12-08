@@ -101,6 +101,7 @@ static struct {
 static struct {
 	bool on, active;
 	bool no_test;                // SELECT + L's third state: the half size without the depth test
+	bool place_test;             // the place's fog goes at full size, depth tested (c3d_fog_depth_test)
 	bool show_depth;             // its fourth: the scene's depth as read, over the screen
 	C3D_RenderTarget rt;         // the half-size target
 	C3D_Tex tex;
@@ -135,6 +136,12 @@ void c3d_half_fog_toggle(void)
 	static const char* const NAME[4] = { "off", "on", "on, without its depth test", "on, the depth it reads shown" };
 	vita_log("fog at half size %s", NAME[st]);
 }
+
+// main.c fog_here, each frame the layer runs: the Indoor Fog setting's Complex has the fog inside (0x476870's
+// maps) drawn at full size straight into the frame, so GL's own depth test hides it behind the walls and
+// windows as the PC's does; outdoors it keeps the state above. (The half size's test against the depth as a
+// texture left white dots all over the indoor rooms on a console, 2026-12-08.)
+void c3d_fog_depth_test(bool on) { HF.place_test = on; }
 
 // The small fog target's colour work in half, for the SGX's rate, or float: SELECT + triangle (ctru.c)
 // changes it at once, to compare in one spot. With no depth test the whole program goes in half.
@@ -2137,7 +2144,7 @@ static void half_fog_route(void)
 	bool fog = G.program == HF.fog_prog;
 	if (HF.active && !fog)
 		half_fog_end();
-	else if (!HF.active && fog && HF.on && G.target && G.target->gl_w == s_view_w && G.target->gl_h == s_view_h)
+	else if (!HF.active && fog && HF.on && !HF.place_test && G.target && G.target->gl_w == s_view_w && G.target->gl_h == s_view_h)
 		half_fog_begin();
 }
 

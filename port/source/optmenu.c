@@ -106,7 +106,7 @@ static const Key s_keys[] = {
 	K("ps2flashlight", ps2_flash, 0, 1), K("ps2noise", noise_ps2, 0, 1), K("ps2camera", ps2_camera, 0, 1),
 	K("cutscenefov", cutscene_fov, 0, 1), K("togglerun", toggle_run, 0, 1), K("holdstomp", hold_stomp, 0, 1),
 	K("swapattack", swap_attack, 0, 1), K("hwprofile", hwprofile, 0, 2), K("quality", quality, 0, 2),
-	K("framerate", framerate, 0, 2), K("resolution", res, 0, 1), K("trilinear", trilinear, 0, 1), K("filters", filters, 0, 1), K("fogsize", fog_size, 0, 2), K("shadowq", shadow_q, 0, 2), K("vitacam", vita_cam, 0, 2), K("ctrllayout", ctrllayout, 0, 2), K("infstamina", inf_stamina, 0, 1),
+	K("framerate", framerate, 0, 2), K("resolution", res, 0, 1), K("trilinear", trilinear, 0, 1), K("filters", filters, 0, 1), K("fogsize", fog_size, 0, 2), K("fogindoor", fog_indoor, 0, 1), K("shadowq", shadow_q, 0, 2), K("vitacam", vita_cam, 0, 2), K("ctrllayout", ctrllayout, 0, 2), K("infstamina", inf_stamina, 0, 1),
 	K("infammo", inf_ammo, 0, 1), K("camera", camera, 0, 1), K("setup", setup, 0, 1), K("ctlseen", ctl_seen, 0, 1),
 	K("debughud", dbg_hud, 0, 1), K("perflog", dbg_perflog, 0, 1), K("shadowdebug", dbg_shadows, 0, 6), K("shadowcone", dbg_cone, 0, 6), K("watchdog", dbg_watch, 0, 1), K("soundguard", dbg_guard, 0, 1),
 	K("diaglog", dbg_log, 0, 1),
@@ -339,6 +339,9 @@ static const char* const VITA_FX_L[2] = { "Scenes play without their blur: a lit
 static const char* const VITA_FPS[2] = { "30", "60" };
 static const char* const VITA_FPS_L[2] = { "The steadiest motion.", "Smoother only where the console keeps up." };
 static const char* const VITA_FOG_L[2] = { "No drifting fog: much lighter, and far geometry shows.", "The game's drifting fog." };
+static const char* const VITA_INFOG[2] = { "Off", "Complex" };
+static const char* const VITA_INFOG_L[2] = { "No drifting fog inside: the lightest.",
+                                             "Fog in the rooms that have it, hidden by walls as in the original: more work." };
 #define AT(field) .off = offsetof(Options, field)
 static const Setting SETTINGS[] = {
 	// Controls: the camera and the Control Type first, as they change the most
@@ -427,6 +430,8 @@ static const Setting SETTINGS[] = {
 	  .what = "The drifting fog.", .lines = VITA_FOG_L },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Fog Detail", AT(fog_size), .hi = 2, .texts = VITA_FOGSIZE,
 	  .what = "How finely the fog is drawn.", .lines = VITA_FOGSIZE_L },
+	{ .tab = TAB_SYSTEM, .label = -1, .name = "Indoor Fog", AT(fog_indoor), .hi = 1, .texts = VITA_INFOG,
+	  .what = "The drifting fog in the rooms inside that have it.", .lines = VITA_INFOG_L },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Shadow Quality", AT(shadow_q), .hi = 2, .texts = VITA_SHQ,
 	  .what = "How the flashlight's shadows are edged.", .lines = VITA_SHQ_L },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Filters", AT(filters), .hi = 1, .texts = OFF_ON_TEXT,
