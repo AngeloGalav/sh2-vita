@@ -56,6 +56,8 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
   a quarter and multiplied by four, as the PC's shader adds its lights unclamped.
 - The fog particle layer (`fog.c`, from the PS2 Fog module in the DC exe): drifting sprites, the screen
   layer, the `.fcl` areas, wind, the density grid, James pushing the fog, the wall test and blow points.
+  It runs where 0x476ff0 runs it (`main.c` `fog_here`): the open areas while light, and the maps 0x476870
+  lists; before, it ran wherever its file had areas, the town at night too.
 - The PC's five European languages (English, French, German, Italian, Spanish) with its Language
   row in Options; the console's language is the default, as the PC takes the system's (0x4f6cc0).
 - Back faces culled as on the PC (D3DCULL_CW, 0x406ef0), for the map and for model parts with the cull
@@ -448,6 +450,9 @@ Ordered by weight. Each line names where the work starts.
   covers the far half-loaded geometry that showed through with the test, and costs less. The test
   is the Debug tab's Map Test (it was SELECT + L). The test everywhere but the open areas, with 0x476ff0's
   places, was tried (2026-11-24, room 312 and the parking lot's first scene) and taken back by the owner.
+  Instead, since 2026-12-08 the Vita has no fog layer inside: of 0x476870's maps only the observation deck (ob01)
+  keeps it, so the fog no longer comes through the walls of apartment 209, the hotel's and the other listed
+  rooms (the owner's choice; stand-in). Run on a console, 2026-12-08.
 - Vertex copies on the PS Vita (`port/vita/compat/c3d_gl.c` `c3d_buf_forget`): a buffer the layer had copied for the GPU went with its block only when it began at the block's start. The maps past 65536 vertices (the town's cc44, cc45 and cd11, ma49, ob01) bind each batch at its own vertex, so those copies outlived the tile and could be drawn for whatever the heap put at that address next. Now every copy made from inside a freed block goes with it. Found while looking for the white flashes in the distance in the fogged town (#13, item 04); whether it is their cause is not known. Not run on a console.
 - Controls (`move.c`, `combat.c`, `main.c`): the arms' aim pitch and the shotgun's three aim heights
   (0x535a90); the swing lunges (0x558830 per-frame speeds) and the combo window (0x544ac0);
