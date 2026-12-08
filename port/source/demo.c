@@ -1667,8 +1667,9 @@ static bool mirror_kind(int kind)
 
 // 0x546550 sets the plane by room (0x495220); 0x546110 keeps a second James at the mirrored position.
 // Stand-ins: that copy only mirrors his position and negates his yaw, where this reflects the whole
-// model, so his sides come out as a mirror's would; the floors that reflect (axis 1: rooms 0x25, 0x26,
-// 0x62, 0x63, 0x7a..0x85) and the lamp's copy (0x546280) are not ported.
+// model, so his sides come out as a mirror's would. The floors 0x546550 gives a plane (axis 1: rooms 0x25,
+// 0x26, 0x62, 0x63, 0x7a..0x85) get no copy: 0x493430 loads the copy's model (0x120, 0x121, 0x12e) for
+// rooms 1, 0x24 and 0xd5 only. The lamp's copy (0x546280, a light) is not ported.
 bool demo_mirror(const float pos[3], C3D_Mtx* reflect)
 {
 	int room = bgm_room_id(ev_glb_crd(), pos[0], pos[2]), axis;

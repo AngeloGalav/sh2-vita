@@ -635,9 +635,10 @@ story states (0x48c9d0) are not ported, and a body's 0.8 in its death throes (0x
 Not run on a console.
 
 James' reflection (`demo.c` `demo_mirror`, 0x546550, 0x546110): the rooms with a wall mirror only, by
-reflecting his whole model where the PC mirrors his position and yaw; no reflecting
-floors, no copy of his lamp (0x546280). His weapon is in the mirror too since 2026-12-05 (0x48fed0,
-kind 0x820 + weapon; `combat_draw_weapon_mirrored`). Not run on a console.
+reflecting his whole model where the PC mirrors his position and yaw; no copy of his lamp (0x546280). The
+floors 0x546550 gives a plane have no copy of him on the PC either (0x493430 loads it for rooms 1, 0x24 and
+0xd5 only). His weapon is in the mirror too since 2026-12-05 (0x48fed0, kind 0x820 + weapon;
+`combat_draw_weapon_mirrored`). Not run on a console.
 In scenes the stage program makes the mirror copies (kind + 0x20 through 0x48fcc0, placed by 0x541060,
 0x540890, 0x53b990): the scene draws them for exactly those kinds (`demo.c` `mirror_kind`). Angela's
 knife scene (0x598180, room 109, #14) had James alone in the mirror; Angela, the knife and the photo are

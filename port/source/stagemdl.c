@@ -76,7 +76,8 @@ static float s_play = -1.0f;      // seconds into the music box's tune, < 0 when
 //   0x593d70 (stage 14, 510 and 150 off): Laura (0x104) on the wall, 0x540ab0 motion 0xb55, and the letter
 //     (0x408) with 0x53b8a0 motion 0x282b
 //   0x592830 EvProgMariaMeetingStandby, run by 0x594e10 while 150 is on and 152 off: Maria at the park's
-//     rail, 0x540cf0 motion 0xd4d (0x593fa0 puts her back for tiles 0x82 and 0xa2; not ported)
+//     rail, 0x540cf0 motion 0xd4d (0x593fa0 makes her again for tiles 0x82 and 0xa2 while 152 is off, at 0x1d86630, which nothing
+//     writes and the exe zeroes at load: at the world's origin, out of sight; left out)
 //   0x59d120 (stage 6, room 0x1e, 85 on and 88 off): Eddie (0x108) by the toilet, 0x540650 motion 0x12c1
 //   0x591dd0 (stage 15, room 0xb, 159 on and 251 off): Eddie with the pizza (0x42e, 0x53b8a0 motion 0x282d),
 //     0x540650 motion 0x12c2
