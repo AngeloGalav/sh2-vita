@@ -271,7 +271,7 @@ void stagemdl_update(int stage)
 		int m = model_slot(l->folder, l->name);
 		if (m < 0)
 			continue;
-		Place p;
+		Place p = { 0 };                 // gone is read whenever a program runs
 		memcpy(p.pos, l->pos, sizeof p.pos);
 		memcpy(p.rot, l->rot, sizeof p.rot);
 		p.kind = l->kind, p.flag_off = l->flag_off, p.flag_on = l->flag_on, p.model = (u8)m, p.pickup = -1;

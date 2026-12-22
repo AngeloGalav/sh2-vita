@@ -291,6 +291,9 @@ Ordered by weight. Each line names where the work starts.
 - Models that did not load stayed away for the whole stage, without a word: they are tried again every two
   seconds, `vita_log.txt` names them and their textures, up to 48 placed models are kept (20), and Maria waits
   for a floor instead of being left out (`stagemdl.c`, `maria.c`, `chr.c`). Not run on a console.
+- Props vanished just before a scene (console, 2026-12-22; the pizza box): whether James had taken a placed
+  model (`gone`) was never set at the start, and a leftover in memory hid it while a program ran
+  (`stagemdl.c`). Not run on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);
