@@ -29,7 +29,8 @@
 // while the pickup lies there (ev_pickup_shown).
 #define SM_MAX_PLACES 192
 #define SM_MAX_MODELS 64
-#define SM_LOADED 20
+#define SM_LOADED 48
+#define RETRY (2 * SYS_SECOND)       // after a model that did not load
 #define SM_RANGE 14000.0f
 #define SM_AHEAD 3000.0f
 #define SM_ALL 512
@@ -52,7 +53,7 @@ typedef struct {
 typedef struct {
 	char folder[8], name[24];
 	Character* chr;          // NULL until loaded
-	bool failed;
+	u64 retry;               // after a load that failed, when to try again
 	u32 used;                // frame it was last drawn
 } Model;
 
@@ -126,7 +127,8 @@ static const Npc k_npc[] = {
 #define N_NPC ((int)(sizeof k_npc / sizeof k_npc[0]))
 
 static struct {
-	bool loaded, failed;
+	bool loaded;
+	u64 retry;
 	Character chr;
 	Anim anim;
 	float t;
@@ -173,7 +175,7 @@ static void free_models(void)
 	s_nmodels = 0;
 	for (int i = 0; i < N_NPC; i++) {
 		npc_free(i);
-		s_npc[i].failed = false;
+		s_npc[i].retry = 0;
 	}
 }
 
@@ -375,7 +377,7 @@ static bool load_model(Model* m)
 	u64 t0 = sys_time();
 	if (!c || !chr_load(c, dir, m->name, err, sizeof err)) {
 		free(c);
-		m->failed = true;
+		m->retry = sys_time() + RETRY;
 		return false;
 	}
 	m->chr = c;
@@ -508,19 +510,20 @@ static bool npc_load(int i)
 	const Npc* n = &k_npc[i];
 	if (s_npc[i].loaded)
 		return true;
-	if (s_npc[i].failed)
+	if (sys_time() < s_npc[i].retry)
 		return false;
 	char dir[64], path[96], err[64];
 	snprintf(dir, sizeof dir, PACK_DIR "/chr/%s", n->folder);
 	if (!chr_load(&s_npc[i].chr, dir, n->model, err, sizeof err)) {
-		s_npc[i].failed = true;
+		s_npc[i].retry = sys_time() + RETRY;
 		return false;
 	}
 	if (n->anim) {
 		snprintf(path, sizeof path, "%s/%s.s3a", dir, n->anim);
 		if (!anim_load(&s_npc[i].anim, path)) {       // a pack from before motion.py cut this one
+			sys_log("%s not loaded", path);
 			chr_free(&s_npc[i].chr);
-			s_npc[i].failed = true;
+			s_npc[i].retry = sys_time() + 30 * SYS_SECOND;
 			return false;
 		}
 	}
@@ -672,7 +675,7 @@ void stagemdl_preload(int stage, float x, float z)
 		const Place* p = &s_places[i];
 		Model* m = &s_models[p->model];
 		float d2;
-		if (m->chr || m->failed || !shown(p, x, z, &d2) || d2 > SM_RANGE * SM_RANGE)
+		if (m->chr || sys_time() < m->retry || !shown(p, x, z, &d2) || d2 > SM_RANGE * SM_RANGE)
 			continue;
 		s_dist = sqrtf(d2);
 		if (load_model(m))
@@ -704,7 +707,7 @@ void stagemdl_draw(const Mat4* view)
 			continue;
 		Model* m = &s_models[p->model];
 		if (!m->chr) {
-			if (m->failed || loaded_one)
+			if (sys_time() < m->retry || loaded_one)
 				continue;
 			// read by the stream thread first; set up (one a frame) once it and its textures are in
 			char path[96];

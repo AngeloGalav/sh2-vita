@@ -162,7 +162,7 @@ void chr_refine(void)
 	}
 }
 
-bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t errlen)
+static bool load(Character* c, const char* dir, const char* name, char* err, size_t errlen)
 {
 	memset(c, 0, sizeof *c);
 	char path[256];
@@ -220,15 +220,19 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 		void* blob = stream_take_file_ex(path, &tsize, &draft);
 		if (!blob) {
 			FILE* f = sys_open(path, "rb");
-			if (!f)
+			if (!f) {
+				sys_log("%s not found, for %s", path, name);
 				continue;
+			}
 			blob = t3x_read_capped(f, TEX_MAX_CHR, &tsize, NULL);
 			fclose(f);
 		}
 		bool ok = blob && tex_load(&c->tex[i], blob, tsize);
 		free(blob);
-		if (!ok)
+		if (!ok) {
+			sys_log("%s not loaded, for %s", path, name);
 			continue;
+		}
 		tex_setup(&c->tex[i]);
 		c->tex_ok[i] = true;
 		if (draft)
@@ -246,6 +250,14 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 	memset(c->parts, 0xff, sizeof c->parts);
 	parts_from_layout(c, name);
 	return true;
+}
+
+bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t errlen)
+{
+	bool ok = load(c, dir, name, err, errlen);
+	if (!ok)                             // always in the log: a character or a thing not seen
+		sys_log("model %s not loaded: %s (%u KB free)", name, err, (unsigned)(sys_mem_free() >> 10));
+	return ok;
 }
 
 void chr_set_parts(Character* c, int a, int b, int d)

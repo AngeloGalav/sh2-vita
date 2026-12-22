@@ -288,6 +288,9 @@ Ordered by weight. Each line names where the work starts.
 - Maria gone after a scene (console, 2026-12-22; after Laura goes into the hospital, until its door): programs
   placed James alone. They place her too now, where the PC does (`maria_put`; 0x593800, 0x5928e0, 0x592c90,
   0x592fd0, 0x593100, 0x5911c0, 0x590ab0, 0x5881a0). Works on a console.
+- Models that did not load stayed away for the whole stage, without a word: they are tried again every two
+  seconds, `vita_log.txt` names them and their textures, up to 48 placed models are kept (20), and Maria waits
+  for a floor instead of being left out (`stagemdl.c`, `maria.c`, `chr.c`). Not run on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);
