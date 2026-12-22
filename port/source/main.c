@@ -1356,6 +1356,21 @@ static bool any_save(void)
 	return false;
 }
 
+// The title's menu, and whether a game has been finished: the clear data's count (0x1dbeb85), or a clear data
+// save among the files, which on the PC never comes without it (files copied from a PC do: the port's own)
+static void title_menu(void)
+{
+	u8 clear[3];
+	prog_clear_get(clear);
+	bool cleared = clear[2] != 0;
+	for (int i = 0; i < SAVE_SLOTS && !cleared; i++) {
+		SaveSlotInfo in = { 0 };
+		cleared = files_info(i, &in) && in.clear;
+	}
+	titlemenu_reset(any_save());
+	titlemenu_cleared(cleared);
+}
+
 // A save point opens the PC's save screen (0x4551d0): the files, then the overwrite question and
 // "Save completed."; s_save_prompt stays set while it is up (the game waits).
 static bool save_prompt_update(u32 down)
@@ -3822,7 +3837,7 @@ static void new_game_wish(void)
 
 static void enter_title(void)
 {
-	titlemenu_reset(any_save());
+	title_menu();
 	s_title_hide = false;
 	lists_box(NULL);
 	lists_panel(NULL);
@@ -4079,7 +4094,7 @@ static bool title_update(u32 down, float dt)
 		return true;               // fading out to the game: no input
 	if (savescreen_active()) {
 		if (!savescreen_update(down))
-			titlemenu_reset(any_save());
+			title_menu();
 		return true;
 	}
 	if (optmenu_active()) {
@@ -4129,7 +4144,7 @@ static bool title_update(u32 down, float dt)
 		u8 clear[3];
 		prog_clear_get(clear);
 		movie_play(clear[1] ? "open_voc" : "open_bgm");     // 0x43e750
-		titlemenu_reset(any_save());
+		title_menu();
 		break;
 	}
 	case TM_EXIT:
@@ -5085,13 +5100,13 @@ int main(void)
 	water_init();
 	gameover_init(PACK_DIR);
 	titlemenu_init(PACK_DIR);
-	titlemenu_reset(any_save());
+	clear_load();
+	title_menu();
 	titlemenu_boot();
 
 	options_load();     // debug.txt below may override
 	controls_init(PACK_DIR);            // the player's button bindings (controls.txt)
 	options_apply();
-	clear_load();
 	FILE* dbg = sys_open(PACK_DIR "/debug.txt", "r");
 	if (dbg) {
 		char line[128], key[32];

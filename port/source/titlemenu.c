@@ -333,7 +333,7 @@ static void item(float x, float y, const char* s, bool chosen, float bright)
 }
 
 // A word from the sheet centred on x with its top at y, in the PC's 512 x 448 screen, a texel of the
-// original 512 sheet a unit. The chosen one lies over the oval. The game's yellow NEW GAME, after a clear, is not done yet.
+// original 512 sheet a unit. The chosen one lies over the oval.
 static void cell(int c, float x, float y, float wide, u32 rgb, u32 a)
 {
 	const short* r = cell_at(c);
@@ -346,6 +346,13 @@ static void cell(int c, float x, float y, float wide, u32 rgb, u32 a)
 	font_quad_px(&s_items, x0, y0, x1, y1, r[0] / 2048.0f, r[1] / 2048.0f, r[2] / 2048.0f, r[3] / 2048.0f, col);
 }
 
+// 0x4960d0: once a game has been finished (0x1dbeb85, the count of clears) NEW GAME's red and green are half
+// as strong again, (192, 192, 128) for the others' (128, 128, 128) in 0x88e834. 0x49eb50 doubles that after the
+// texture (D3DTOP_MODULATE2X), which turns the greys of the original's letters yellow. The Enhanced Edition's
+// are all but white and would clip back to white, so here the blue goes down instead: the same 3 to 2.
+static bool s_cleared;
+void titlemenu_cleared(bool on) { s_cleared = on; }
+
 static void pic_item(int c, float x, float y, bool chosen, float bright)
 {
 	u32 g = (u32)(255 * bright) & 0xff, a = (u32)(255 * bright) & 0xff;
@@ -354,6 +361,8 @@ static void pic_item(int c, float x, float y, bool chosen, float bright)
 	float w = (r[2] - r[0]) / 4.0f;
 	if (chosen)
 		cell(CL_OVAL, x, y, w * 1.4f > 147.0f ? w * 1.4f : 147.0f, white, a / 2);
+	if (c == CL_NEW_GAME && s_cleared)
+		white = g << 24 | g << 16 | (g * 2 / 3) << 8;
 	cell(c, x, y, 0.0f, white, chosen ? a : a * 7 / 8);
 }
 

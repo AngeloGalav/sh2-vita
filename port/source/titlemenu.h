@@ -21,6 +21,7 @@ enum {
 // Back on the menu: saves 0 none, 1 some (LOAD and CONTINUE show); CONTINUE is chosen when there
 // are saves (0x4959d0), NEW GAME otherwise.
 void titlemenu_reset(bool saves);
+void titlemenu_cleared(bool on);         // a game has been finished: NEW GAME is yellow
 // One frame of input; TM_NEW_GAME / TM_WISH come with the levels chosen (action 0 beginner .. 3
 // hard, riddle 0 easy .. 2 hard), TM_MOVIE with the movie's file name.
 int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** movie);

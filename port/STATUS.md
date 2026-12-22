@@ -300,6 +300,10 @@ Ordered by weight. Each line names where the work starts.
   and a scene counts from its camera as well (the port's own). Not run on a console.
 - The three music box figures (hotel) blinked out while their tune loaded: 472 hides them, and what keeps them
   for the tune began with it (`prog_hotel.c`). Not run on a console.
+- NEW GAME is yellow on the title once a game has been finished (0x4960d0, 0x1dbeb85), or with a clear data save
+  among the files (the port's own, for files copied from a PC). Only with the lettering's sheet, as on the PC: its
+  text menu (0x496280) has no yellow. Approximated: the blue is lowered where the PC raises red and green, which
+  the Enhanced Edition's white lettering would clip. Not run on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);
