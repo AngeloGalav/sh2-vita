@@ -270,7 +270,9 @@ static void fragment_lights(Src* o, Key k)
 		else if (spot == GFX_SPOT_SMOOTH)
 			ADD(o, "x = saturate(x * l3.x + l3.y);\na *= x * x * (3.0 - 2.0 * x);\n");
 		else if (spot == GFX_SPOT_COOKIE)
-			ADD(o, "x = max(x, 0.01);\na *= saturate(1.0 + l3.x - l3.x / (x * x));\n");
+			// The PC's cookie runs straight into zero (0x5b6360), which leaves a line around the beam in the
+			// black rooms (reported from play). The port's own: its last tenth eases out.
+			ADD(o, "x = max(x, 0.01);\nx = saturate(1.0 + l3.x - l3.x / (x * x));\na *= x * x * 1.1 / (x + 0.1);\n");
 		ADD(o, "sum += l1.xyz * a;\n}\n");
 	}
 	ADD(o, "sum = min(sum, half3(1.0));\n");

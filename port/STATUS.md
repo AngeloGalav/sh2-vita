@@ -293,17 +293,20 @@ Ordered by weight. Each line names where the work starts.
   for a floor instead of being left out (`stagemdl.c`, `maria.c`, `chr.c`). Not run on a console.
 - Props vanished just before a scene (console, 2026-12-22; the pizza box): whether James had taken a placed
   model (`gone`) was never set at the start, and a leftover in memory hid it while a program ran
-  (`stagemdl.c`). Not run on a console.
+  (`stagemdl.c`). Works on a console.
 - Props of a scene far from James were missing, and his room's far ones in play: the port drew those within
   14000 of him. Indoors all of his room's are there now, as 0x490820 puts them down (Eddie and Laura's pizza
   is 28000 from the bowling alley's door); in the open areas the big ones have 0x490080's own reach (0x8c0f38),
-  and a scene counts from its camera as well (the port's own). Not run on a console.
+  and a scene counts from its camera as well (the port's own). Works on a console.
 - The three music box figures (hotel) blinked out while their tune loaded: 472 hides them, and what keeps them
   for the tune began with it (`prog_hotel.c`). Not run on a console.
 - NEW GAME is yellow on the title once a game has been finished (0x4960d0, 0x1dbeb85), or with a clear data save
   among the files (the port's own, for files copied from a PC). Only with the lettering's sheet, as on the PC: its
   text menu (0x496280) has no yellow. Approximated: the blue is lowered where the PC raises red and green, which
   the Enhanced Edition's white lettering would clip. Not run on a console.
+- A line round the flashlight's pool on the floor in the black rooms (console, 2026-12-22; the west apartments):
+  the PC's own cookie runs straight into zero (1 - r^2 / h^2, 0x5b6360), and with next to no room light its edge
+  shows. The last tenth eases out now, the port's own (`gfx_program.c`). Not run on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);
@@ -453,8 +456,6 @@ Ordered by weight. Each line names where the work starts.
 
 ### 1. Real hardware
 
-- The native renderer (2026-12-22) has not run on a console: the picture, the frame rate against 0.4.1's,
-  the first run's shader compiles, the sound.
 - A small frame rate drop on entering Brookhaven's 1F after Laura (issue #17, v0.4.1, a Vita 1000): cause
   not found. A program compiled at its first use would stop the game there once; those are now built while
   the title is up (`gfx_warm`). To be measured with the Diagnostic Log.
