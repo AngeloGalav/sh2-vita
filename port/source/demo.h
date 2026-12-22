@@ -44,6 +44,7 @@ void demo_draw(const Mat4* view);
 
 // Scene number of the running scene (DramaDemo_PlayInfo.demo_no, the PC's cutscene id), -1 when none.
 int demo_number(void);
+bool demo_eye(float eye[3]);        // where its camera stood last, false when no scene runs
 int demo_cuts(void);                // cuts shown since it began
 // 0x546550: the room's mirror, if James standing at pos has one. Writes the reflection to lay over his
 // model matrix.

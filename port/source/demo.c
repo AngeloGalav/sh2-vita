@@ -1344,6 +1344,17 @@ static float blend(void)
 static bool s_reduce_fov = true;
 void demo_set_reduce_fov(bool on) { s_reduce_fov = on; }
 
+bool demo_eye(float eye[3])
+{
+	if (!S.active)
+		return false;
+	float t = blend();
+	for (int i = 0; i < 3; i++)
+		eye[i] = lerp(S.last.pos[i], S.next.pos[i], t);
+	eye[0] += S.h->add_x, eye[2] += S.h->add_z;
+	return true;
+}
+
 bool demo_camera(Mat4* view, float* fovy, float eye_out[3], float* focus)
 {
 	if (!S.active)

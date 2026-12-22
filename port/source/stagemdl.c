@@ -491,6 +491,46 @@ static float stay_scale(int kind)
 	return 1.0f;
 }
 
+// 0x494d80: the open areas (the towns, the forest, the lake), whose props come and go by distance
+static bool open_area(int glb) { return (glb >= 1 && glb <= 4) || glb == 0x11; }
+
+// 0x490080: in the open areas a prop is there within 8000 and its own size (0x8c0f38) of James. SM_RANGE
+// covers all but these.
+static float reach(int kind)
+{
+	switch (kind) {
+	case 0x301: return 14977.0f;
+	case 0x303: return 17717.0f;
+	case 0x30c: return 14952.0f;
+	case 0x30f: return 19667.0f;
+	case 0x310: return 16288.0f;
+	case 0x311: return 17430.0f;
+	case 0x312: return 16375.0f;
+	case 0x313: return 17571.0f;
+	case 0x517: return 20959.0f;
+	}
+	return SM_RANGE;
+}
+
+// The squared distance a prop counts as, against SM_RANGE. 0x490820: indoors the PC puts down every prop of
+// James' room (0x494db0) as he enters, however far, and a scene far from him has them all (Eddie's pizza box,
+// 28000 from James at the bowling alley's door). In the open areas a scene's props count from its camera too
+// (the port's own: the PC's stand where James is near).
+static float prop_dist2(int kind, const float pos[3], float x, float z)
+{
+	int glb = ev_glb_crd(), room;
+	bool open = open_area(glb);
+	if (!open && (room = bgm_room_id(glb, x, z)) != 0 && bgm_room_id(glb, pos[0], pos[2]) == room)
+		return 0.0f;
+	float dx = pos[0] - x, dz = pos[2] - z, d2 = dx * dx + dz * dz, eye[3];
+	if (demo_eye(eye)) {
+		dx = pos[0] - eye[0], dz = pos[2] - eye[2];
+		d2 = fminf(d2, dx * dx + dz * dz);
+	}
+	float k = open ? SM_RANGE / reach(kind) : 1.0f;
+	return d2 * k * k;
+}
+
 // Whether the stage code has the character there now, with James at x, z.
 static bool npc_shown(int i, int stage, float x, float z)
 {
@@ -501,8 +541,7 @@ static bool npc_shown(int i, int stage, float x, float z)
 		return false;
 	if (n->room >= 0 && bgm_room_id(ev_glb_crd(), x, z) != n->room)
 		return false;
-	float dx = n->pos[0] - x, dz = n->pos[2] - z;
-	return dx * dx + dz * dz <= SM_RANGE * SM_RANGE;
+	return n->room >= 0 || prop_dist2(n->kind, n->pos, x, z) <= SM_RANGE * SM_RANGE;
 }
 
 static bool npc_load(int i)
@@ -658,7 +697,8 @@ int stagemdl_look_points(float (*out)[3], int max, float y)
 		memcpy(out[n++], p->pos, sizeof p->pos);
 	}
 	for (int i = 0; i < N_NPC && n < max; i++)
-		if (k_npc[i].kind >> 8 == 1 && npc_shown(i, ev_stage(), me[0], me[2])) {
+		if (k_npc[i].kind >> 8 == 1 && npc_shown(i, ev_stage(), me[0], me[2]) &&
+		    hypotf(k_npc[i].pos[0] - me[0], k_npc[i].pos[2] - me[2]) <= SM_RANGE) {
 			out[n][0] = k_npc[i].pos[0], out[n][1] = k_npc[i].pos[1] - 800.0f, out[n][2] = k_npc[i].pos[2];
 			n++;
 		}
@@ -675,7 +715,8 @@ void stagemdl_preload(int stage, float x, float z)
 		const Place* p = &s_places[i];
 		Model* m = &s_models[p->model];
 		float d2;
-		if (m->chr || sys_time() < m->retry || !shown(p, x, z, &d2) || d2 > SM_RANGE * SM_RANGE)
+		if (m->chr || sys_time() < m->retry || !shown(p, x, z, &d2) ||
+		    (d2 = prop_dist2(p->kind, p->pos, x, z)) > SM_RANGE * SM_RANGE)
 			continue;
 		s_dist = sqrtf(d2);
 		if (load_model(m))
@@ -697,13 +738,14 @@ void stagemdl_draw(const Mat4* view)
 	// first the loaded models in range or about to be: none of them is the one a load drops
 	for (int i = 0; i < s_nplaces; i++) {
 		float d2;
-		if (s_models[s_places[i].model].chr && shown(&s_places[i], me[0], me[2], &d2) && d2 <= ahead)
+		if (s_models[s_places[i].model].chr && shown(&s_places[i], me[0], me[2], &d2) &&
+		    prop_dist2(s_places[i].kind, s_places[i].pos, me[0], me[2]) <= ahead)
 			s_models[s_places[i].model].used = s_frame;
 	}
 	for (int i = 0; i < s_nplaces; i++) {
 		const Place* p = &s_places[i];
 		float d2;
-		if (!shown(p, me[0], me[2], &d2) || d2 > ahead)
+		if (!shown(p, me[0], me[2], &d2) || (d2 = prop_dist2(p->kind, p->pos, me[0], me[2])) > ahead)
 			continue;
 		Model* m = &s_models[p->model];
 		if (!m->chr) {
