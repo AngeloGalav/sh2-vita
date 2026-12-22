@@ -57,9 +57,10 @@ static int s30_break_well_wall(Prog* p)
 {
 	PROG_BEGIN(p)
 		p_lock(p, true);
-		p->timer = 0.0f;
-	PROG_STEP(p, 4, p_wait(p, 3.0f))     // FadeStart(1, 3.0)
+		p_fade(1, 3.0f);
+	PROG_STEP(p, 4, p_faded())
 		p_se(0x497f);
+		p_fade(4, 3.0f);
 		p_set(268);                     // FLAGW_256 |= 0x1000
 		p_place(-50000.0f, 0.0f, -29250.0f, 0.0f);
 		p_lock(p, false);
@@ -380,8 +381,9 @@ static int s33_door_open_6(Prog* p)
 	PROG_BEGIN(p)
 		p_lock(p, true);
 		p_se(0x4a4f);
-		p->timer = 0.0f;
-	PROG_STEP(p, 4, p_wait(p, 1.2f))     // FadeStart(2) default length
+		p_fade(2, 0.0f);
+	PROG_STEP(p, 4, p_faded())
+		p_fade(4, 0.0f);
 		{
 			float pos[3], yaw;
 			p_player(pos, &yaw);
@@ -415,7 +417,7 @@ static int s34_get_great_knife(Prog* p) { return p_item_get(p, 0xf, 0x26); }
 // position is flags 317 / 318, the inner one's 319 / 320; the table at 0x8d41a4 then opens the
 // ways out (flag 325 one door, 326 the other). The camera shows the cube (0x8d41e0, 0x8d41f0) and the
 // models turn to the rings at 3 rad/s (the outer's at 1.5 quarters a second); a press waits for its ring.
-// James stands to one side meanwhile. The fades of 0.3 s in and out (0x4ee620) are not ported.
+// James stands to one side meanwhile.
 static int s34_control_cube(Prog* p)
 {
 	static const u8 table[16] = { 2, 1, 2, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0 };
@@ -426,9 +428,16 @@ static int s34_control_cube(Prog* p)
 	switch (p->step) {
 	case 0:
 		p_lock(p, true);
+		ta = (float)a, tb = (float)b;
+		p_fade(1, 0.3f);
+		p->step = 3;
+		return 0;
+	case 3:
+		if (!p_faded())
+			return 0;
 		p_player(sv, &sv_yaw);
 		p_place(20270.0f, sv[1], -22600.0f, -3.1415927f);
-		ta = (float)a, tb = (float)b;
+		p_fade(4, 0.3f);
 		p->step = 8;
 		// fallthrough
 	case 8:
@@ -458,8 +467,16 @@ static int s34_control_cube(Prog* p)
 		stagemdl_turn(0x522, 0.0f, tb * 1.5707964f, 0.0f);
 		if (!(p->down & PAD_CIRCLE) || ta != (float)a || tb != (float)b)
 			return 0;
-		p_place(sv[0], sv[1], sv[2], sv_yaw);
+		p_fade(1, 0.3f);
+		p->step = 4;
+		return 0;
 	}
+	case 4:
+		gamecam_event(eye, at, 0.2f, 400.0f);    // 0x51d170 lets go of it at the end
+		if (!p_faded())
+			return 0;
+		p_place(sv[0], sv[1], sv[2], sv_yaw);
+		p_fade(4, 0.3f);
 		// fallthrough
 	default:
 		p_lock(p, false);

@@ -1132,6 +1132,14 @@ int p_demo(Prog* p, int demo)
 	return prog_demo_request(demo);
 }
 
+void p_fade(int type, float seconds)
+{
+	if (s_host.fade)
+		s_host.fade(type, seconds);
+}
+
+int p_faded(void) { return !s_host.fade_done || s_host.fade_done(); }
+
 int p_walk(Prog* p, float x, float z)
 {
 	p->locked = true;

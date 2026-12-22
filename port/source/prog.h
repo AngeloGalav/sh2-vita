@@ -138,7 +138,7 @@ typedef struct {
 	bool (*message_open)(void);
 	void (*panel)(const char* text);     // persistent text for choices and puzzles, NULL hides it
 	bool (*picture)(const char* name);   // full-screen still (PC pic file name), NULL hides; false = unsupported
-	void (*fade)(int type);              // PC FadeStart types: 1/2 fade out, 3 black now, 4 fade in, 5 clear now
+	void (*fade)(int type, float seconds);   // PC FadeStart types: 1/2 fade out, 3 black now, 4 fade in, 5 clear now; 0 s: 1.2
 	bool (*fade_done)(void);
 	void (*se)(int id);                  // sound effect by PC SE id
 	void (*player_get)(float pos[3], float* yaw);

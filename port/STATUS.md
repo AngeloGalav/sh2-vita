@@ -311,6 +311,9 @@ Ordered by weight. Each line names where the work starts.
   light record was used as it is for one frame, for the clear colour and the clip planes: the stage's own light
   code (0x47be40, then Stage_Data +0x34) ran only while drawing. It runs before the projection now, in every play
   and lighting frame. Not run on a console, and not shown to be all of the issue's flash.
+- No fade while James breaks the well's wall (issue #20): programs waited where the PC calls FadeStart (0x4ee620)
+  and asks whether it is done (0x4ee820). `p_fade` takes the PC's length: the well (0x586160) three seconds
+  out and in, the 6th layer's door 1.2 s, the cube room 0.3 s on the way in and out. Not run on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);

@@ -127,6 +127,8 @@ static EvAction s_warp;
 static bool s_warp_pending;
 static float s_fade;             // 0 clear .. 1 black
 static float s_fade_target;      // where the fade goes when no warp is pending (stage programs)
+#define FADE_RATE 3.0f            // a second: the port's own after doors and scenes
+static float s_fade_rate = FADE_RATE;   // this fade's (FadeStart's length)
 static const char* s_msg_page;   // current page of the shown message, NULL when none
 static bool s_msg_dirty;
 static int s_last_event = -1;
@@ -1430,13 +1432,15 @@ static void fade_update(float dt)
 	} else if (s_fade_hold > 0.0f) {
 		s_fade_hold -= dt;
 	} else if (s_fade > s_fade_target) {
-		s_fade -= dt * 3.0f;
+		s_fade -= dt * s_fade_rate;
 		if (s_fade < s_fade_target)
 			s_fade = s_fade_target;
 	} else if (s_fade < s_fade_target) {
-		s_fade += dt * 3.0f;
+		s_fade += dt * s_fade_rate;
 		if (s_fade > s_fade_target)
 			s_fade = s_fade_target;
+	} else {
+		s_fade_rate = FADE_RATE;
 	}
 }
 
@@ -3592,9 +3596,11 @@ static bool results_update(u32 down)
 	return true;
 }
 
-// PC FadeStart types: 1, 2, 6, 7, 11 fade out; 3, 8 black at once; 4, 9, 12 fade in; 5, 10 clear.
-static void host_fade(int type)
+// FadeStart (0x4ee620). Types: 1, 2, 6, 7, 11 fade out; 3, 8 black at once; 4, 9, 12 fade in; 5, 10 clear.
+// Length 0 is 1.2 s.
+static void host_fade(int type, float seconds)
 {
+	s_fade_rate = 1.0f / (seconds > 0.0f ? seconds : 1.2f);
 	switch (type) {
 	case 3: case 8: s_fade = 1.0f; // fallthrough
 	case 1: case 2: case 6: case 7: case 11: s_fade_target = 1.0f; break;
@@ -3844,6 +3850,7 @@ static void enter_title(void)
 	s_state = ST_TITLE;
 	s_title_t = 0.0f;
 	prog_abort();
+	s_fade_target = 0.0f;            // a stage program's fade ends with it
 	host_panel(NULL);
 	show_message(NULL);
 	bgm_stop();
