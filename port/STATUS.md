@@ -307,6 +307,10 @@ Ordered by weight. Each line names where the work starts.
 - A line round the flashlight's pool on the floor in the black rooms (console, 2026-12-22; the west apartments):
   the PC's own cookie runs straight into zero (1 - r^2 / h^2, 0x5b6360), and with next to no room light its edge
   shows. The last tenth eases out now, the port's own (`gfx_program.c`). Not run on a console.
+- White flash while an area loads (issue #18): one cause found by reading. On stepping onto another map tile its
+  light record was used as it is for one frame, for the clear colour and the clip planes: the stage's own light
+  code (0x47be40, then Stage_Data +0x34) ran only while drawing. It runs before the projection now, in every play
+  and lighting frame. Not run on a console, and not shown to be all of the issue's flash.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);

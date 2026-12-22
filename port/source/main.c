@@ -1715,9 +1715,7 @@ static const GfxFog* scene_fog(void) { return s_cam.mode == CAM_PLAYER ? &s_fog 
 
 static void lighting_frame(const Mat4* view, bool player)
 {
-	if (player && s_state == ST_GAME) {
-		stage_env_frame(view);
-	} else {
+	if (!player || s_state != ST_GAME) {         // else stage_env_frame has run, before the projection
 		memset(&s_stage_lights, 0, sizeof s_stage_lights);
 		chrlight_stage(NULL);
 	}
@@ -5676,6 +5674,10 @@ int main(void)
 				bgm_update(ev_stage(), ev_glb_crd(), feet, real_dt);
 			perf_part("bgm", tb);
 			float near, far;
+			// before the clip planes and the clear colour are taken from it: a tile's record just loaded
+			// (primary_update) was used as it is for one frame, and flashed
+			if (s_state == ST_GAME && !(s_inv_open && gfx_still_ready()))
+				stage_env_frame(&mv);
 			env_clip(&near, &far);
 			mat4_persp(&proj, fovy, GFX_ASPECT, near, far);
 			cam_far = far;
@@ -5756,6 +5758,10 @@ int main(void)
 				bgm_update(gp.stage, gp.glb_crd, gp.pos, real_dt);
 			perf_part("bgm", tb);
 			float near, far;
+			// before the clip planes and the clear colour are taken from it: a tile's record just loaded
+			// (primary_update) was used as it is for one frame, and flashed
+			if (s_state == ST_GAME && !(s_inv_open && gfx_still_ready()))
+				stage_env_frame(&mv);
 			env_clip(&near, &far);
 			mat4_persp(&proj, fovy, GFX_ASPECT, near, far);
 			cam_far = far;
