@@ -163,6 +163,23 @@ bool savescreen_update(u32 down)
 	return true;
 }
 
+// The rows' words from the PC's other screens, in the game's language: Yes and No (the pause menu's, 0x407310),
+// the results' "Saves" (result_msg_?.mes 13), and the sub scenario's name after its "SUB SCENARIO: "
+// (option_msg_?.mes 253). English when the pack has none.
+static const char* word(const char* m, const char* fallback) { return m && *m ? m : fallback; }
+static const char* yes_no(int no) { return word(ev_pause_message(7 + no), no ? "No" : "Yes"); }
+static const char* saves_word(void) { return word(ev_result_message(13), "Saves"); }
+static const char* clears_word(void)
+{
+	return ev_language() == 1 ? "Clears" : word(ev_result_message(12), "Clears");
+}
+static const char* wish_name(void)
+{
+	const char* m = ev_language() == 1 ? NULL : ev_option_message(253);
+	const char* c = m ? strstr(m, ": ") : NULL;
+	return c && c[2] ? c + 2 : "Born From a Wish";
+}
+
 // The level a file was played on, in the title screen's words (option_msg_e.mes 248..: HARD,
 // NORMAL, EASY, BEGINNER; action 0 beginner .. 3 hard, riddle 0 easy .. 2 hard).
 static const char* level(int n)
@@ -228,14 +245,14 @@ void savescreen_draw_top(void)
 			char tm[16];
 			play_time(f, tm, sizeof tm);
 			if (f->chapter == 1)
-				snprintf(line, sizeof line, "%s   %s %d   %s   %s", tm, "Saves", f->saves, "Born From a Wish",
+				snprintf(line, sizeof line, "%s   %s %d   %s   %s", tm, saves_word(), f->saves, wish_name(),
 				         level(3 - f->action));
 			else
-				snprintf(line, sizeof line, "%s   %s %d   %s / %s", tm, "Saves", f->saves,
+				snprintf(line, sizeof line, "%s   %s %d   %s / %s", tm, saves_word(), f->saves,
 				         level(3 - f->action), level(2 - f->riddle));
 			font_text(FONT_SMALL, 0x34, y + 25, line, FONT_LEFT, faded(0xc8c8c8ffu, in), faded(0xc8c8c8ffu, in));
 		} else if (f->used) {
-			snprintf(line, sizeof line, "%s %d", "Clears", f->clears);
+			snprintf(line, sizeof line, "%s %d", clears_word(), f->clears);
 			font_text(FONT_SMALL, 0x34, y + 25, line, FONT_LEFT, faded(0xc8c8c8ffu, in), faded(0xc8c8c8ffu, in));
 		}
 	}
@@ -250,8 +267,8 @@ void savescreen_draw_top(void)
 		for (int a = 0; a < 2; a++) {
 			bool on = s_answer == a;
 			u32 c = on ? white : 0xa0a0a0ffu;
-			font_text(FONT_BIG, x - (on ? 2 : 0), 0x19c - (on ? 2 : 0), a ? "No" : "Yes", FONT_LEFT, c, c);
-			x += fmaxf(0x5c, font_width(FONT_BIG, a ? "No" : "Yes") + 32.0f);
+			font_text(FONT_BIG, x - (on ? 2 : 0), 0x19c - (on ? 2 : 0), yes_no(a), FONT_LEFT, c, c);
+			x += fmaxf(0x5c, font_width(FONT_BIG, yes_no(a)) + 32.0f);
 		}
 	}
 }

@@ -48,9 +48,12 @@ static bool load(const char* pack_dir, const char* name, Texture* tex)
 	return tex_load_path(tex, path);
 }
 
-// start01's menu words as pictures, in place of the Director's Cut's text, which all draw in English:
+// start01's menu words as pictures, in place of the Director's Cut's text. The Enhanced Edition has a sheet
+// for each language (start01e, f, g, i and s, its MainMenu.cpp UpdateTitlePath), in the original's lettering;
+// a language without one, or a pack from before them, keeps the text (pictures()):
 // x0, y0, x1, y1 on the sheet, in thousandths of 2.048 (measured on the Enhanced Edition's; the
-// original's stand in the same places). The oval lies behind the chosen one.
+// original's stand in the same places). The oval lies behind the chosen one: only the English sheet has it,
+// ui.py puts it into the others.
 static Texture s_items;
 static bool s_items_ok;
 enum { CL_LOAD, CL_CONTINUE, CL_NEW_GAME, CL_OPTIONS, CL_MOVIES, CL_ACTION, CL_RIDDLE, CL_HARD, CL_NORMAL, CL_EASY, CL_BEGINNER,
@@ -60,12 +63,58 @@ static const short s_cell[CL_N][4] = {
 	{ 884, 412, 1414, 483 }, { 894, 1055, 1408, 1125 }, { 1058, 540, 1256, 615 }, { 1007, 668, 1308, 744 }, { 1066, 796, 1249, 868 },
 	{ 975, 922, 1322, 995 }, { 83, 1817, 1457, 1889 }, { 244, 1945, 1290, 2017 }, { 860, 1679, 1449, 1777 },
 };
+static const short s_cell_lang[4][CL_N][4] = {      // languages 2..5
+	{ // French
+		{ 177, 403, 599, 492 }, { 134, 531, 642, 624 }, { 12, 659, 760, 753 }, { 181, 787, 590, 877 },
+		{ 1627, 659, 1953, 753 }, { 826, 403, 1472, 492 }, { 819, 1046, 1481, 1134 }, { 986, 531, 1327, 624 },
+		{ 1000, 659, 1316, 753 }, { 1030, 787, 1282, 877 }, { 966, 913, 1333, 1004 }, { 122, 1808, 1411, 1898 },
+		{ 126, 1936, 1407, 2026 }, { 860, 1679, 1449, 1777 },
+	},
+	{ // German
+		{ 239, 403, 538, 492 }, { 222, 531, 553, 624 }, { 116, 659, 664, 753 }, { 149, 787, 618, 877 },
+		{ 1659, 659, 1922, 753 }, { 875, 403, 1424, 492 }, { 884, 1046, 1418, 1134 }, { 1001, 531, 1312, 624 },
+		{ 1000, 659, 1316, 753 }, { 1027, 787, 1289, 877 }, { 952, 913, 1341, 1004 }, { 121, 1808, 1413, 1898 },
+		{ 93, 1936, 1441, 2026 }, { 860, 1679, 1449, 1777 },
+	},
+	{ // Italian
+		{ 219, 403, 558, 492 }, { 158, 531, 619, 624 }, { 65, 659, 716, 753 }, { 190, 787, 577, 877 },
+		{ 1684, 659, 1900, 753 }, { 843, 403, 1456, 492 }, { 850, 1046, 1447, 1134 }, { 986, 531, 1327, 624 },
+		{ 980, 659, 1333, 753 }, { 1030, 787, 1282, 877 }, { 908, 913, 1389, 1004 }, { 61, 1808, 1474, 1898 },
+		{ 86, 1936, 1449, 2026 }, { 860, 1679, 1449, 1777 },
+	},
+	{ // Spanish
+		{ 206, 403, 569, 492 }, { 133, 531, 643, 624 }, { 60, 659, 720, 753 }, { 147, 787, 624, 877 },
+		{ 1595, 659, 1989, 753 }, { 822, 403, 1476, 492 }, { 799, 1046, 1502, 1134 }, { 1026, 531, 1290, 624 },
+		{ 1000, 659, 1316, 753 }, { 1051, 787, 1265, 877 }, { 908, 913, 1389, 1004 }, { 19, 1808, 1505, 1898 },
+		{ 110, 1936, 1414, 2026 }, { 860, 1679, 1449, 1777 },
+	},
+};
+static const char* const SHEET[6] = { NULL, "titleitems", "titleitems_f", "titleitems_g", "titleitems_i", "titleitems_s" };
+static char s_pack[96];
+static int s_items_lang = -1;        // the language of s_items
+
+// The sheet of the game's language, read when that changes (the options are a screen of the title's).
+static void items_language(void)
+{
+	int lang = ev_language();
+	if (lang == s_items_lang)
+		return;
+	s_items_lang = lang;
+	if (s_items_ok)
+		tex_free(&s_items);
+	s_items_ok = lang >= 1 && lang <= 5 && load(s_pack, SHEET[lang], &s_items);
+}
+
+static const short* cell_at(int c)
+{
+	return s_items_lang >= 2 && s_items_lang <= 5 ? s_cell_lang[s_items_lang - 2][c] : s_cell[c];
+}
 
 bool titlemenu_init(const char* pack_dir)
 {
 	s_bg_ok = load(pack_dir, "start00", &s_bg);
 	s_glow_ok = load(pack_dir, "titleglow", &s_glow);
-	s_items_ok = load(pack_dir, "titleitems", &s_items);
+	snprintf(s_pack, sizeof s_pack, "%s", pack_dir);
 	s_boot_ok[0] = load(pack_dir, "boot0", &s_boot[0]);
 	s_boot_ok[1] = load(pack_dir, "boot1", &s_boot[1]);
 	s_movie_n = 0;
@@ -287,7 +336,7 @@ static void item(float x, float y, const char* s, bool chosen, float bright)
 // original 512 sheet a unit. The chosen one lies over the oval. The game's yellow NEW GAME, after a clear, is not done yet.
 static void cell(int c, float x, float y, float wide, u32 rgb, u32 a)
 {
-	const short* r = s_cell[c];
+	const short* r = cell_at(c);
 	float w = wide > 0.0f ? wide : (r[2] - r[0]) / 4.0f, h = (r[3] - r[1]) / 4.0f;
 	float cy = y + 12.0f;
 	float x0 = 200.0f + (x - w * 0.5f - 256.0f) * 0.625f, x1 = 200.0f + (x + w * 0.5f - 256.0f) * 0.625f;
@@ -301,7 +350,8 @@ static void pic_item(int c, float x, float y, bool chosen, float bright)
 {
 	u32 g = (u32)(255 * bright) & 0xff, a = (u32)(255 * bright) & 0xff;
 	u32 white = g << 24 | g << 16 | g << 8;
-	float w = (s_cell[c][2] - s_cell[c][0]) / 4.0f;
+	const short* r = cell_at(c);
+	float w = (r[2] - r[0]) / 4.0f;
 	if (chosen)
 		cell(CL_OVAL, x, y, w * 1.4f > 147.0f ? w * 1.4f : 147.0f, white, a / 2);
 	cell(c, x, y, 0.0f, white, chosen ? a : a * 7 / 8);
@@ -314,6 +364,15 @@ static MapDrawFn s_panel_draw;
 #ifndef SH2_VERSION
 #define SH2_VERSION "dev"
 #endif
+
+// Whether the menu's words are the sheet's pictures; else the menus are option_msg_?.mes' text, as 0x496280,
+// 0x4968c0, 0x496490 and 0x497fc0 draw them in every language.
+#define TEXT_STEP 26                 // the PC's rows are 22 apart; the Vita's glyphs are taller (font.c GLYPH_TALL)
+static bool pictures(void)
+{
+	items_language();
+	return s_items_ok;
+}
 
 static void draw_vita(float bright)
 {
@@ -334,18 +393,18 @@ static void draw_vita(float bright)
 		}
 		return;
 	}
-	if (s_items_ok) {
+	if (s_screen == SC_MENU) {
+		// the port's own: the build's version in the screen's bottom left corner (VERSION, via the Makefile)
+		u32 g = 0x80808000u | (u32)(0xa0 * (bright < 0.0f ? 0.0f : bright > 1.0f ? 1.0f : bright));
+		// text space x -64 and y 512 are the screen's left and bottom edges (font.c: 400 x 240
+		// layout pixels, the 4:3 picture 320 of them): about 4 of those pixels in from each
+		font_text(FONT_SMALL, -58.0f, 474.0f, "v" SH2_VERSION, FONT_LEFT, g, g);
+	}
+	if (pictures()) {
 		static const int MENU[5] = { CL_LOAD, CL_CONTINUE, CL_NEW_GAME, CL_OPTIONS, CL_MOVIES };
 		static const int LV[4] = { CL_HARD, CL_NORMAL, CL_EASY, CL_BEGINNER };
 		switch (s_screen) {
 		case SC_MENU:
-			// the port's own: the build's version in the screen's bottom left corner (VERSION, via the Makefile)
-			{
-				u32 g = 0x80808000u | (u32)(0xa0 * (bright < 0.0f ? 0.0f : bright > 1.0f ? 1.0f : bright));
-				// text space x -64 and y 512 are the screen's left and bottom edges (font.c: 400 x 240
-				// layout pixels, the 4:3 picture 320 of them): about 4 of those pixels in from each
-				font_text(FONT_SMALL, -58.0f, 474.0f, "v" SH2_VERSION, FONT_LEFT, g, g);
-			}
 			for (int it = 0; it < IT_N; it++)
 				if (listed(it) && it < 5)
 					pic_item(MENU[it], 256, 332 + 24 * it, it == s_sel, bright);
@@ -379,10 +438,12 @@ static void draw_vita(float bright)
 		// 0x496280: LOAD 284, CONTINUE 306, NEW GAME 328, OPTIONS 350, MOVIES 372, EXIT 394, each
 		// at its own place whether the ones above show or not, centred on x 256; the room viewer
 		// (debug.txt) below them
+		// Over the Enhanced Edition's title (s_glow a canvas of the whole picture) the rows stand where the
+		// pictures do, clear of its lower logo.
 		for (int it = 0; it < IT_N; it++)
 			if (listed(it))
-				item(256, 284 + 22 * it, it == IT_VIEWER ? "Room viewer (debug)" : msg(238 + it, "?"),
-				     it == s_sel, bright);
+				item(256, s_glow_ok && s_glow.height >= 512 ? 328 + TEXT_STEP * it : 284 + 22 * it,
+				     it == IT_VIEWER ? "Room viewer (debug)" : msg(238 + it, "?"), it == s_sel, bright);
 		break;
 	case SC_SCENARIO:
 		// 0x4968c0: MAIN SCENARIO at (234, 324), SUB SCENARIO at (234, 350)
@@ -394,7 +455,7 @@ static void draw_vita(float bright)
 			// 0x496490, Born From a Wish: ACTION LEVEL alone on x 256, its title lit
 			item(256, 290, msg(246, "ACTION LEVEL"), true, bright);
 			for (int i = 0; i < 4; i++)
-				item(256, 322 + 22 * i, msg(248 + i, "?"), s_action_sel == i + 1, bright);
+				item(256, 322 + TEXT_STEP * i, msg(248 + i, "?"), s_action_sel == i + 1, bright);
 		} else {
 			// 0x496490 (step 0) / 0x497fc0 (step 1): ACTION LEVEL's four on x 128, RIDDLE LEVEL's
 			// three on x 384, titles at y 290 and the levels from 322, 22 apart; the column being
@@ -402,9 +463,9 @@ static void draw_vita(float bright)
 			item(128, 290, msg(246, "ACTION LEVEL"), s_step == 0, bright);
 			item(384, 290, msg(247, "RIDDLE LEVEL"), s_step == 1, bright);
 			for (int i = 0; i < 4; i++)
-				item(128, 322 + 22 * i, msg(248 + i, "?"), s_step == 0 && s_action_sel == i + 1, bright);
+				item(128, 322 + TEXT_STEP * i, msg(248 + i, "?"), s_step == 0 && s_action_sel == i + 1, bright);
 			for (int i = 0; i < 3; i++)
-				item(384, 322 + 22 * i, msg(248 + i, "?"), s_step == 1 && s_riddle_sel == i + 1, bright);
+				item(384, 322 + TEXT_STEP * i, msg(248 + i, "?"), s_step == 1 && s_riddle_sel == i + 1, bright);
 		}
 		break;
 	case SC_MOVIES: {

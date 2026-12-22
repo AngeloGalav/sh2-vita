@@ -280,6 +280,12 @@ Ordered by weight. Each line names where the work starts.
 - The citro3d / libctru layer is gone (issue #15): `port/source/vita/` draws, sounds and reads natively. The
   same picture on the PC build (88 scenes, 122 frames: under 0.52 % of the pixels differ, but for the two
   saves below). Works on a console, but for the next line.
+- Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
+  scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
+  (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);
+  pause, save files and results take the PC's own texts, and the results' last line names the Vita's Cross
+  button. Still English: the first run's pages and the rows of the options that are the port's own. The sheets
+  work on a console.
 - The stages' swinging and moving lights ran at twice their speed: the light's 30 fps timers were stepped
   again for the decals (`main.c` `lighting_frame`). Not run on a console.
 - Characters near several strong lights were held at the 3DS's 8-bit light registers' limit; they sum as

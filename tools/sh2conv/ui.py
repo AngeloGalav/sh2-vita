@@ -420,6 +420,21 @@ def write_screens(data, pack, out_voice=True):
         img = load_tex(os.path.join(data, 'pic', 'etc', 'start01.tex')).convert('RGBA')
         img.resize((1024, 1024), Image.LANCZOS).save(os.path.join(pack, 'ui', 'titleitems.png'))
         jobs.append(('ui/titleitems.png', 'ui/titleitems.t3x', True, 'etc1a4'))
+        # the Enhanced Edition's sheets of the other languages; the light behind the chosen word is on
+        # the English one alone
+        en = os.path.join(data, 'pic', 'etc', 'start01.tex')
+        oval = (780, 1660, 1540, 1796)
+        sheets = os.path.dirname(ee.file(en, note=False)) if ee.is_ee(ee.file(en, note=False)) else None
+        for c in 'fgis':
+            p = os.path.join(sheets, 'start01%s.tex' % c) if sheets else ''
+            if not os.path.exists(p):
+                continue
+            img = decode_tex(p).convert('RGBA')
+            en_img = load_tex(en).convert('RGBA').resize(img.size, Image.LANCZOS)
+            box = tuple(v * img.size[0] // 2048 for v in oval)
+            img.paste(en_img.crop(box), box[:2])
+            img.resize((1024, 1024), Image.LANCZOS).save(os.path.join(pack, 'ui', 'titleitems_%s.png' % c))
+            jobs.append(('ui/titleitems_%s.png' % c, 'ui/titleitems_%s.t3x' % c, True, 'etc1a4'))
     for png, t3x, alpha, fmt in jobs:
         if os.path.exists(os.path.join(pack, t3x)):
             os.remove(os.path.join(pack, t3x))
