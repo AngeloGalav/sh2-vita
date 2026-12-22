@@ -92,6 +92,39 @@ void perf_part(const char* name, u64 t0)
 	if (P.nparts < 32)
 		P.part[P.nparts].name = name, P.part[P.nparts++].ms = t;
 }
+
+static struct { bool on; u64 last; float sum; } s_gpu;
+
+void perf_gpu_begin(void)
+{
+	s_gpu.on = P.log_frames && P.total % 120 == 119;
+	if (!s_gpu.on)
+		return;
+	gfx_finish();                        // the frames before
+	s_gpu.sum = 0.0f;
+	s_gpu.last = sys_time();
+	log_add("gpu frame %lu:", (unsigned long)P.total);
+}
+
+void perf_gpu_mark(const char* name)
+{
+	if (!s_gpu.on)
+		return;
+	u64 t = sys_time();
+	gfx_finish();
+	u64 now = sys_time();
+	log_add("  %s %.2f/%.2f", name, ms(now - s_gpu.last), ms(now - t));
+	s_gpu.sum += ms(now - s_gpu.last);
+	s_gpu.last = now;
+}
+
+static void gpu_end(void)
+{
+	if (s_gpu.on)
+		log_add("  all %.2f\n", s_gpu.sum);
+	s_gpu.on = false;
+}
+
 void perf_mark_render(void) { P.t_render = sys_time(); }
 
 void perf_frame_end(const char* where)
@@ -119,7 +152,9 @@ void perf_frame_end(const char* where)
 	// single slow frames are what the player feels as a hitch, so they get a line of their own
 	// slow: half a refresh over the frame's time (25 ms at 60 fps, 41.7 ms with the 30 fps cap)
 	float slow = 1000.0f / (float)(P.pace_fps ? P.pace_fps : 60) + 8.3f;
-	if (P.log_frames && upd + ren > slow) {
+	bool gpu_frame = s_gpu.on;           // slow by its own waits
+	gpu_end();
+	if (P.log_frames && !gpu_frame && upd + ren > slow) {
 		log_add("%-10s slow frame %lu: upd %5.2f render %5.2f", where, (unsigned long)P.total, upd, ren);
 		for (int i = 0; i < P.nparts; i++)
 			log_add("  %s %.2f", P.part[i].name, P.part[i].ms);

@@ -290,6 +290,7 @@ void gfx_end(void)
 	glUseProgram(effect_copy);
 	glBindTexture(GL_TEXTURE_2D, gfx_view.tex);
 	effect_quad(NULL, NULL);
+	perf_gpu_mark("present");
 	effects_frame();
 	// r_end in parts for perf.txt's slow frame lines: r_pres the frame's last pass and the once a second
 	// log line, r_pace the wait for the 30 fps beat, r_swap vitaGL's swap (a full display queue, its

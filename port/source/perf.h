@@ -11,6 +11,11 @@ void perf_frame_begin(void);          // top of the main loop
 void perf_mark_render(void);          // just before gfx_begin
 // Adds the time since t0 (sys_time) to a named part of this frame; slow frames list them.
 // name must be a string literal (compared by address).
+// The GPU's time by pass, with the performance log on: on one frame in 120 each mark waits for the GPU, so
+// what lies between two marks is one pass alone. perf.txt gets "name total/wait": the pass's time from its first
+// draw until the GPU is done, and how much of that the CPU waited. The GPU's own time lies between the two.
+void perf_gpu_begin(void);
+void perf_gpu_mark(const char* name);
 void perf_part(const char* name, u64 t0);
 void perf_frame_end(const char* where); // after gfx_end
 const char* perf_status(void);

@@ -4993,6 +4993,7 @@ static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 		shadow_frame(s_paused);
 		tr = sys_time();
 		calls = draw_room();
+		perf_gpu_mark("map");
 		perf_part("r_map", tr);
 		tr = sys_time();
 		if (demo_active())
@@ -5000,13 +5001,16 @@ static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 		else
 			draw_james(proj, mv);
 		perf_part("r_chr", tr);
+		perf_gpu_mark("chr");
 		tr = sys_time();
 		u32 dc = draw_room_decals(proj, mv);
 		calls += dc;
 		perf_part("r_map", tr);
 		tr = sys_time();
 		gfx_lights(NULL);
+		perf_gpu_mark("decals");
 		shadow_draw(proj, mv);
+		perf_gpu_mark("shadow");
 		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME)
 			water_frame(proj, mv, s_paused ? 0.0f : dt);   // the lake surfaces (water.c)
 		{
@@ -5019,17 +5023,20 @@ static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 		if (s_cam.mode == CAM_PLAYER)
 			roomfx_draw(proj, mv, scene_fog());     // the burning stairs' flames and smoke (roomfx.c)
 		perf_part("r_shadow", tr);
+		perf_gpu_mark("effects");
 		tr = sys_time();
 		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME && s_opt.fog)
 			fog_frame(proj, mv, s_paused ? 0.0f : dt);
 		if (s_cam.mode == CAM_PLAYER)
 			roomfx_draw_flare(proj, mv);   // the lake's light, in front of the fog (roomfx.c)
 		perf_part("r_fog", tr);
+		perf_gpu_mark("fog");
 		tr = sys_time();
 		if (s_cam.mode == CAM_PLAYER)    // a lamp facing the camera
 			lensflare_draw(proj, mv, s_fogf.scr_z, s_paused ? 0.0f : dt);
 		perf_part("r_flare", tr);
 		filters_frame();
+		perf_gpu_mark("filters");
 after_world:
 		tr = sys_time();
 		float black;
@@ -5075,6 +5082,7 @@ after_world:
 		font_flush();
 		ui_fade_frame();
 		perf_part("r_ui", tr);
+		perf_gpu_mark("ui");
 	}
 	return calls;
 }
@@ -5762,6 +5770,7 @@ int main(void)
 		u64 tw = sys_time();
 		perf_crumb("frame begin: waits for the GPU");
 		gfx_begin();
+		perf_gpu_begin();
 		perf_part("r_wait", tw);          // the previous frame's GPU work and the vertical blank
 		neighbours_reap();
 		room_tex_reap();                 // textures room_tex_refine and chr_refine swapped out last frame
