@@ -285,6 +285,9 @@ Ordered by weight. Each line names where the work starts.
   the GPU keeps in 16 bits. Maps of more than 65536 vertices (cc44, cc45, cd11, ma49, ob01) have a buffer per
   batch (`room.c`), and `gfx.c` never passes an offset that does not fit. The PC build now cuts offsets the same
   way and says so. Works on a console.
+- Maria gone after a scene (console, 2026-12-22; after Laura goes into the hospital, until its door): programs
+  placed James alone. They place her too now, where the PC does (`maria_put`; 0x593800, 0x5928e0, 0x592c90,
+  0x592fd0, 0x593100, 0x5911c0, 0x590ab0, 0x5881a0). Works on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);

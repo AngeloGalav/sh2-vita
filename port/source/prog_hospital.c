@@ -70,6 +70,7 @@ static int s16_james_cant_go(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_JAMES_CANT_GO))
 		p_place_keep_yaw(-98843.0f, 0.0f, 30039.45f);
+		p_maria(-98846.5f, 0.0f, 31347.6f, -2.868544f);       // 0x8dd4d0, 0x8dd4e0
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -230,6 +231,7 @@ static int s18_hospital_exit(Prog* p)
 	PROG_BEGIN(p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_HOSPITAL_EXIT))
 		p_place_keep_yaw(-19991.2f, 0.0f, -16315.49f);
+		p_maria(-20050.4f, 0.0f, -17397.28f, 0.2108181f);     // 0x8dcde4, 0x8dcdf4
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -1023,6 +1025,7 @@ static int s26_maria_meet_again(Prog* p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_MARIA_MEET_AGAIN))
 		p_place(19814.75f, 0.0f, -220911.1f, -1.718694f);
 		p_set(15);                      // gGameFlag |= 0x8000
+		p_maria(19652.97f, 0.0f, -220846.8f, 2.111393f);      // 0x8d8234, 0x8d8244
 		p_lock(p, false);
 	PROG_END(p)
 }

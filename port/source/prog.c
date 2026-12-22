@@ -4,6 +4,7 @@
 #include "boat.h"
 #include "combat.h"
 #include "enemy.h"
+#include "maria.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -811,6 +812,8 @@ void p_place(float x, float y, float z, float yaw)
 	if (s_host.player_set)
 		s_host.player_set(pos, yaw);
 }
+
+void p_maria(float x, float y, float z, float yaw) { maria_put(x, y, z, yaw); }
 
 void p_place_keep_yaw(float x, float y, float z)
 {

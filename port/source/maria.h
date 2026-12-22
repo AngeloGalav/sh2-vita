@@ -21,6 +21,9 @@ void maria_draw(const Mat4* view);
 // true if it caught her (she takes `ap`).
 bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap);
 bool maria_present(void);
+// A stage program puts her down following James: 0x539310 on her (0x105) at the end of a scene, or
+// 0x48fcc0 where it makes her
+void maria_put(float x, float y, float z, float yaw);
 // Her column for the characters' push (enemy_push_apart), and the place it leaves her
 bool maria_column(float* x, float* y, float* z, float* r);
 void maria_pushed(float x, float z);

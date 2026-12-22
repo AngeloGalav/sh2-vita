@@ -514,6 +514,7 @@ static int s14_maria_meeting(Prog* p)
 	PROG_STEP(p, 0x17, p_demo(p, DEMO_MARIA_MEETING))
 		p_set(15);                      // gGameFlag |= 0x8000
 		p_place(4580.87f, 3000.0f, 103940.0f, -1.5707964f);
+		p_maria(4833.025f, 3000.0f, 104189.5f, -1.613493f);   // 0x8e0c7c, 0x8e0c8c
 		p_set(1554);                    // FLAGW_1536 |= 0xc0000
 		p_set(1555);
 		p_set(1505);                    // FLAGW_1504 |= 2
@@ -531,6 +532,7 @@ static int s14_maria_not_hotel(Prog* p)
 		p_set(655);                     // FLAGW_640 |= 0x8000
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_MARIA_NOT_HOTEL))
 		p_place(18913.77f, 3000.0f, 103259.0f, 2.7633948f);
+		p_maria(17170.52f, 3000.0f, 103243.0f, 1.88283f);     // 0x8e0ce0, 0x8e0cf4
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -556,6 +558,7 @@ static int s14_maria_bowling_2(Prog* p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_MARIA_BOWLING_2))
 		p_place(-90447.0f, 0.0f, 67931.0f, 2.3561945f);
 		p_set(15);
+		p_maria(-89156.5f, 0.0f, 67317.5f, -0.6792117f);      // 0x8e0d94, 0x8e0d74
 		p_lock(p, false);
 	PROG_END(p)
 }
@@ -571,6 +574,8 @@ static int s14_alley_talk(Prog* p)
 			float pos[3], yaw;
 			p_player(pos, &yaw);
 			p_place(pos[0] + (-88770.5f + 88717.0f), 0.0f, pos[2] + (70438.0f - 70440.0f), 1.8126431f);
+			// 0x8e0dec, 0x8e0e00
+			p_maria(pos[0] + (-89029.5f + 88717.0f), 0.0f, pos[2] + (68987.0f - 70440.0f), 0.515555f);
 		}
 		p_lock(p, false);
 	PROG_END(p)
@@ -636,6 +641,7 @@ static int s14_laura_hospital(Prog* p)
 		p_set(660);                     // FLAGW_640 |= 0x100000
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_LAURA_HOSPITAL))
 		p_place(-81181.5f, 0.0f, -3599.675f, -2.3561945f);
+		p_maria(-81266.5f, 0.0f, -2817.64f, -2.5132742f);     // 0x8e0f24
 		p_set(1537);                    // FLAGW_1536 |= 2
 		p_lock(p, false);
 	PROG_END(p)

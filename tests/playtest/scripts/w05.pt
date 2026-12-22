@@ -46,6 +46,9 @@ pt expect stage 17
 pt ev 4
 pt ev 0
 pt expect stage 14
+pt ev 42
+pt expect flag 660 1
+pt expect flag 1537 1
 pt ev 14
 pt expect stage 18
 pt save w05

@@ -89,6 +89,7 @@ void p_demo_number(int n);                          // DAT_01f7d3c4 = n, every f
 void p_bgm_page(int page);                          // FUN_005155e0
 void p_place(float x, float y, float z, float yaw); // CharaSetPos(jms, pos, yaw)
 void p_place_keep_yaw(float x, float y, float z);
+void p_maria(float x, float y, float z, float yaw);  // the same for Maria (0x105), following James
 void p_player(float pos[3], float* yaw);
 void p_panel(const char* text);
 void p_save_menu(void);

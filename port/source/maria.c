@@ -44,13 +44,16 @@ enum { MA_STAND, MA_WALK, MA_RUN, MA_TIRED, MA_HIT, MA_FALL = 8, MA_AFRAID, MA_R
 static char s_pack[64];
 static Character s_chr;
 static Anim s_anim;
-static bool s_loaded, s_tried;
+static bool s_loaded;
+static u64 s_retry;                // after a load that failed, when to try again
 static const Collision* s_col;
 
 static struct {
 	bool here;               // in James' room and following (active type 3)
 	bool waiting;            // placed by the appear table but not following (types 0 / 1)
 	bool place;              // a room was loaded: put her somewhere on the next update
+	bool put;                // a program puts her at put_at, facing put_at[3] (maria_put)
+	float put_at[4];
 	bool with;               // flag 15 as of the last update
 	int room, room_prev;     // PC room ids (FUN_00494db0) at James' feet
 	int wait_room;           // active type 2: waits until James is in this room past x -86700
@@ -203,14 +206,15 @@ void maria_exit(void)
 		chr_free(&s_chr);
 		anim_free(&s_anim);
 	}
-	s_loaded = s_tried = false;
+	s_loaded = false;
+	s_retry = 0;
 }
 
 static bool load(void)
 {
-	if (s_tried)
+	if (s_loaded || sys_time() < s_retry)
 		return s_loaded;
-	s_tried = true;
+	s_retry = sys_time() + 2 * SYS_SECOND;
 	char dir[96], err[128], path[128];
 	snprintf(dir, sizeof dir, "%s/chr/mar", s_pack);
 	if (!chr_load(&s_chr, dir, "lll_mar", err, sizeof err))
@@ -242,7 +246,13 @@ void maria_room_enter(const Collision* col)
 {
 	s_col = col;
 	M.place = true;
-	M.here = M.waiting = false;
+	M.here = M.waiting = M.put = false;
+}
+
+void maria_put(float x, float y, float z, float yaw)
+{
+	M.put = true;
+	M.put_at[0] = x, M.put_at[1] = y, M.put_at[2] = z, M.put_at[3] = yaw;
 }
 
 static void fill_trail(float x, float z)
@@ -251,13 +261,24 @@ static void fill_trail(float x, float z)
 		M.trail[i][0] = x, M.trail[i][2] = z;
 }
 
+static void stand_at(const EnPlayer* p, float x, float y, float z, float yaw)
+{
+	M.x = x, M.y = y, M.z = z, M.yaw = yaw;
+	M.speed = 0.0f;
+	M.sub = SUB_STAND;
+	set_anim(MA_STAND);
+	fill_trail(p->x, p->z);
+	M.tx = p->x, M.tz = p->z;
+}
+
 // MariaInitOnConnect (0x52d550): where she is after James came through a door.
-static void place(const EnPlayer* p)
+// False when she could not be put anywhere yet: the next update tries again.
+static bool place(const EnPlayer* p)
 {
 	M.here = M.waiting = false;
 	M.wait_room = -1;
 	if (!s_col || !load())
-		return;
+		return false;
 	const Appear* a = NULL;
 	for (u32 i = 0; i < sizeof APPEAR / sizeof APPEAR[0]; i++)
 		if (APPEAR[i].now == M.room && APPEAR[i].prev == M.room_prev) {
@@ -277,9 +298,9 @@ static void place(const EnPlayer* p)
 	// (0x52b330); lll_mar.anm has no lying pose, so she stands there.
 	M.radius = type == 1 ? 50.0f : RADIUS;
 	float fy;
-	if (a && type != 3 && !col_floor(s_col, x, z, y, 3000.0f, &fy))
-		return;                     // waiting in another part of the area
-	if (!col_floor(s_col, x, z, y, 3000.0f, &fy)) {
+	if (!col_floor(s_col, x, z, y, 3000.0f, &fy) && a && type != 3) {
+		fy = y;                     // waiting on a tile not loaded yet: the table's own height
+	} else if (!col_floor(s_col, x, z, y, 3000.0f, &fy)) {
 		// The spot is outside the loaded map (the port loads the town in pieces) or in a wall:
 		// the shoulder spot, else James' feet.
 		x = p->x + sinf(p->yaw + PI / 4.0f) * 500.0f;
@@ -287,20 +308,16 @@ static void place(const EnPlayer* p)
 		yaw = wrap(p->yaw - PI);
 		if (!col_floor(s_col, x, z, p->y, 3000.0f, &fy)) {
 			if (!col_floor(s_col, p->x, p->z, p->y, 3000.0f, &fy))
-				return;
+				return false;
 			x = p->x, z = p->z;
 		}
 	}
-	M.x = x, M.y = fy, M.z = z, M.yaw = yaw;
-	M.speed = 0.0f;
-	M.sub = SUB_STAND;
-	set_anim(MA_STAND);
-	fill_trail(p->x, p->z);
-	M.tx = p->x, M.tz = p->z;
+	stand_at(p, x, fy, z, yaw);
 	s_ending_dist = 0.0f;
 	if (type == 3) M.here = true;
 	else if (type == 2) M.waiting = true, M.wait_room = 8;
 	else M.waiting = true;
+	return true;
 }
 
 // MariaSetStraightRoot (0x52adc0): heads for James when nothing stands between them, else for the
@@ -393,10 +410,18 @@ void maria_update(const EnPlayer* p, float dt)
 		if (room != M.room)
 			M.room_prev = M.room;
 		M.room = room;
-		M.place = false;
-		place(p);
+		M.place = !place(p);
 	} else if (room != M.room) {
 		M.room_prev = M.room, M.room = room;
+	}
+	if (M.put && load()) {
+		float fy = M.put_at[1];
+		if (s_col)
+			col_floor(s_col, M.put_at[0], M.put_at[2], M.put_at[1], 3000.0f, &fy);
+		stand_at(p, M.put_at[0], fy, M.put_at[2], M.put_at[3]);
+		M.radius = RADIUS;
+		M.wait_room = -1;
+		M.here = true, M.waiting = M.put = M.place = false;
 	}
 	if (M.waiting && M.wait_room >= 0 && M.room == M.wait_room && p->x > -86700.0f) {
 		M.waiting = false, M.here = true;   // 0x52ba80: active type 2 becomes 3
