@@ -298,6 +298,8 @@ Ordered by weight. Each line names where the work starts.
   14000 of him. Indoors all of his room's are there now, as 0x490820 puts them down (Eddie and Laura's pizza
   is 28000 from the bowling alley's door); in the open areas the big ones have 0x490080's own reach (0x8c0f38),
   and a scene counts from its camera as well (the port's own). Not run on a console.
+- The three music box figures (hotel) blinked out while their tune loaded: 472 hides them, and what keeps them
+  for the tune began with it (`prog_hotel.c`). Not run on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);

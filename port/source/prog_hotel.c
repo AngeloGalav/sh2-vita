@@ -200,6 +200,7 @@ static int s40_orgel(Prog* p)
 		p->work[3] = music_box_solved();
 		if (p->work[3]) {
 			p_set(472);                 // FLAGW_448 |= 0x1000000
+			stagemdl_music_box(0.0f);   // 472 takes the figures away: they stay while the tune loads too
 			p_bgm_page(0x22);           // state 0x11: the whole tune, hotel/bgm_112.aix
 		} else {
 			bgm_set_music_box(true);    // 0x1d85fa4: the stage's bgm_control plays a layer per box
