@@ -286,6 +286,8 @@ Ordered by weight. Each line names where the work starts.
   pause, save files and results take the PC's own texts, and the results' last line names the Vita's Cross
   button. Still English: the first run's pages and the rows of the options that are the port's own. The sheets
   work on a console.
+- Saves of a finished game show the results and then the title (0x402d00 case 0x11, 0x401fc0, 0x447650), in
+  place of loading into the ending's room. Not run on a console.
 - The stages' swinging and moving lights ran at twice their speed: the light's 30 fps timers were stepped
   again for the decals (`main.c` `lighting_frame`). Not run on a console.
 - Characters near several strong lights were held at the 3DS's 8-bit light registers' limit; they sum as

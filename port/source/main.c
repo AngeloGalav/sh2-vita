@@ -3427,6 +3427,7 @@ static bool host_map_mark(int mode)
 // ---------------------------------------------------------------- results screen (0x447650)
 
 static bool s_results;
+static bool s_results_again;         // a clear data save's results, looked at again: nothing to save after them
 static bool s_clear_saving;      // clearsave.c runs after the results
 static void enter_title(void);
 
@@ -3566,7 +3567,7 @@ static bool results_update(u32 down)
 	}
 	if (down & (PAD_CROSS | PAD_START)) {
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
-		if (prog_chapter() != 1) {
+		if (prog_chapter() != 1 && !s_results_again) {
 			// James' endings offer the clear data save (0x447650 case 3); Born From a Wish does not
 			static const ClearSaveHost host = { &s_files, ev_result_message };
 			clearsave_begin(&host);
@@ -3862,10 +3863,20 @@ static bool continue_game(void)
 	if (!read_save(&sv))
 		return false;
 	if (sv.clear_save) {
-		// a clear data save (0x402d00 case 10): its clear data joins the system's and a New Game
-		// starts, so FlagInit gives the New Game+ items and endings
+		// a clear data save (0x402d00 case 0x11, 0x401fc0 events 10 and 11): its clear data joins the
+		// system's, so FlagInit gives the New Game+ items and endings, and the results of that game come
+		// back up (0x447650 with 0x1dbeb87 at 0xff); after them the title, with nothing to save again
 		prog_clear_merge(sv.clear);
 		clear_save();
+		prog_state_set(sv.prog);
+		if (sv.version >= 7)
+			prog_boat_set(sv.boat);
+		// the ending seen, kept in the stage (which has no use here); a file from before has 0: known
+		// only when a single ending has ever been seen
+		int seen = sv.clear[1];
+		prog_last_ending_set(sv.stage ? (int)sv.stage : seen && !(seen & (seen - 1)) ? seen : 0);
+		s_title_hide = false;
+		s_results = s_results_again = true;
 		return true;
 	}
 	prog_abort();
