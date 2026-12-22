@@ -38,9 +38,10 @@ LDFLAGS   := -Ldeps/vitagl -Wl,-q -Wl,--gc-sections \
 
 all: $(TARGET).vpk
 
-$(TARGET).vpk: eboot.bin $(BUILD)/param.sfo sce_sys/icon0.png
+$(TARGET).vpk: eboot.bin $(BUILD)/param.sfo $(wildcard sce_sys/*.png sce_sys/livearea/contents/*)
 	vita-pack-vpk -s $(BUILD)/param.sfo -b eboot.bin \
 	  -a sce_sys/icon0.png=sce_sys/icon0.png \
+	  -a sce_sys/pic0.png=sce_sys/pic0.png \
 	  -a sce_sys/livearea/contents/bg.png=sce_sys/livearea/contents/bg.png \
 	  -a sce_sys/livearea/contents/startup.png=sce_sys/livearea/contents/startup.png \
 	  -a sce_sys/livearea/contents/template.xml=sce_sys/livearea/contents/template.xml $@
