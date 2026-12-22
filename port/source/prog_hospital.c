@@ -310,7 +310,7 @@ static int s19_get_exam_key(Prog* p)
 static int s19_needle_in_animal(Prog* p)
 {
 	PROG_BEGIN(p)
-	PROG_STEP(p, 0x16, p_demo(p, DEMO_NEEDLE_ANIMAL))
+	PROG_STEP(p, 0x16, p_demo_hold(p, DEMO_NEEDLE_ANIMAL))
 	PROG_STEP(p, 0x12, p_item_get_quiet(p, 0x36, 0xe))
 		p_lock(p, false);
 	PROG_END(p)
@@ -431,7 +431,7 @@ static int s20_in_shower_drain(Prog* p)
 static int s20_fish_key(Prog* p)
 {
 	PROG_BEGIN(p)
-	PROG_STEP(p, 0x16, p_demo(p, DEMO_FISH_KEY))
+	PROG_STEP(p, 0x16, p_demo_hold(p, DEMO_FISH_KEY))
 	PROG_STEP(p, 9, p_item_get_quiet(p, 0x25, 0xf))
 		p_lock(p, false);
 	PROG_END(p)
@@ -842,7 +842,7 @@ static int s24_refrigerator_open(Prog* p)
 		}
 		if (p_flag(1956))
 			p_set(1957);
-	PROG_STEP(p, 0x18, p_demo(p, DEMO_REFRIGERATOR))
+	PROG_STEP(p, 0x18, p_demo_hold(p, DEMO_REFRIGERATOR))
 	PROG_STEP(p, 0x1f, p_item_get_quiet(p, 0x39, 5))
 		p_place(-20400.0f, 0.0f, -182719.8f, -2.4099486f);
 		p_set(219);                     // FLAGW_192 |= 0x8000000
@@ -860,7 +860,7 @@ static int s24_refrigerator_not_open(Prog* p)
 	PROG_STEP(p, 0x1e, p_question(p, 0))
 		if (p->answer)
 			PROG_JUMP(p, 0xd);
-	PROG_STEP(p, 0x18, p_demo(p, DEMO_REFRIGERATOR_ALONE))
+	PROG_STEP(p, 0x18, p_demo_hold(p, DEMO_REFRIGERATOR_ALONE))
 	PROG_STEP(p, 0x1f, p_message(p, 2))
 		p_place(-20418.6f, 0.0f, -183079.05f, -1.7589257f);
 	case 0xd:

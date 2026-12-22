@@ -252,6 +252,7 @@ typedef struct {
 
 static struct {
 	bool active, closing;
+	bool hold, held;           // stays on its last picture (demo_hold_next), and does now
 	u8* file;
 	const DemHeader* h;
 	const u8* p;               // script read pointer (DAT_00950740)
@@ -897,6 +898,10 @@ static void scene_end(void)
 	memset(&S, 0, sizeof S);
 }
 
+static bool s_hold_next;
+void demo_hold_next(bool on) { s_hold_next = on; }
+bool demo_held(void) { return S.active && S.held; }
+
 static char s_scene_name[24];     // the scene playing (its .dem), for the rules below that go by scene
 
 static bool scene_start(const char* pack_dir, const char* key)
@@ -934,6 +939,7 @@ static bool scene_start(const char* pack_dir, const char* key)
 	dds_advance(0);
 	S.last = S.next;
 	S.cut = false;
+	S.hold = s_hold_next;
 	S.active = true;
 	return true;
 }
@@ -1212,6 +1218,27 @@ static void subtitles(void)
 	}
 }
 
+// 0x4a0560: the scene's last frame, kept while a message is up
+static void scene_hold(void)
+{
+	S.held = true;
+	S.cur = S.elapsed = (float)S.h->total_frames;
+	S.fade_in = FADE_SECONDS;
+	dds_advance((int)S.cur + 1);
+	S.msg_index = S.h->n_msgs;
+	S.msg_shown = false;
+	S.msg_text = NULL;
+	S.msg_serial++;
+}
+
+void demo_no_fade_in(void) { S.fade_in = FADE_SECONDS; }
+
+void demo_release(void)
+{
+	if (demo_held())
+		S.held = S.hold = false, S.closing = true;
+}
+
 static bool s_hold;
 void demo_debug_hold(bool on) { s_hold = on; }
 
@@ -1224,6 +1251,10 @@ static bool scene_update(float dt)
 		snprintf(S.status, sizeof S.status, "demo %.10s %4d hold f%.2f l%d", S.key, (int)S.cur,
 		         S.face_peak, S.lights_used);
 		S.face_peak = 0.0f;
+		return false;
+	}
+	if (S.held) {
+		dds_advance((int)S.cur + 1);
 		return false;
 	}
 	if (!S.closing) {
@@ -1281,6 +1312,10 @@ static bool scene_update(float dt)
 			S.closing = true;
 		if (S.elapsed > (float)S.h->total_frames + 120.0f * DEMO_FPS)
 			S.closing = true;                // safety: never hang on a stream that does not end
+		if (S.closing && S.hold) {
+			S.closing = false;
+			scene_hold();
+		}
 	}
 	if (S.closing)
 		S.fade_out += dt;
@@ -1294,14 +1329,17 @@ bool demo_update(u32 down, float dt)
 {
 	if (!demo_active())
 		return true;
-	if ((down & PAD_START) && !Q.skipped) {      // skip: the PC programs end the whole sequence
+	if ((down & PAD_START) && !Q.skipped && !demo_held()) {      // skip: the PC programs end the whole sequence
 		Q.skipped = true;
 		Q.waiting = false;
 		track_stop();
 		if (S.active) {
-			S.closing = true;
 			if (S.voice_started)
 				audio_stop_voice();
+			if (S.hold)
+				scene_hold();            // the PC's skip goes to the last frame as well
+			else
+				S.closing = true;
 		}
 	}
 	track_update(dt);

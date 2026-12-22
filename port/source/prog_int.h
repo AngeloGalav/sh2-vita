@@ -72,6 +72,8 @@ int p_map_get(Prog* p, const char* pic, int msg);
 int p_map_mark(Prog* p, int mode);                  // 0x49c0f0 / 0x49dbd0: the map's marking animation   // EvSubMapGet 0x4a3370
 int p_demo(Prog* p, int demo);                      // waits for prog_demo_request
 int p_walk(Prog* p, float x, float z);              // 0x53b010 + 0x53b320: James walks to a point
+int p_demo_hold(Prog* p, int demo);                 // the same, and its last picture stays (0x4a0560) under
+                                                    // what follows, until the next scene or the program's end
 void p_fade(int type, float seconds);               // 0x4ee620 FadeStart
 int p_faded(void);                                  // 0x4ee820
 int p_wait(Prog* p, float seconds);                 // timer on p->timer

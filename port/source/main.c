@@ -3709,6 +3709,10 @@ static bool demo_preroll(int id)
 static bool host_demo(int id)
 {
 	if (s_demo_req == id) {
+		if (demo_held()) {               // its last picture stays, the program goes on (p_demo_hold)
+			s_demo_req = 0;
+			return true;
+		}
 		if (!s_demo_over)
 			return false;
 		s_demo_req = 0;
@@ -3718,7 +3722,9 @@ static bool host_demo(int id)
 	// demo.c plays the movies of its sequences itself, between the scenes as the PC does
 	const char* name = demo_has_sequence(id) ? "" : prog_demo_name(id);
 	// a scene opens out of black, a movie out of the room's last picture (movie.c's own fade)
-	if (!strstr(name, ".sfd") && !demo_preroll(id))
+	// (one that follows another's last picture cuts straight to its own, as the PC does)
+	bool cut = demo_held();
+	if (!cut && !strstr(name, ".sfd") && !demo_preroll(id))
 		return false;
 	for (const char* sfd; (sfd = strstr(name, ".sfd")) != NULL; name = sfd + 4) {
 		const char* start = sfd;
@@ -3731,6 +3737,8 @@ static bool host_demo(int id)
 		}
 	}
 	bool started = demo_start(PACK_DIR, id);
+	if (started && cut)
+		demo_no_fade_in();
 	s_scene_fade = 0.0f;                 // demo_fade is 1 from here, then fades the scene in
 	if (!started)
 		return true;
@@ -4517,7 +4525,7 @@ static void draw_top_text(void)
 {
 	if (!font_ready() || s_paused)
 		return;
-	if (demo_active() || (s_free_voice && !s_msg_page && !s_save_prompt)) {
+	if ((demo_active() && !demo_held()) || (s_free_voice && !s_msg_page && !s_save_prompt)) {
 		int serial;
 		const char* sub = demo_subtitle(&serial);
 		draw_message_top(s_opt.subtitles ? sub : NULL);
@@ -4817,7 +4825,7 @@ static void pt_frame(u32* down, u32* held, float dt)
 		.loading = s_warp_pending || s_arrival || s_fade > 0.02f, .message = s_msg_page != NULL,
 		.save_prompt = s_save_prompt, .panel = s_panel[0] != 0, .picture = s_pic_shown, .inv = s_inv_open,
 		.paused = s_paused, .screens = screens_open(), .prog = prog_running(), .prog_locked = prog_player_locked(),
-		.demo = demo_active(), .hp = combat_hp(), .dead = combat_dead(),
+		.demo = demo_active() && !demo_held(), .hp = combat_hp(), .dead = combat_dead(),
 	};
 	playtest_frame(&st, down, held, dt);
 }
@@ -5497,6 +5505,13 @@ int main(void)
 			enemy_event_tick(dt);
 			combat_event_tick(dt);
 			prog_scene_tick(ev_stage(), dt);
+			// a scene kept on its last picture: its program and the message over it go on
+			if (demo_held() && !message_update(down)) {
+				if (prog_running())
+					prog_update(down, held, dt);
+				if (!prog_running())
+					demo_release();
+			}
 			if (demo_update(down, dt))
 				demo_finish();
 		} else if (s_cam.mode == CAM_PLAYER && screens_update(down, held, &cp, dt)) {
@@ -5832,7 +5847,7 @@ int main(void)
 			else
 				lists_close(LIST_CHOICE);
 		}
-		if (s_msg_dirty && !s_inv_open && !s_paused && !demo_active()) {
+		if (s_msg_dirty && !s_inv_open && !s_paused && (!demo_active() || demo_held())) {
 			s_msg_dirty = false;         // draw_top_text has the message; without one, the stage's panel
 			lists_panel(!s_save_prompt && !s_msg_page ? s_panel : NULL);
 		}

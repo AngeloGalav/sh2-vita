@@ -28,6 +28,13 @@ bool demo_update(u32 down, float dt);
 // Frees the models, motions and the voice stream.
 void demo_end(void);
 
+// A scene started while this is on does not close at its end (or when skipped): it stays on its last
+// picture (demo_held) for the message its program shows over it, until demo_release or the next scene.
+void demo_hold_next(bool on);
+bool demo_held(void);
+void demo_release(void);
+void demo_no_fade_in(void);         // the scene just started shows at once
+
 // Camera of the current frame (world space, Y down) and vertical field of view in radians. focus (may
 // be NULL): the distance from the eye to the point the camera looks at (stereo.h).
 bool demo_camera(Mat4* view, float* fovy, float eye[3], float* focus);

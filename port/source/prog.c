@@ -3,6 +3,7 @@
 #include "stagemdl.h"
 #include "boat.h"
 #include "combat.h"
+#include "demo.h"
 #include "enemy.h"
 #include "maria.h"
 #include <math.h>
@@ -1130,6 +1131,14 @@ int p_demo(Prog* p, int demo)
 {
 	p->locked = true;
 	return prog_demo_request(demo);
+}
+
+int p_demo_hold(Prog* p, int demo)
+{
+	demo_hold_next(true);
+	int over = p_demo(p, demo);
+	demo_hold_next(false);
+	return over;
 }
 
 void p_fade(int type, float seconds)

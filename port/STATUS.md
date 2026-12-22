@@ -314,6 +314,10 @@ Ordered by weight. Each line names where the work starts.
 - No fade while James breaks the well's wall (issue #20): programs waited where the PC calls FadeStart (0x4ee620)
   and asks whether it is done (0x4ee820). `p_fade` takes the PC's length: the well (0x586160) three seconds
   out and in, the 6th layer's door 1.2 s, the cube room 0.3 s on the way in and out. Not run on a console.
+- The camera went back to James while he speaks at the fire escape (issue #19): the PC keeps a scene's last picture
+  (0x4a0560) under the message after it until 0x51d170; the port ended the scene. `p_demo_hold` keeps it, there
+  (0x595d90) and for the clock, both holes in the wall, the fridge, the fish key and the needle's bear. The fire
+  escape's second scene cuts in without a fade, as on the PC. Not run on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);

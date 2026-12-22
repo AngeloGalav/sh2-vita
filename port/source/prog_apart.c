@@ -210,7 +210,7 @@ static int s07_try_move_clock(Prog* p)
 		p_set(82);                      // FLAGW_64 |= 0x40000: the clock has moved
 		PROG_JUMP(p, 0xd);
 	case 0x20:
-	PROG_STEP(p, 0x21, p_demo(p, DEMO_CLOCK_FAIL))
+	PROG_STEP(p, 0x21, p_demo_hold(p, DEMO_CLOCK_FAIL))
 	PROG_STEP(p, 0x22, p_message(p, 0xe))
 	case 0xd:
 		p_lock(p, false);
@@ -230,7 +230,7 @@ static int s07_anyone_in_hole(Prog* p)
 			PROG_JUMP(p, 0xd);
 		p_set(540);                     // FLAGW_512 bit 28 while the demo runs
 		p_flashlight(true);             // 0x48c8b0
-	PROG_STEP(p, 0x16, p_demo(p, DEMO_HOLE))
+	PROG_STEP(p, 0x16, p_demo_hold(p, DEMO_HOLE))
 	PROG_STEP(p, 9, p_item_get(p, 0x1c, 0x13))
 		p_set(79);                      // FLAGW_64 |= 0x8000: the hole is empty
 		p_clear(540);
@@ -244,7 +244,7 @@ static int s07_noone_in_hole(Prog* p)
 {
 	PROG_BEGIN(p)
 		p_flashlight(true);             // 0x48c8b0
-	PROG_STEP(p, 0x16, p_demo(p, DEMO_HOLE_EMPTY))
+	PROG_STEP(p, 0x16, p_demo_hold(p, DEMO_HOLE_EMPTY))
 	PROG_STEP(p, 9, p_message(p, 3))
 		p_lock(p, false);
 	PROG_END(p)
@@ -827,7 +827,7 @@ static int s13_east_to_west(Prog* p)
 	PROG_BEGIN(p)
 		if (p_flag(97))
 			PROG_JUMP(p, 0x18);
-	PROG_STEP(p, 0x17, p_demo(p, DEMO_TOBIRA_A))
+	PROG_STEP(p, 0x17, p_demo_hold(p, DEMO_TOBIRA_A))
 	PROG_STEP(p, 10, p_message(p, 4))
 	PROG_STEP(p, 0x18, p_demo(p, DEMO_TOBIRA_B))
 		p_lock(p, false);
