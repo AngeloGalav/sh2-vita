@@ -2773,7 +2773,7 @@ static u32 draw_room_group(const Room* r, int group)
 {
 	u32 calls = 0;
 	gfx_vertices(r->vertices);
-	u32 bound_base = 0;          // the vertex the buffer starts at (a batch's vbase, room.h)
+	const void* bound = r->vertices;
 	// consecutive batches often share the material, its constants, the texture and the
 	// alpha test: only what changes is set again
 	int env_mode = -1, alpha = -1;
@@ -2824,10 +2824,8 @@ static u32 draw_room_group(const Room* r, int group)
 			gfx_alpha_test(a != 0);
 			alpha = a;
 		}
-		if (b->vbase != bound_base) {
-			gfx_vertices((const u8*)r->vertices + b->vbase * ROOM_VERTEX_SIZE);
-			bound_base = b->vbase;
-		}
+		if (b->vertices != bound)
+			gfx_vertices(bound = b->vertices);
 		while (c < nc) {
 			u32 end = c + 1;
 			// a run goes on over a gap of a few hidden chunks: sending their triangles costs less

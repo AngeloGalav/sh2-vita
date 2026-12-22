@@ -666,6 +666,11 @@ static bool draw_ready(Program* p)
 	return true;
 }
 
+// GXM has 16 bits for where an input starts (SceGxmVertexAttribute.offset), and vitaGL puts the place in
+// the buffer object there without a check: past this it reads other vertices. gfx_draw starts later
+// instead, and gfx_draw_indexed has vitaGL copy them (nothing in the game does that every frame).
+#define OFFSET_MAX (0xffff - 64)
+
 // Vertices enough to be worth it are drawn from a buffer object that stays; vitaGL copies the others at
 // every draw
 #define BUFFER_MIN (32 * 1024)
@@ -679,9 +684,13 @@ void gfx_draw(GfxShape shape, int first, int count)
 		return;
 	u32 bytes = (u32)(first + count) * gfx_layouts[p->key.program].stride;
 	Block* b = bytes >= BUFFER_MIN ? block_of(G.verts) : NULL;
+	u32 at = b ? (u32)(G.verts - b->p) : 0, stride = gfx_layouts[p->key.program].stride;
+	if (at > OFFSET_MAX && at % stride)
+		b = NULL;
 	if (b) {
-		u32 at = (u32)(G.verts - b->p);
 		block_bind(b, GL_ARRAY_BUFFER, at + bytes);
+		if (at > OFFSET_MAX)
+			first += at / stride, at = 0;
 		apply_vertices(p, b->vbo, (const u8*)(uintptr_t)at);
 	} else
 		apply_vertices(p, 0, G.verts);
@@ -696,8 +705,11 @@ void gfx_draw_indexed(const u16* idx, int count)
 	Program* p = draw_program();
 	if (!draw_ready(p))
 		return;
-	block_bind(b, GL_ARRAY_BUFFER, b->size);
-	apply_vertices(p, b->vbo, (const u8*)(uintptr_t)(G.verts - b->p));
+	if (G.verts - b->p <= OFFSET_MAX) {
+		block_bind(b, GL_ARRAY_BUFFER, b->size);
+		apply_vertices(p, b->vbo, (const u8*)(uintptr_t)(G.verts - b->p));
+	} else
+		apply_vertices(p, 0, G.verts);
 	b = block_of(idx);
 	const void* at = idx;
 	if (b && b->size >= 4096) {

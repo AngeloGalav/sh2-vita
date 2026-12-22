@@ -41,10 +41,10 @@ u32 camray_stat[4];                      // rays, cells walked, triangles tested
 
 static bool opaque(const RoomBatch* b) { return b->group == GROUP_OPAQUE && b->indices; }
 
-// b's vertex i (its indices count from b->vbase, room.h)
+// b's vertex i
 static const float* vtx(const Room* r, const RoomBatch* b, u16 i)
 {
-	return (const float*)((const u8*)r->vertices + (b->vbase + i) * ROOM_VERTEX_SIZE);
+	return (const float*)((const u8*)b->vertices + i * ROOM_VERTEX_SIZE);
 }
 
 static void grid_free(Grid* g)

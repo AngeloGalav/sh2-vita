@@ -566,10 +566,13 @@ bool room_load_mem(Room* room, const char* pack, const char* area, const char* n
 	room->batches = calloc(h->n_batches ? h->n_batches : 1, sizeof(RoomBatch));
 	// Past 65536 vertices (the Enhanced Edition's own maps: ob01, ma49, cc44, cc45, cd11) the
 	// indices can't be room-global in 16 bits: each batch keeps its own, counted from its first
-	// vertex (vbase), and its draw points the vertex buffer there (main.c draw_room_group)
+	// vertex, and has its vertices in a block of its own. One block for all, drawn from the batch's
+	// place in it, left most of those maps out on a console: the GPU has 16 bits for that place
 	bool big = h->n_vertices > 65536;
-	room->vertices = gfx_alloc(h->n_vertices * ROOM_VERTEX_SIZE);
-	if (!room->materials || !room->batches || !room->vertices) {
+	room->split = big;
+	if (!big)
+		room->vertices = gfx_alloc(h->n_vertices * ROOM_VERTEX_SIZE);
+	if (!room->materials || !room->batches || (!big && !room->vertices)) {
 		unsigned long verts = h->n_vertices;
 		free(data);
 		room_free(room);
@@ -616,9 +619,24 @@ bool room_load_mem(Room* room, const char* pack, const char* area, const char* n
 		else
 			for (u32 k = 0; k < b->index_count; k++)
 				b->indices[k] = (u16)(fidx[fb[i].first_index + k] + b->first_vertex);
-		b->vbase = big ? b->first_vertex : 0;
+		b->vertices = room->vertices;
+		if (big) {
+			u32 n = b->first_vertex >= h->n_vertices ? 0 : h->n_vertices - b->first_vertex;
+			n = b->vertex_count < n ? b->vertex_count : n;
+			b->vertices = gfx_alloc(n * ROOM_VERTEX_SIZE);
+			if (!b->vertices) {
+				free(data);
+				room_free(room);
+				snprintf(err, errlen, "out of memory (vertices)");
+				return false;
+			}
+			memcpy(b->vertices, data + h->ofs_vertices + b->first_vertex * ROOM_VERTEX_SIZE, n * ROOM_VERTEX_SIZE);
+		}
 	}
-	memcpy(room->vertices, data + h->ofs_vertices, h->n_vertices * ROOM_VERTEX_SIZE);
+	if (big)
+		room->vertices = room->batches[0].vertices;
+	else
+		memcpy(room->vertices, data + h->ofs_vertices, h->n_vertices * ROOM_VERTEX_SIZE);
 	// the culling boxes of each chunk of each batch (room.h), from room_prepare on the reader thread
 	// when it ran, else from the triangles here; then the group boxes and each batch's box
 	u32 total = chunk_total(h, fb), groups = 0;
@@ -637,7 +655,7 @@ bool room_load_mem(Room* room, const char* pack, const char* area, const char* n
 			b->chunks = box;
 			b->groups = group;
 			if (!boxed)
-				chunk_boxes((const u8*)room->vertices + b->vbase * ROOM_VERTEX_SIZE,
+				chunk_boxes(b->vertices,
 				            big ? b->vertex_count : h->n_vertices, b->indices, b->index_count, box);
 			for (u32 c = 0; c < b->n_chunks; c += ROOM_GROUP_CHUNKS)
 				*group++ = box_merge(box + c, b->n_chunks - c < ROOM_GROUP_CHUNKS ? b->n_chunks - c : ROOM_GROUP_CHUNKS);
@@ -671,12 +689,15 @@ void room_free(Room* room)
 	parts_unregister(room->batches);
 	free(room->materials);
 	if (room->batches)
-		for (u32 i = 0; i < room->n_batches; i++)
+		for (u32 i = 0; i < room->n_batches; i++) {
 			if (room->batches[i].indices)
 				gfx_free(room->batches[i].indices);
+			if (room->split && room->batches[i].vertices)
+				gfx_free(room->batches[i].vertices);
+		}
 	free(room->chunk_mem);
 	free(room->batches);
-	if (room->vertices)
+	if (room->vertices && !room->split)
 		gfx_free(room->vertices);
 	memset(room, 0, sizeof *room);
 }

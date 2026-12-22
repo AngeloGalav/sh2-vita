@@ -280,6 +280,11 @@ Ordered by weight. Each line names where the work starts.
 - The citro3d / libctru layer is gone (issue #15): `port/source/vita/` draws, sounds and reads natively. The
   same picture on the PC build (88 scenes, 122 frames: under 0.52 % of the pixels differ, but for the two
   saves below). Works on a console, but for the next line.
+- Parts of the level missing with a white background behind James (console, 2026-12-22; the street before the
+  hospital): the native renderer drew a map of over 65535 bytes of vertices from one buffer with an offset, which
+  the GPU keeps in 16 bits. Maps of more than 65536 vertices (cc44, cc45, cd11, ma49, ob01) have a buffer per
+  batch (`room.c`), and `gfx.c` never passes an offset that does not fit. The PC build now cuts offsets the same
+  way and says so. Works on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
   (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);

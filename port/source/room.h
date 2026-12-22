@@ -31,8 +31,8 @@ typedef struct { float c[3], e[3]; } RoomBox;
 typedef struct {
 	u32 group, material, first_vertex, vertex_count, index_count;
 	u16* indices;       // from gfx_alloc, for gfx_draw_indexed
-	u32 vbase;          // the vertex its indices count from: 0 (room-global indices), or first_vertex
-	                    // in a room of more than 65536 vertices, whose batches keep their own (room.c)
+	void* vertices;     // what its indices count from: the room's, or in a room of more than 65536 vertices
+	                    // a block of the batch's own (room.c)
 	u16 part;           // the map geometry's id: variant (low byte) and part group (high byte)
 	u8 hidden;          // a part the stage code has not switched on (see room_parts_apply)
 	RoomBox box;        // around all its triangles
@@ -46,7 +46,8 @@ typedef struct {
 	u32 n_materials, n_batches, n_vertices, n_indices;
 	RoomMaterial* materials;
 	RoomBatch* batches;
-	void* vertices;     // from gfx_alloc, 28-byte vertices (pos, uv, color, normal)
+	void* vertices;     // from gfx_alloc, 28-byte vertices (pos, uv, color, normal); split: the first batch's
+	bool split;         // each batch has its own vertices
 	RoomBox* chunk_mem; // the batches' chunk and group boxes (heap)
 	u32 missing_textures;
 	u32 map_id;         // the PC's map file id, glb_crd << 16 | the map's number (ap22: 0x90016)

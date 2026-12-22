@@ -24,3 +24,18 @@ void vglTexImageDepthBuffer(GLenum target);
 SceGxmTexture* vglGetGxmTexture(GLenum target);
 void host_glCompressedTexImage2D(GLenum t, GLint l, GLenum f, GLsizei w, GLsizei h, GLint b, GLsizei n, const void* d);
 #define glCompressedTexImage2D host_glCompressedTexImage2D
+// GXM keeps where an input starts inside its vertices in 16 bits (SceGxmVertexAttribute.offset), and vitaGL
+// puts the place in the buffer object there: past 65535 the console reads other vertices. The same here.
+static inline void host_glVertexAttribPointer(GLuint i, GLint n, GLenum type, GLboolean norm, GLsizei stride, const void* p)
+{
+	GLint vbo = 0;
+	glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &vbo);
+	if (vbo && (uintptr_t)p > 0xffff) {
+		static int said;
+		if (!said++)
+			sceClibPrintf("vertex offset failed: %u is past 65535\n", (unsigned)(uintptr_t)p);
+		p = (const void*)((uintptr_t)p & 0xffff);
+	}
+	glVertexAttribPointer(i, n, type, norm, stride, p);
+}
+#define glVertexAttribPointer host_glVertexAttribPointer
