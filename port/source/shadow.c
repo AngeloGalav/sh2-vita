@@ -5,12 +5,8 @@
 #include <string.h>
 #include "events.h"
 #include "stream.h"
-#include "shadow_shbin.h"
-#include "quality.h"
-#include "stereo.h"
-#include "gpucost.h"
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 
 // How the PC does it (sh2pc.exe, Director's Cut):
 //   0x5aad70  every frame: the shadow light (0x47e000: the flashlight, or an event's light), then
@@ -37,7 +33,7 @@
 #define RANGE 5000.0f            // 0x5a8630: light_param[2], objects beyond it cast nothing
 #define EXTRUDE 6000.0f          // volume length from the light (past RANGE, so it never folds back)
 // The PC's character list (0x5a5c70) takes 16 under a vertex budget (0x5a6220); four is the port's
-// own limit (3DS-only). The four of 0x5a4ed0 are the maps' (shadow_cast_maps).
+// own limit (port-only). The four of 0x5a4ed0 are the maps' (shadow_cast_maps).
 #define MAX_CASTERS 4
 #define MAX_VERTS (3 * 12288)
 #define DROP_VERTS (3 * 6000)
@@ -49,17 +45,14 @@
 static float s_beam_tan = 0.95f;
 void shadow_beam(float share) { s_beam_tan = share; }
 
-typedef struct { float x, y, z; u8 c[4]; } DVtx;
+typedef GfxColourVert DVtx;
 
 typedef struct { float x, y, z; } V3;
 
 static struct {
 	bool ready, on;
 	bool parallel;               // light kind 4 (shadow_begin_parallel): along dir, from far away
-	DVLB_s* dvlb;
-	shaderProgram_s prog;
-	int uProj, uMv;
-	V3* vbuf;                    // linear memory, triangles, world space
+	V3* vbuf;                    // gfx_alloc, triangles, world space
 	int nv;
 	int casters;
 	u64 cast_ticks;              // CPU time building the volumes this frame
@@ -71,10 +64,8 @@ static struct {
 	int vmax;                    // the vertices emit may fill (the maps' share, shadow_cast_maps)
 	bool full;                   // emit ran out of room: the volume being built is taken back whole
 	float cam[3], far;           // the camera and its far plane (shadow_view): far caps stay inside
-	void* quad;                  // linear memory, the darkening quad
-	V3* cone;                    // linear memory, the beam's cone (beam_clip)
 	bool drop;                   // this frame draws drop shadows instead (shadow_begin_drop)
-	DVtx* dbuf;                  // linear memory, drop shadow triangles
+	DVtx* dbuf;                  // gfx_alloc, drop shadow triangles
 	int ndv, dcasters;
 	float dlight[3];             // the direction drop shadows are cast along (towards the light)
 	float da0, da1;              // the drop env's alpha at the top and at the floor (x2, 0x444780)
@@ -125,37 +116,11 @@ static void inv_rigid(Mtx34* out, const Mtx34* a)
 bool shadow_init(void)
 {
 	memset(&S, 0, sizeof S);
-	S.dvlb = DVLB_ParseFile((u32*)shadow_shbin, shadow_shbin_size);
-	if (!S.dvlb)
-		return false;
-	shaderProgramInit(&S.prog);
-	shaderProgramSetVsh(&S.prog, &S.dvlb->DVLE[0]);
-	S.uProj = shaderInstanceGetUniformLocation(S.prog.vertexShader, "projection");
-	S.uMv = shaderInstanceGetUniformLocation(S.prog.vertexShader, "modelView");
-	S.vbuf = linearAlloc(MAX_VERTS * sizeof(V3));
-	S.quad = linearAlloc(6 * sizeof(V3));
-	S.cone = linearAlloc(CONE_VERTS * sizeof(V3));
-	S.dbuf = linearAlloc(DROP_VERTS * sizeof(DVtx));
-	S.ready = S.vbuf && S.quad && S.dbuf && S.cone;
+	S.vbuf = gfx_alloc(MAX_VERTS * sizeof(V3));
+	S.dbuf = gfx_alloc(DROP_VERTS * sizeof(DVtx));
+	S.ready = S.vbuf && S.dbuf;
 	snprintf(S.status, sizeof S.status, "shadow %s", S.ready ? "ready" : "off");
 	return S.ready;
-}
-
-void shadow_exit(void)
-{
-	if (S.vbuf)
-		linearFree(S.vbuf);
-	if (S.quad)
-		linearFree(S.quad);
-	if (S.cone)
-		linearFree(S.cone);
-	if (S.dbuf)
-		linearFree(S.dbuf);
-	if (S.dvlb) {
-		shaderProgramFree(&S.prog);
-		DVLB_Free(S.dvlb);
-	}
-	memset(&S, 0, sizeof S);
 }
 
 void shadow_begin(const float pos[3], const float dir[3], float cone, float strength)
@@ -169,7 +134,7 @@ void shadow_begin(const float pos[3], const float dir[3], float cone, float stre
 	S.len = EXTRUDE, S.eps = 0.0f, S.back = false;
 	S.map_tris = S.maps = 0;
 	S.vmax = MAX_VERTS;
-	S.on = S.ready && strength > 0.0f && S.debug != 6 && quality()->stencil_shadows;   // off on the low quality level (quality.h, set by profile.c)
+	S.on = S.ready && strength > 0.0f && S.debug != 6;
 	if (!S.on)
 		return;
 	memcpy(S.light, pos, sizeof S.light);
@@ -446,7 +411,7 @@ static void drop_strip(const Mtx34* w, const s16* g, int nv, float floor_y)
 }
 
 // A character's place and turn as a model matrix
-static void c3d_to34(Mtx34* m, const C3D_Mtx* cm)
+static void c3d_to34(Mtx34* m, const Mat4* cm)
 {
 	for (int i = 0; i < 3; i++) {
 		m->m[i][0] = cm->r[i].x, m->m[i][1] = cm->r[i].y;
@@ -456,10 +421,10 @@ static void c3d_to34(Mtx34* m, const C3D_Mtx* cm)
 
 static void model_at(Mtx34* m, const float pos[3], float yaw)
 {
-	C3D_Mtx cm;
-	Mtx_Identity(&cm);
-	Mtx_Translate(&cm, pos[0], pos[1], pos[2], true);
-	Mtx_RotateY(&cm, yaw, true);
+	Mat4 cm;
+	mat4_identity(&cm);
+	mat4_translate(&cm, pos[0], pos[1], pos[2]);
+	mat4_rotate_y(&cm, yaw);
 	c3d_to34(m, &cm);
 }
 
@@ -502,7 +467,7 @@ static void drop_cast(const Character* c, const Mtx34* model, const float pos[3]
 // The volumes of c's .kg1 from the light Lw; cull: the spot's range and cone tests (0x444b20)
 static void cast(const Character* c, const Mtx34* model, V3 Lw, bool cull, bool count)
 {
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	const u8* d = c->kg1;
 	u32 size = c->kg1_size;
 	V3 D = v3(S.dir[0], S.dir[1], S.dir[2]);
@@ -551,17 +516,15 @@ static void cast(const Character* c, const Mtx34* model, V3 Lw, bool cull, bool 
 	}
 	if (S.nv > before && count)
 		S.casters++;
-	S.cast_ticks += svcGetSystemTick() - t0;
+	S.cast_ticks += sys_time() - t0;
 }
 
 static void cast_at(const Character* c, const Mtx34* model, const float pos[3])
 {
-	if (stereo_eye())                // the second eye of a 3D frame draws the first one's (stereo.h)
-		return;
 	if (S.drop && c->kg1 && c->kg1_size >= 16) {
-		u64 t0 = svcGetSystemTick();
+		u64 t0 = sys_time();
 		drop_cast(c, model, pos);
-		S.cast_ticks += svcGetSystemTick() - t0;
+		S.cast_ticks += sys_time() - t0;
 		return;
 	}
 	if (!S.on || !c->kg1 || c->kg1_size < 16 || S.casters >= MAX_CASTERS)
@@ -595,7 +558,7 @@ static bool placed_excluded(int kind)
 	       (glb == 0xc && map == 0x5b && kind == 0x412);
 }
 
-void shadow_cast_placed(const Character* c, const C3D_Mtx* model, int kind)
+void shadow_cast_placed(const Character* c, const Mat4* model, int kind)
 {
 	// 0x50b5d0 / 0x50b770 add kinds 0x400..0x5ff through 0x50b210 when the model table gives a .kg1
 	if (kind < 0x400 || kind > 0x5ff || !c->kg1 || placed_excluded(kind) || (S.debug == 9 && !S.drop))
@@ -613,7 +576,7 @@ void shadow_cast_placed(const Character* c, const C3D_Mtx* model, int kind)
 
 // A scene's character: its drop shadow lies on floor_y, not at its own place (a scene's motions move the
 // hips), and light NULL keeps the direction shadow_begin_drop chose.
-void shadow_cast_scene(const Character* c, const C3D_Mtx* model, float floor_y, const float* light)
+void shadow_cast_scene(const Character* c, const Mat4* model, float floor_y, const float* light)
 {
 	if (!c->kg1 || (S.debug == 10 && !S.drop))
 		return;
@@ -629,14 +592,14 @@ void shadow_cast_scene(const Character* c, const C3D_Mtx* model, float floor_y, 
 
 void shadow_cast_james(const Character* c, const float pos[3], float yaw, const float* light)
 {
-	if (stereo_eye() || !c->kg1 || c->kg1_size < 16)
+	if (!c->kg1 || c->kg1_size < 16)
 		return;
 	Mtx34 m;
 	model_at(&m, pos, yaw);
 	if (S.drop) {
-		u64 t0 = svcGetSystemTick();
+		u64 t0 = sys_time();
 		drop_cast(c, &m, pos);
-		S.cast_ticks += svcGetSystemTick() - t0;
+		S.cast_ticks += sys_time() - t0;
 		return;
 	}
 	if (!S.on || S.parallel || !light || S.debug == 10)
@@ -664,7 +627,7 @@ void shadow_cast_james(const Character* c, const float pos[3], float yaw, const 
 // (check_bg_light_exist (0x5abfb0)), and not where the record's ShadowDarkNess is 2
 // (sh2shd_bg_shadow_off (0x5a5860)).
 //
-// 3DS-only: the volumes are closed (both caps, counted on depth fail as the characters'), each
+// port-only: the volumes are closed (both caps, counted on depth fail as the characters'), each
 // starts MAP_EPS behind its casting face so that a face lying on the map's own surface does not
 // shade it in speckles, and the maps' volumes stop at MAP_TRIS triangles a frame (the PC has no
 // such limit), which leaves the characters theirs.
@@ -672,7 +635,7 @@ void shadow_cast_james(const Character* c, const float pos[3], float yaw, const 
 #define MAX_MAPS 4
 #define MAP_CACHE 8
 #define MAP_PULL 300.0f          // 0x69f3dc
-#define MAP_EPS 4.0f             // 3DS-only (shadow_cast_maps)
+#define MAP_EPS 4.0f             // port-only (shadow_cast_maps)
 #define MAX_OFF 64
 #define MAP_WAIT 8               // frames the reader thread gets before the file is read here
 #define MAP_TRIS 4096
@@ -783,7 +746,7 @@ static void map_poll(MapShd* m)
 	void* d = st == 1 ? stream_take_file(path, &size) : NULL;   // still queued: read here, the copy is
 	                                                             // dropped with the door's read-ahead
 	if (!d) {
-		FILE* f = fopen(path, "rb");
+		FILE* f = sys_open(path, "rb");
 		if (f) {
 			fseek(f, 0, SEEK_END);
 			size = ftell(f);
@@ -1148,7 +1111,7 @@ static void map_cast(const MapShd* ms, int glb, const ShadowMapCtx* c)
 
 void shadow_cast_maps(const ShadowMapCtx* c)
 {
-	if (S.drop || stereo_eye())
+	if (S.drop)
 		return;
 	S.map_id = c->map_id;
 	for (int i = 0; i < s_norder; i++)
@@ -1159,7 +1122,7 @@ void shadow_cast_maps(const ShadowMapCtx* c)
 	// 0x5a8370 (0x5a5860 clears 0x1dbe9b8, which 0x5a7a00 reads as no map shadows)
 	if (!own_light(glb, map) && (!c->flashlight || c->darkness == 2))
 		return;
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	int off_from = s_noff;
 	bool on = map_rules(c);
 	int nv0 = S.nv, vmax = S.vmax;
@@ -1176,57 +1139,40 @@ void shadow_cast_maps(const ShadowMapCtx* c)
 	S.vmax = vmax;
 	s_noff = off_from;               // the rules' switches last this frame only
 	S.map_tris = (S.nv - nv0) / 3;
-	S.cast_ticks += svcGetSystemTick() - t0;
+	S.cast_ticks += sys_time() - t0;
 }
 
 void shadow_mark_begin(void)
 {
-	if (!S.on)
-		return;
 	// characters overwrite the 0x80 the frame starts with by 0: the counts on them never reach 0x81
-	C3D_StencilTest(true, GPU_ALWAYS, 0x00, 0xff, 0xff);
-	C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_REPLACE);
+	if (S.on)
+		gfx_stencil(GFX_IF_ALWAYS, 0, GFX_KEEP, GFX_REPLACE);
 }
 
-void shadow_mark_end(void)
-{
-	C3D_StencilTest(false, GPU_ALWAYS, 0, 0xff, 0x00);
-	C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_KEEP);
-}
+void shadow_mark_end(void) { gfx_stencil_off(); }
 
 // 0x442370 / 0x442810: the drop shadows as translucent grey triangles, fogged, no depth writes
-static void drop_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
+static void drop_draw(const Mat4* proj, const Mat4* view)
 {
-	GSPGPU_FlushDataCache(S.dbuf, S.ndv * sizeof(DVtx));
-	C3D_BindProgram(&S.prog);
-	C3D_AttrInfo* ai = C3D_GetAttrInfo();
-	AttrInfo_Init(ai);
-	AttrInfo_AddLoader(ai, 0, GPU_FLOAT, 3);
-	AttrInfo_AddLoader(ai, 1, GPU_UNSIGNED_BYTE, 4);
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, S.dbuf, sizeof(DVtx), 2, 0x10);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uProj, proj);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uMv, view);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-	C3D_DepthMap(true, -1.0f, 0.0f);
-	C3D_CullFace(GPU_CULL_NONE);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, S.ndv);
-	if (gpucost_on()) {                  // debug.txt gpucost (gpucost.h)
-		C3D_Mtx pv;
-		Mtx_Multiply(&pv, proj, view);
-		for (int i = 0; i + 2 < S.ndv; i += 3)
-			gpucost_tri(GC_DROP, &pv, &S.dbuf[i].x, &S.dbuf[i + 1].x, &S.dbuf[i + 2].x, false);
-	}
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+	gfx_changed(S.dbuf, S.ndv * sizeof(DVtx));
+	gfx_program(GFX_COLOUR);
+	gfx_vertices(S.dbuf);
+	gfx_projection(proj);
+	gfx_modelview(view);
+	gfx_material(GFX_RGB_VERTEX, GFX_A_VERTEX, 0xffffffff);
+	gfx_alpha_test(false);
+	gfx_blend(GFX_ALPHA);
+	gfx_depth(GFX_DEPTH_TEST);
+	gfx_cull(GFX_CULL_NONE);
+	gfx_draw(GFX_TRIANGLES, 0, S.ndv);
+}
+
+// Over the whole screen: the picture untouched (the stencil's counts), or darkened by alpha
+static void screen_quad(GfxBlend blend, u32 abgr)
+{
+	gfx_2d();
+	gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, abgr);
+	gfx_blend(blend);
 }
 
 // Shadows only inside the lit part of the beam (the port's own). The PC culls the casters by the
@@ -1238,7 +1184,7 @@ static void drop_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 // the characters' are: a count from 0 never passes the darkening's 0x80. Inside: front faces closer
 // than the surface and back faces behind it. Skipped when the eye is inside the cone (no front faces
 // to see) and for the parallel light.
-static void beam_clip(const C3D_Mtx* ortho, const C3D_Mtx* view)
+static void beam_clip(void)
 {
 	V3 A = v3(S.light[0], S.light[1], S.light[2]), D = v3(S.dir[0], S.dir[1], S.dir[2]);
 	float tc = S.cos_cone > 0.01f ? S.sin_cone / S.cos_cone * s_beam_tan : 1.0f, len = RANGE;
@@ -1257,7 +1203,7 @@ static void beam_clip(const C3D_Mtx* ortho, const C3D_Mtx* view)
 		B[i] = add(C, add(scl(X, cosf(a) * r), scl(Y, sinf(a) * r)));
 	}
 	int n = 0;
-	V3* v = S.cone;
+	V3 v[CONE_VERTS];
 	for (int i = 0; i < CONE_SEG; i++) {
 		V3 p = B[i], q = B[(i + 1) % CONE_SEG];
 		V3 side[3] = { A, p, q }, cap[3] = { C, q, p };
@@ -1272,151 +1218,84 @@ static void beam_clip(const C3D_Mtx* ortho, const C3D_Mtx* view)
 			v[n++] = t[0], v[n++] = t[1], v[n++] = t[2];
 		}
 	}
-	GSPGPU_FlushDataCache(S.cone, n * sizeof(V3));
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, S.cone, sizeof(V3), 1, 0x0);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uMv, view);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);   // colour kept by the blend ZERO, ONE
+	gfx_vertices(v);
 	// front faces closer than the surface: 0x80 -> 0x81
-	C3D_StencilTest(true, GPU_EQUAL, 0x80, 0xff, 0xff);
-	C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_INCR);
-	C3D_CullFace(GPU_CULL_BACK_CCW);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, n);
+	gfx_stencil(GFX_IF_EQUAL, 0x80, GFX_KEEP, GFX_UP);
+	gfx_cull(GFX_CULL_BACK);
+	gfx_draw(GFX_TRIANGLES, 0, n);
 	// back faces closer than the surface (it lies past the cone): back to 0x80
-	C3D_StencilTest(true, GPU_EQUAL, 0x81, 0xff, 0xff);
-	C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_DECR);
-	C3D_CullFace(GPU_CULL_FRONT_CCW);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, n);
-	C3D_CullFace(GPU_CULL_NONE);
+	gfx_stencil(GFX_IF_EQUAL, 0x81, GFX_KEEP, GFX_DOWN);
+	gfx_cull(GFX_CULL_FRONT);
+	gfx_draw(GFX_TRIANGLES, 0, n);
 	// over the screen: 0x80 (outside) -> 0, 0x81 (inside) -> 0x80
-	V3* q = S.quad;
-	q[0] = v3(0, 0, 0.5f), q[1] = v3(400, 0, 0.5f), q[2] = v3(400, 240, 0.5f);
-	q[3] = v3(0, 0, 0.5f), q[4] = v3(400, 240, 0.5f), q[5] = v3(0, 240, 0.5f);
-	GSPGPU_FlushDataCache(S.quad, 6 * sizeof(V3));
-	bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, S.quad, sizeof(V3), 1, 0x0);
-	C3D_Mtx id;
-	Mtx_Identity(&id);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uMv, &id);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uProj, ortho);
-	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	C3D_StencilTest(true, GPU_EQUAL, 0x80, 0xff, 0xff);
-	C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_ZERO);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
-	C3D_StencilTest(true, GPU_EQUAL, 0x81, 0xff, 0xff);
-	C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_DECR);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
+	screen_quad(GFX_NOTHING, 0);
+	gfx_stencil(GFX_IF_EQUAL, 0x80, GFX_KEEP, GFX_ZERO);
+	gfx_rect(0.0f, 0.0f, 400.0f, 240.0f, NULL);
+	gfx_stencil(GFX_IF_EQUAL, 0x81, GFX_KEEP, GFX_DOWN);
+	gfx_rect(0.0f, 0.0f, 400.0f, 240.0f, NULL);
 }
 
-void shadow_draw(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* ortho)
+// The volumes' own state: the picture is left alone, only the depth is read
+static void volumes(const Mat4* proj, const Mat4* view)
+{
+	gfx_program(GFX_SHAPE);
+	gfx_projection(proj);
+	gfx_modelview(view);
+	gfx_fog(NULL);
+	gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, 0);
+	gfx_alpha_test(false);
+	gfx_blend(GFX_NOTHING);
+	gfx_depth(GFX_DEPTH_TEST);
+}
+
+void shadow_draw(const Mat4* proj, const Mat4* view)
 {
 	if (S.drop)
 		snprintf(S.status, sizeof S.status, "shadow drop casters %d tris %d %.2f ms", S.dcasters, S.ndv / 3,
-		         S.cast_ticks * 1000.0f / SYSCLOCK_ARM11);
+		         S.cast_ticks * 1000.0f / SYS_SECOND);
 	else
 		snprintf(S.status, sizeof S.status, "shadow %s casters %d maps %d/%d tris %d %.2f ms", S.on ? "on" : "off",
-		         S.casters, S.maps, S.map_tris, S.nv / 3, S.cast_ticks * 1000.0f / SYSCLOCK_ARM11);
+		         S.casters, S.maps, S.map_tris, S.nv / 3, S.cast_ticks * 1000.0f / SYS_SECOND);
 	if (S.drop && S.ndv) {
 		drop_draw(proj, view);
 		return;
 	}
 	if (!S.on || !S.nv)
 		return;
-	GSPGPU_FlushDataCache(S.vbuf, S.nv * sizeof(V3));
-	C3D_BindProgram(&S.prog);
-	C3D_AttrInfo* ai = C3D_GetAttrInfo();
-	AttrInfo_Init(ai);
-	AttrInfo_AddLoader(ai, 0, GPU_FLOAT, 3);
-	int fixed = AttrInfo_AddFixed(ai, 1);            // the colour input: 0
-	C3D_FixedAttribSet(fixed, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, S.vbuf, sizeof(V3), 1, 0x0);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uProj, proj);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uMv, view);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ZERO, GPU_ONE, GPU_ZERO, GPU_ONE);
-	// z-fail: faces behind the scene count, back faces up and front faces down
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);   // blend ZERO, ONE: the colour stays
-	C3D_DepthMap(true, -1.0f, 0.0f);
+	gfx_changed(S.vbuf, S.nv * sizeof(V3));
+	volumes(proj, view);
 	if (S.debug == 1) {
-		C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-		C3D_TexEnvColor(env, 0x400000ff);
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
-		C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-		C3D_DrawArrays(GPU_TRIANGLES, 0, S.nv);
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ZERO, GPU_ONE, GPU_ZERO, GPU_ONE);
-		C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);   // blend ZERO, ONE: the colour stays
-		env = C3D_GetTexEnv(0);
-		C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
+		gfx_vertices(S.vbuf);
+		gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, 0x400000ff);
+		gfx_blend(GFX_ADD_ALPHA);
+		gfx_draw(GFX_TRIANGLES, 0, S.nv);
+		volumes(proj, view);
 	}
 	if (!S.parallel && S.debug == 0) {
-		beam_clip(ortho, view);
-		// the volumes' buffer and matrices back
-		bi = C3D_GetBufInfo();
-		BufInfo_Init(bi);
-		BufInfo_Add(bi, S.vbuf, sizeof(V3), 1, 0x0);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uProj, proj);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uMv, view);
-		C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
+		beam_clip();
+		volumes(proj, view);
 	}
-	C3D_StencilTest(true, GPU_ALWAYS, 0, 0xff, 0xff);
+	// z-fail: faces behind the scene count, back faces up and front faces down
+	gfx_vertices(S.vbuf);
 	bool zpass = S.debug == 5;
-	C3D_CullFace(GPU_CULL_FRONT_CCW);
-	if (zpass) C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_DECR);
-	else C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_INCR, GPU_STENCIL_KEEP);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, S.nv);
-	C3D_CullFace(GPU_CULL_BACK_CCW);
-	if (zpass) C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_INCR);
-	else C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_DECR, GPU_STENCIL_KEEP);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, S.nv);
-	C3D_CullFace(GPU_CULL_NONE);
-	if (gpucost_on()) {                  // debug.txt gpucost (gpucost.h): both passes together
-		C3D_Mtx pv;
-		Mtx_Multiply(&pv, proj, view);
-		for (int i = 0; i + 2 < S.nv; i += 3)
-			gpucost_tri(GC_SHADOW_VOL, &pv, &S.vbuf[i].x, &S.vbuf[i + 1].x, &S.vbuf[i + 2].x, false);
+	gfx_cull(GFX_CULL_FRONT);
+	gfx_stencil(GFX_IF_ALWAYS, 0, zpass ? GFX_KEEP : GFX_UP, zpass ? GFX_DOWN : GFX_KEEP);
+	gfx_draw(GFX_TRIANGLES, 0, S.nv);
+	gfx_cull(GFX_CULL_BACK);
+	gfx_stencil(GFX_IF_ALWAYS, 0, zpass ? GFX_KEEP : GFX_DOWN, zpass ? GFX_UP : GFX_KEEP);
+	gfx_draw(GFX_TRIANGLES, 0, S.nv);
+	gfx_stencil_off();
+	// The Enhanced Edition's soft shadows (gfx_soft_shadow): the same pixels, blurred, so a shadow
+	// fades at its edges as the flashlight's beam does instead of ending hard and black. Else, and for
+	// the debug modes, a quad: every pixel above 0x80 times (1 - strength).
+	if (S.debug != 0 || !gfx_soft_shadow(S.strength)) {
+		screen_quad(GFX_DARKEN, S.debug == 3 ? 0xff000000u : (u32)(S.strength * 255.0f + 0.5f) << 24);
+		if (S.debug != 3)
+			gfx_stencil(S.debug == 2 || S.debug >= 5 ? GFX_IF_NOT : S.debug == 4 ? GFX_IF_EQUAL : GFX_IF_ABOVE, 0x80,
+			            GFX_KEEP, GFX_KEEP);
+		gfx_rect(0.0f, 0.0f, 400.0f, 240.0f, NULL);
 	}
-
-	// the darkening quad: every pixel above 0x80 times (1 - strength)
-	V3* q = S.quad;
-	q[0] = v3(0, 0, 0.5f), q[1] = v3(400, 0, 0.5f), q[2] = v3(400, 240, 0.5f);
-	q[3] = v3(0, 0, 0.5f), q[4] = v3(400, 240, 0.5f), q[5] = v3(0, 240, 0.5f);
-	GSPGPU_FlushDataCache(S.quad, 6 * sizeof(V3));
-	bi = C3D_GetBufInfo();               // re-fetched for the same reason as the texenv below
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, S.quad, sizeof(V3), 1, 0x0);
-	C3D_Mtx id;
-	Mtx_Identity(&id);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uProj, ortho);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, S.uMv, &id);
-	env = C3D_GetTexEnv(0);              // again: a texenv changed after a draw is only sent when re-fetched
-	C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-	C3D_TexEnvColor(env, S.debug == 3 ? 0xff000000u : (u32)(S.strength * 255.0f + 0.5f) << 24);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ZERO, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
-	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	C3D_StencilTest(S.debug != 3, S.debug == 2 || S.debug >= 5 ? GPU_NOTEQUAL : S.debug == 4 ? GPU_EQUAL : GPU_LESS, 0x80, 0xff, 0x00);
-	C3D_StencilOp(GPU_STENCIL_KEEP, GPU_STENCIL_KEEP, GPU_STENCIL_KEEP);
-#ifdef SH2_VITA
-	// The Enhanced Edition's soft shadows (vita/compat/c3d_gl.c vita_soft_shadow): the same pixels,
-	// blurred, so a shadow fades at its edges as the flashlight's beam does instead of ending hard and
-	// black. The debug modes keep the plain quad.
-	extern bool vita_soft_shadow(float alpha);
-	if (S.debug != 0 || !vita_soft_shadow(S.strength))
-#endif
-		C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
-	gpucost_px(GC_SHADOW_QUAD, 400.0f * 240.0f, 6);
-
-	C3D_StencilTest(false, GPU_ALWAYS, 0, 0xff, 0x00);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+	gfx_stencil_off();
 }
 
 // Enhanced Edition GetShadowOpacity (Wrappers/d3d8/IDirect3DDevice8.cpp, zlib licence).

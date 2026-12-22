@@ -1,38 +1,11 @@
 #include "chr.h"
-#include "gpucost.h"
 #include "sdio.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <tex3ds.h>
 #include "stream.h"
-#include "sdsim.h"
 #include "t3xcap.h"
-#include "profile.h"
-
-static int s_light_range = 2;          // chr_light_range: what chr_draw's combiner multiplies by
-
-static float light_clamp(float v, float max) { return v < 0.0f ? 0.0f : v > max ? max : v; }
-
-void chr_light_range(int k) { s_light_range = k == 4 ? 4 : 2; }
-int chr_light_range_now(void) { return s_light_range; }
-
-void chr_light_color(C3D_Light* l, float r, float g, float b, float mat_diffuse)
-{
-	float max = mat_diffuse > 0.0f ? 1.0f / mat_diffuse : 1.0f;   // the register holds material x light
-	float k = 1.0f / (float)s_light_range;
-	C3D_LightDiffuse(l, light_clamp(r * k, max), light_clamp(g * k, max), light_clamp(b * k, max));
-	C3D_LightSpecular0(l, 0.0f, 0.0f, 0.0f);     // the characters' combiner uses no specular
-	C3D_LightSpecular1(l, 0.0f, 0.0f, 0.0f);
-}
-
-void chr_light_ambient(C3D_LightEnv* env, float r, float g, float b)
-{
-	float k = 1.0f / (float)s_light_range;
-	C3D_LightEnvAmbient(env, r * k, g * k, b * k);
-}
-
 
 typedef struct {
 	char magic[4];
@@ -47,8 +20,7 @@ static void* read_file(const char* path, long* size)
 	void* pre = stream_take_file(path, size);   // read ahead for a door (main.c warp_prefetch)
 	if (pre || asked)
 		return pre;                  // asked for and still NULL: the reader found no such file
-	sdsim_open();
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return NULL;
 	fseek(f, 0, SEEK_END);
@@ -113,11 +85,10 @@ static void parts_from_layout(Character* c, const char* name)
 		c->draws[p->draw].flags |= (u32)p->pose << 8;
 }
 
-static void tex_setup(C3D_Tex* t)
+static void tex_setup(Texture* t)
 {
-	C3D_TexSetFilter(t, GPU_LINEAR, GPU_LINEAR);
-	C3D_TexSetFilterMipmap(t, GPU_LINEAR);
-	C3D_TexSetWrap(t, GPU_REPEAT, GPU_REPEAT);
+	tex_repeat(t, true);
+	tex_blend_levels(t, true);
 }
 
 // ---------------------------------------------------------------- drafts (chr.h chr_refine)
@@ -125,7 +96,7 @@ static void tex_setup(C3D_Tex* t)
 #define DRAFT_MAX 48
 static struct { Character* c; int i; bool asked; char path[112]; } s_draft[DRAFT_MAX];
 static int s_ndraft;
-static C3D_Tex s_retired[4];
+static Texture s_retired[4];
 static int s_nretired;
 
 static void draft_add(Character* c, int i, const char* path)
@@ -151,7 +122,7 @@ static void draft_forget(const Character* c)
 void chr_reap(void)
 {
 	for (int i = 0; i < s_nretired; i++)
-		C3D_TexDelete(&s_retired[i]);
+		tex_free(&s_retired[i]);
 	s_nretired = 0;
 }
 
@@ -179,11 +150,10 @@ void chr_refine(void)
 		Character* c = s_draft[k].c;
 		int i = s_draft[k].i;
 		s_draft[k] = s_draft[--s_ndraft];
-		C3D_Tex t;
-		Tex3DS_Texture t3x = d && s_nretired < 4 ? Tex3DS_TextureImport(d, n, &t, NULL, false) : NULL;
+		Texture t;
+		bool ok = d && s_nretired < 4 && tex_load(&t, d, n);
 		free(d);
-		if (t3x) {
-			Tex3DS_TextureFree(t3x);
+		if (ok) {
 			tex_setup(&t);
 			s_retired[s_nretired++] = c->tex[i];   // the frame in flight may still sample it
 			c->tex[i] = t;
@@ -219,7 +189,7 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 	memcpy(c->inv_bind, d + h->ofs_inv_bind, h->bones * sizeof(Mtx34));
 	memcpy(c->bind_local, d + h->ofs_bind_local, h->bones * sizeof(Mtx34));
 
-	c->vertices = linearAlloc(h->vertices * CHR_VERTEX_SIZE);
+	c->vertices = gfx_alloc(h->vertices * CHR_VERTEX_SIZE);
 	c->draws = calloc(h->draws ? h->draws : 1, sizeof(ChrDraw));
 	if (!c->vertices || !c->draws) {
 		free(d);
@@ -233,7 +203,7 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 	for (u32 i = 0; i < h->draws; i++, dr += 48) {
 		ChrDraw* cd = &c->draws[i];
 		memcpy(cd, dr, 20 + CHR_PALETTE_MAX);
-		cd->indices = linearAlloc(cd->index_count * sizeof(u16));
+		cd->indices = gfx_alloc(cd->index_count * sizeof(u16));
 		if (!cd->indices) {
 			free(d);
 			chr_free(c);
@@ -248,25 +218,17 @@ bool chr_load(Character* c, const char* dir, const char* name, char* err, size_t
 		long tsize = 0;
 		bool draft = false;
 		void* blob = stream_take_file_ex(path, &tsize, &draft);
-		Tex3DS_Texture t = NULL;
-		if (blob) {
-			t = Tex3DS_TextureImport(blob, tsize, &c->tex[i], NULL, false);
-			free(blob);
-		} else {
-			FILE* f = fopen(path, "rb");
+		if (!blob) {
+			FILE* f = sys_open(path, "rb");
 			if (!f)
 				continue;
-			sdsim_open();
-			blob = t3x_read_capped(f, profile_tex_max_chr(), &tsize, NULL);
+			blob = t3x_read_capped(f, TEX_MAX_CHR, &tsize, NULL);
 			fclose(f);
-			if (blob) {
-				t = Tex3DS_TextureImport(blob, tsize, &c->tex[i], NULL, false);
-				free(blob);
-			}
 		}
-		if (!t)
+		bool ok = blob && tex_load(&c->tex[i], blob, tsize);
+		free(blob);
+		if (!ok)
 			continue;
-		Tex3DS_TextureFree(t);
 		tex_setup(&c->tex[i]);
 		c->tex_ok[i] = true;
 		if (draft)
@@ -313,13 +275,13 @@ void chr_free(Character* c)
 	if (c->draws)
 		for (u32 i = 0; i < c->n_draws; i++)
 			if (c->draws[i].indices)
-				linearFree(c->draws[i].indices);
+				gfx_free(c->draws[i].indices);
 	free(c->draws);
 	if (c->vertices)
-		linearFree(c->vertices);
+		gfx_free(c->vertices);
 	for (u32 i = 0; i < CHR_MAX_TEX; i++)
 		if (c->tex_ok[i])
-			C3D_TexDelete(&c->tex[i]);
+			tex_free(&c->tex[i]);
 	free(c->kg1);
 	memset(c, 0, sizeof *c);
 }
@@ -353,25 +315,6 @@ void anim_free(Anim* a)
 {
 	free(a->keys);
 	memset(a, 0, sizeof *a);
-}
-
-int clips_load(AnimClip* clips, int max, const char* path)
-{
-	FILE* f = fopen(path, "r");
-	if (!f)
-		return 0;
-	int n = 0, loop;
-	unsigned s, e;
-	char name[16];
-	while (n < max && fscanf(f, "%15s %u %u %d", name, &s, &e, &loop) == 4) {
-		strcpy(clips[n].name, name);
-		clips[n].start = s;
-		clips[n].end = e;
-		clips[n].loop = loop != 0;
-		n++;
-	}
-	fclose(f);
-	return n;
 }
 
 // R = Rz * Ry * Rx (Euler order ZYX), angles in 4.12 fixed-point radians
@@ -596,114 +539,70 @@ void chr_pose_blend(Character* c, const Anim* a, float frame, ChrBlend* b, float
 static bool s_mirrored;
 void chr_set_mirrored(bool on) { s_mirrored = on; }
 
-static C3D_Tex* s_screen;
+static Texture* s_screen;
 static u32 s_screen_rgb;
 
-void chr_draw_screen(Character* c, int uBones, C3D_Tex* tex, u32 rgb)
+void chr_draw_screen(Character* c, Texture* tex, u32 rgb)
 {
 	s_screen = tex, s_screen_rgb = rgb;
-	chr_draw(c, uBones);
+	chr_draw(c);
 	s_screen = NULL;
 }
 
-void chr_draw(Character* c, int uBones)
+void chr_draw(Character* c)
 {
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, c->vertices, CHR_VERTEX_SIZE, 5, 0x43210);
-	// Consecutive draws often use the same palette, texture and texenv: only what changes is sent
-	// (each palette slot is three uniform vectors, and citro3d re-sends whatever is written).
-	const ChrDraw* prev = NULL;
-	int env_mode = -1, tex_slot = -1, alpha = 1;
+	gfx_program(GFX_SKIN);
+	gfx_vertices(c->vertices);
+	gfx_blend(GFX_OPAQUE);
+	// No alpha test: the PC draws its character and item models opaque. Their DXT5 alpha holds
+	// gloss and specular masks (the Lying Figure's sheath is 65 % under 0x60, James' hands 5 %),
+	// so the test the port used to make from "the texture has alpha" (flags bit 0) cut holes in
+	// them and all but erased some stage models.
+	gfx_alpha_test(false);
 	// The transparent parts (flags bit 1: hair, eyelashes, Angela's bangs) come after the opaque ones,
 	// as 0x504be0 queues them after 0x501be0: blended by their texture's alpha, alpha test above 0,
 	// depth tested and written (0x503450). The PC sorts their triangles far to near across the model
 	// (0x503e10 into 0x1000 depth buckets, drawn by 0x503f60); the port draws them in file order.
 	bool blended = false;
+	const ChrDraw* prev = NULL;          // consecutive draws often have the same palette
 	for (u32 n = 0; n < 2 * c->n_draws; n++) {
 		u32 i = n < c->n_draws ? n : n - c->n_draws;
-		ChrDraw* d = &c->draws[i];
+		const ChrDraw* d = &c->draws[i];
 		if (!(d->flags & 2) != (n < c->n_draws))
 			continue;
 		u32 pose = d->flags >> 8 & 0xff;
 		if (!(c->parts[pose >> 5] >> (pose & 31) & 1))
 			continue;
 		if ((d->flags & 2) && !blended) {
-			C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
-			               GPU_ZERO, GPU_ONE);
-			C3D_AlphaTest(true, GPU_GREATER, 0);
+			gfx_blend(GFX_ALPHA);
+			gfx_alpha_test(true);
 			blended = true;
-			alpha = 1;
 		}
-		bool same_palette = prev && prev->palette_count >= d->palette_count &&
-		                    !memcmp(prev->palette, d->palette, d->palette_count);
-		if (!same_palette) {
-			C3D_FVec* u = C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, uBones, d->palette_count * 3);
-			for (u32 s = 0; s < d->palette_count; s++) {
-				const Mtx34* m = &c->skin[d->palette[s]];
-				for (int r = 0; r < 3; r++)
-					u[s * 3 + r] = FVec4_New(m->m[r][0], m->m[r][1], m->m[r][2], m->m[r][3]);
-			}
+		if (!prev || prev->palette_count < d->palette_count || memcmp(prev->palette, d->palette, d->palette_count)) {
+			float rows[CHR_PALETTE_MAX * 3][4];
+			for (u32 s = 0; s < d->palette_count; s++)
+				memcpy(rows[s * 3], c->skin[d->palette[s]].m, sizeof(Mtx34));
+			gfx_bones(rows, (int)d->palette_count);
 			prev = d;
 		}
 		bool textured = d->texture_slot < c->n_textures && c->tex_ok[d->texture_slot];
 		if (s_screen) {
-			if (env_mode != 2) {
-				C3D_TexBind(0, s_screen);
-				C3D_TexEnv* env = C3D_GetTexEnv(0);
-				C3D_TexEnvInit(env);
-				C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_CONSTANT, 0);
-				C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, 0, 0);
-				C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
-				C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
-				C3D_TexEnvColor(env, 0xff000000u | (s_screen_rgb & 0xff) << 16 | (s_screen_rgb & 0xff00) | s_screen_rgb >> 16);
-				C3D_TexEnvInit(C3D_GetTexEnv(1));
-				env_mode = 2;
-			}
-		} else if (textured && (int)d->texture_slot != tex_slot) {
-			C3D_TexBind(0, &c->tex[d->texture_slot]);
-			tex_slot = (int)d->texture_slot;
-		}
-		if (!s_screen && (int)textured != env_mode) {
-			// stage 0 doubles the half-strength lighting (chr_light_color) and clamps it to 1, as
-			// the fragment lighting's own sum would be (x4 for a quarter-strength one, chr_light_range);
-			// stage 1 puts the texture on it
-			C3D_TexEnv* env = C3D_GetTexEnv(0);
-			C3D_TexEnvInit(env);
-			C3D_TexEnvSrc(env, C3D_RGB, GPU_FRAGMENT_PRIMARY_COLOR, 0, 0);
-			C3D_TexEnvSrc(env, C3D_Alpha, textured ? GPU_TEXTURE0 : GPU_PRIMARY_COLOR, 0, 0);
-			C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-			C3D_TexEnvScale(env, C3D_RGB, s_light_range == 4 ? GPU_TEVSCALE_4 : GPU_TEVSCALE_2);
-			C3D_TexEnv* e1 = C3D_GetTexEnv(1);
-			C3D_TexEnvInit(e1);
-			if (textured) {
-				C3D_TexEnvSrc(e1, C3D_RGB, GPU_TEXTURE0, GPU_PREVIOUS, 0);
-				C3D_TexEnvSrc(e1, C3D_Alpha, GPU_PREVIOUS, 0, 0);
-				C3D_TexEnvFunc(e1, C3D_RGB, GPU_MODULATE);
-				C3D_TexEnvFunc(e1, C3D_Alpha, GPU_REPLACE);
-			}
-			env_mode = (int)textured;
-		}
-		// No alpha test: the PC draws its character and item models opaque. Their DXT5 alpha holds
-		// gloss and specular masks (the Lying Figure's sheath is 65 % under 0x60, James' hands 5 %),
-		// so the test the port used to make from "the texture has alpha" (flags bit 0) cut holes in
-		// them and all but erased some stage models.
-		if (alpha && !blended) {
-			C3D_AlphaTest(false, GPU_ALWAYS, 0);
-			alpha = 0;
+			gfx_texture(s_screen);
+			gfx_material(GFX_RGB_TEX_COLOUR, GFX_A_COLOUR,
+			             0xff000000u | (s_screen_rgb & 0xff) << 16 | (s_screen_rgb & 0xff00) | s_screen_rgb >> 16);
+		} else if (textured) {
+			gfx_texture(&c->tex[d->texture_slot]);
+			gfx_material(GFX_RGB_TEX_LIT, GFX_A_TEX, 0xffffffff);
+		} else {
+			gfx_material(GFX_RGB_LIT, GFX_A_COLOUR, 0xffffffff);
 		}
 		// the primitive's back face culling flag (flags bit 2), under the PC's CW cull mode (main.c)
-		C3D_CullFace(d->flags & 4 ? (s_mirrored ? GPU_CULL_FRONT_CCW : GPU_CULL_BACK_CCW) : GPU_CULL_NONE);
-		C3D_DrawElements(GPU_TRIANGLES, d->index_count, C3D_UNSIGNED_SHORT, d->indices);
-		gpucost_px(GC_CHR, 0.0f, d->index_count);
+		gfx_cull(d->flags & 4 ? (s_mirrored ? GFX_CULL_FRONT : GFX_CULL_BACK) : GFX_CULL_NONE);
+		gfx_draw_indexed(d->indices, (int)d->index_count);
 	}
-	C3D_CullFace(GPU_CULL_NONE);
+	gfx_cull(GFX_CULL_NONE);
 	if (blended) {
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-		C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	}
-	if (env_mode >= 0) {     // leave the combiner as the old one-stage setup did: stage 1 passes through
-		C3D_TexEnvScale(C3D_GetTexEnv(0), C3D_RGB, GPU_TEVSCALE_1);
-		C3D_TexEnvInit(C3D_GetTexEnv(1));
+		gfx_blend(GFX_OPAQUE);
+		gfx_alpha_test(false);
 	}
 }

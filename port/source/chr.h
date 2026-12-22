@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 
 // Skinned character (S3C v2) and its animations (S3A v1), see tools/sh2conv/chr.py.
 
@@ -15,7 +14,7 @@ typedef struct {
 	// flags: bit0 texture alpha, bit1 transparent part, bit2 cull back faces, bits 8..15 the pose
 	u32 texture_slot, first_index, index_count, flags, palette_count;
 	u8 palette[CHR_PALETTE_MAX];
-	u16* indices;     // own linear allocation
+	u16* indices;     // an allocation of their own
 } ChrDraw;
 
 typedef struct {
@@ -42,8 +41,8 @@ typedef struct {
 	Mtx34 inv_bind[CHR_MAX_BONES];
 	Mtx34 bind_local[CHR_MAX_BONES];
 	ChrDraw* draws;
-	void* vertices;   // linear memory
-	C3D_Tex tex[CHR_MAX_TEX];
+	void* vertices;   // gfx_alloc
+	Texture tex[CHR_MAX_TEX];
 	bool tex_ok[CHR_MAX_TEX];
 	Mtx34 skin[CHR_MAX_BONES];   // current pose: world * inv_bind
 	void* kg1;                   // <name>.kg1 shadow model (shadow.c), NULL when there is none
@@ -59,12 +58,11 @@ bool chr_load_kg1(Character* c, const char* path);
 // A model loaded during a door gets its textures from their 512 level (stream.h stream_set_draft),
 // so the black screen lasts no longer than it did; once the room shows, chr_refine reads each whole
 // file and swaps it in, one a frame, at the same place in the Character (main thread, between
-// frames). chr_reap frees what was swapped out, after C3D_FrameBegin.
+// frames). chr_reap frees what was swapped out, after gfx_begin.
 void chr_refine(void);
 void chr_reap(void);
 bool anim_load(Anim* a, const char* path);
 void anim_free(Anim* a);
-int clips_load(AnimClip* clips, int max, const char* path);
 
 // Poses the character at a (fractional) frame; frames are blended linearly.
 void chr_pose(Character* c, const Anim* a, float frame);
@@ -107,12 +105,10 @@ void chr_blend_start(ChrBlend* b, float seconds);
 void chr_blend_start_sync(ChrBlend* b, const Anim* a, float from_start, float to_start, float len, float seconds);
 void chr_pose_blend(Character* c, const Anim* a, float frame, ChrBlend* b, float dt);
 
-// Draws with the skinning shader bound; uBones is the uniform location of bones[]. Lit by the bound
-// light environment (the shader outputs normal quaternions), whose colours must come from the two
-// setters below: chr_draw's combiner doubles the lighting and clamps it to 1.
+// Draws it where gfx_modelview puts it, lit by gfx_lights.
+void chr_draw(Character* c);
 // The same with one texture on all of it, unlit and tinted (0xRRGGBB): a television's picture.
-void chr_draw_screen(Character* c, int uBones, C3D_Tex* tex, u32 rgb);
-void chr_draw(Character* c, int uBones);
+void chr_draw_screen(Character* c, Texture* tex, u32 rgb);
 // Drawn through a reflection the triangles turn the other way: culling follows (demo_mirror).
 void chr_set_mirrored(bool on);
 
@@ -120,17 +116,3 @@ void chr_set_mirrored(bool on);
 // such as James' right hand, left hand and the flashlight on his chest. A model nobody sets keeps
 // all of its parts.
 void chr_set_parts(Character* c, int a, int b, int d);
-
-// The PICA keeps 8 bits per light colour (255 is 1.0): a brighter light wraps round to a dim one,
-// although Azahar reads 10 bits and shows it as meant. Characters' lights have colours up to about
-// 2 (the PC's lights times the brightness), so they go to the GPU at half strength, clamped to
-// what the register holds, and chr_draw doubles them back.
-void chr_light_color(C3D_Light* l, float r, float g, float b, float mat_diffuse);
-void chr_light_ambient(C3D_LightEnv* env, float r, float g, float b);
-// A few record lights are brighter than that (the red one before Pyramid Head behind the bars, 5 in
-// ap50; ap18's 5, rr21's 12.7): the PC's character shader 0x8a2ed8 adds every light unclamped and
-// clamps only the sum, so such a light saturates where its falloff is still low. Range 4 sends the
-// colours above and the ambient at a quarter and chr_draw multiplies by four; 2 is the default.
-// chrlight.c picks it per character and sets 2 again in chrlight_end.
-void chr_light_range(int k);
-int chr_light_range_now(void);

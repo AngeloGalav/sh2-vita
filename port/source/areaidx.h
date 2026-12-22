@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 
 // pack/bg/<area>/area.idx (tools/sh2conv/areaindex.py): every room's bounds and camera roads in
 // one file, so entering an area opens one file instead of two per room (port/PERFORMANCE.md).

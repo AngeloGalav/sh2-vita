@@ -91,6 +91,7 @@ pt item 1 2
 pt enemies
 pt fight 300 8000 flag 147
 pt enemies
+pt at 98850 -1700 -100500 0
 pt until flag 147 1 120
 pt idle
 pt ev 10

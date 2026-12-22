@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 #include <stdbool.h>
 #include "chr.h"
 #include "collide.h"
@@ -12,7 +11,7 @@
 // boat parameters (gamecam_on_boat) and the boat stage's time and top speed go to the results.
 
 typedef struct {
-	float x, y;          // circle pad, -1..1 (y forward), dead zone already taken off
+	float x, y;          // left stick, -1..1 (y forward), dead zone already taken off
 	bool up, down, left, right;   // the D-pad (the PC's arrow keys)
 	bool run;            // run held: full strokes, half without (0x1fbab0d)
 } BoatInput;
@@ -39,10 +38,10 @@ void boat_update(const BoatInput* in, const Collision* col, float dt, float pos[
                  float vel[2], float* turn_speed);
 
 // The boat where it is (skin program and lights bound, as stagemdl_draw).
-void boat_draw(const C3D_Mtx* view, int uModelView, int uBones);
+void boat_draw(const Mat4* view);
 // While James rows: his model matrix (the boat's place, turn and roll) and his pose from
 // jms_boat, in step with the oars. False when he does not row (the caller poses him itself).
-bool boat_james_model(C3D_Mtx* model);
+bool boat_james_model(Mat4* model);
 bool boat_james_pose(Character* james, float dt);
 
 const char* boat_status(void);

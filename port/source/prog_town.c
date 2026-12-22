@@ -180,7 +180,7 @@ static int s04_first_save_well(Prog* p)
 }
 
 // Angela talks: FUN_00448810() & 1 picks which reply the next talk gets (flag 37).
-static void angela_next_talk(void) { ev_flag_set(37, (svcGetSystemTick() >> 4) & 1); }
+static void angela_next_talk(void) { ev_flag_set(37, (sys_time() >> 4) & 1); }
 
 // 0x5a0740 EvProgAngelaInGrave: movie hakaba.sfd and the graveyard demo, over BGM page 2
 // (forest/bgm_022.adx); page 3 afterwards.
@@ -192,7 +192,7 @@ static int s04_angela_in_grave(Prog* p)
 	PROG_STEP(p, 0x16, p_demo(p, DEMO_HAKABA))
 		p_bgm_page(3);
 		p_place(330.845f, 2473.03f, -1332.315f, -2.3561945f);
-		if ((svcGetSystemTick() >> 4) & 1)
+		if ((sys_time() >> 4) & 1)
 			p_set(37);
 		p_lock(p, false);
 	PROG_END(p)
@@ -416,7 +416,7 @@ static int subtitles(Prog* p, const u16 (*t)[2], int n, int first, float end_fra
 		if (p->timer > t[i][0] && p->timer <= t[i][1])
 			text = p_stage_text(first + i);
 	p_panel(text);
-	if (p->timer <= end_frames && !(p->down & KEY_START))
+	if (p->timer <= end_frames && !(p->down & PAD_START))
 		return 0;
 	p_panel(NULL);
 	return 1;

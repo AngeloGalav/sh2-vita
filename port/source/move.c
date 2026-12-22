@@ -134,8 +134,6 @@ void move_reset(void)
 }
 
 const MoveOut* move_last(void) { return &M.out; }
-void move_interrupt(void) { M.interrupted = true; }
-
 static bool s_inf_stamina;      // the Cheats page: running never tires
 void move_set_infinite_stamina(bool on) { s_inf_stamina = on; }
 
@@ -279,7 +277,7 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 	// less than half the other (at most 64) reads 0, and past 31 the turn counts from that half.
 	// The turn is full at 85, the forward tilt at 100 (x 0.01). The 2D type (control 1) skips the
 	// cross. Aiming with the port's behind camera keeps the 3D reading: that camera turns with James
-	// while he aims (tpcam.c, 3DS-only), so a direction taken from it would chase itself.
+	// while he aims (tpcam.c, port-only), so a direction taken from it would chase itself.
 	bool tank = in->control == MOVE_TANK || (in->aim && in->cam_live);
 	float px = in->x * 127.0f, py = in->y * 127.0f;
 	float ax = fminf(fabsf(px), 127.0f), ay = fminf(fabsf(py), 127.0f);
@@ -303,7 +301,7 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 	bool run = in->run && !in->drag;           // 0x52e110: no running with the great knife
 	bool sl = in->strafe_l, sr = in->strafe_r;
 	if (in->aim && in->locked && in->stick_strafe && turn) {
-		// the port's behind camera (3DS-only): aiming at a lock, the circle pad's x strafes
+		// the port's behind camera (port-only): aiming at a lock, the left stick's x strafes
 		sl = turn < 0, sr = turn > 0;
 		turn = 0;
 	}
@@ -464,7 +462,7 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 		rate = in->drag ? 1.0f * tx : 2.4f * tx * (run ? 1.5f : 1.0f);   // 0x54bbb0 grip 8
 		off_to = M.off;
 		break;
-	// the circle pad takes the PC's analog branches (the tilt sets the walking pace at once and the
+	// the left stick takes the PC's analog branches (the tilt sets the walking pace at once and the
 	// running pace James speeds up or slows down to), the D-Pad the key branches (their ramps)
 	case MV_WALK:
 		if (in->drag) {

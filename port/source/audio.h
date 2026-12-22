@@ -1,9 +1,8 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 
 // Streaming music: CRI ADX (version 3/4, standard encoding) and AIX containers (every layer
-// decoded and mixed with its own volume), decoded on the CPU and played through ndsp channel 0.
-// Real hardware needs sdmc:/3ds/dspfirm.cdc.
+// decoded and mixed with its own volume), decoded on the CPU and played through mixer channel 0.
 
 bool audio_init(void);
 void audio_exit(void);
@@ -22,19 +21,16 @@ void audio_stop_music(void);
 void audio_set_layer_volume(int layer, float volume);
 int audio_layer_count(void);
 
-// Cutscene voice (demo.c) on its own ndsp channel, mixed over the music. Plays once.
+// Cutscene voice (demo.c) on its own mixer channel, mixed over the music. Plays once.
 bool audio_play_voice(const char* path, float volume);
 void audio_stop_voice(void);
 bool audio_voice_playing(void);
 float audio_voice_position(void);   // seconds heard, < 0 before it starts
 
-// Call once per frame: refills the ndsp wave buffers (wakes the refill thread when there is one).
+// Call once per frame: refills the stream buffers (wakes the refill thread when there is one).
 void audio_update(void);
 
 const char* audio_status(void);
-// What the player should hear and can't, worded for the touch screen (NULL: nothing wrong): no DSP
-// firmware, or a music file that stayed missing or unreadable after a few tries.
-const char* audio_problem(void);
 // Percent of one core the music decoding took since the last call (-1: nothing decoded).
 int audio_decode_load(void);
 // How many times a music or voice stream ran dry since start-up (heard as a stutter).

@@ -1,8 +1,8 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 
 // Sound effects from the SD pack's se.bnk (tools/sh2conv/sound.py): the game's own SE ids, mono
-// PCM16 loaded on first use into linear memory, mixed by ndsp on channels 8..23 (audio.c owns 0).
+// PCM16 loaded on first use into memory, mixed on channels 8..23 (audio.c owns 0).
 // Volumes follow the PC driver (sh_sound.c): 1.0 is full, and the curve below 0.9 is the 1/r of
 // a DirectSound 3D buffer placed 255 * (1 - volume) / 25.5 units away.
 
@@ -17,7 +17,7 @@ typedef enum { SFX_DOOR_OPEN, SFX_DOOR_CLOSE, SFX_DOOR_UNLOCK, SFX_DOOR_JAM, SFX
 #define SFX_LIGHT_ON      18001     // the PC has no flashlight sound: a short button click stands in
 #define SFX_LIGHT_OFF     18000
 
-// After audio_init (ndsp must be up). False if se.bnk is missing; every call is then a no-op.
+// After audio_init (the mixer must be up). False if se.bnk is missing; every call is then a no-op.
 bool sfx_init(void);
 void sfx_exit(void);
 
@@ -45,7 +45,7 @@ void sfx_move(int id, const float pos[3]);
 void sfx_stop(int id);
 void sfx_stop_all(void);
 bool sfx_playing(int id);
-int sfx_channel(int id);                 // the ndsp channel playing it, or -1
+int sfx_channel(int id);                 // the mixer channel playing it, or -1
 
 // Listener for positional sounds: the player (feet) and the camera eye, world units, Y down.
 void sfx_listener(const float player[3], const float eye[3]);
@@ -71,11 +71,10 @@ void sfx_door_result(int set, SfxDoor which, const float pos[3]);
 // sfx_footsteps plays a step for every heel strike of the clip (steps.txt) the animation passed
 // going from frame f0 to f1 (the clip loops between first and last).
 void sfx_floor_load(const char* map);
-// Hands over a tile's .sfm file read ahead (stream.c); sfx_floor_load uses it instead of the SD card.
-// data NULL: the tile has none, and sfx_floor_load does not look for it on the SD card either.
+// Hands over a tile's .sfm file read ahead (stream.c); sfx_floor_load uses it instead of the memory card.
+// data NULL: the tile has none, and sfx_floor_load does not look for it on the memory card either.
 void sfx_floor_put(const char* map, u8* data, long size);
 int sfx_floor_material(float x, float y, float z);
-void sfx_footsteps(const char* clip, int first, int last, float f0, float f1, bool backward, const float pos[3]);
 // One of James' steps on the floor under pos (move.c says when, from the PC's frames).
 void sfx_footstep(float volume, const float pos[3]);
 

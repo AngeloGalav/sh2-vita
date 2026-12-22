@@ -1,7 +1,6 @@
 #include "chrlight.h"
 #include "chr.h"
 #include "textcache.h"
-#include "profile.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +18,6 @@
 // (cutscenes have demo.c's own), and the light overrides (0x47adf0).
 
 #define NSLOT 12
-#define CL_LIGHTS 7                  // fragment lights 0..6 of the characters' own environment
 #define CL_PAR 3                     // at most three parallels
 #define CL_EXTRA 4                   // then points and spots, the flashlight in the last
 
@@ -33,24 +31,17 @@ typedef struct {
 	float f_a, f_b, f_ra, f_rb;      // UpdateFParam: linear in d and in 1/d
 	float s_a, s_b;                  // spread
 	float cone;                      // fake spot: cos of the edge
-	C3D_LightLutDA da;
-	C3D_LightLut sp;
-	bool luts;
 } Slot;
 
 static struct {
-	C3D_LightEnv* env;               // own: the characters' light environment
-	C3D_LightEnv* game;              // the game's (the map's flashlight), bound again afterwards
-	C3D_LightEnv own;
-	C3D_Light light[CL_LIGHTS];
+	GfxLights lights;                // the character's, as chrlight_at set them
 	Slot s[NSLOT];
 	u8 pt_first, pt_count, pt_on;    // the record's point lights' slots, and how many are on
 	Slot fl;                         // the flashlight as a character spot (dark rooms)
 	bool active, james_light;
-	C3D_Mtx view;
+	Mat4 view;
 	float amb[3], bright;
 	ChrFlash flash;
-	int used;
 	char status[96];
 } L;
 
@@ -65,61 +56,7 @@ static void falloff(Slot* s, float start, float end)
 
 static float clamp01(float x) { return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; }
 
-static float da_func(float d, float ra, float rb)
-{
-	return d <= 1.0f ? clamp01(ra + rb) : clamp01(ra / d + rb);
-}
-
-// spot LUT: clamp(cos * s_a + s_b) over -1..1 (LightLut_FromFunc passes one parameter)
-static float s_lut_sb;
-static float spot_func(float x, float sa) { return clamp01(x * sa + s_lut_sb); }
-
-static void spot_lut(C3D_LightLut* lut, float sa, float sb)
-{
-	s_lut_sb = sb;
-	LightLut_FromFunc(lut, spot_func, sa, true);
-}
-
-static void slot_luts(Slot* s)
-{
-	if (s->kind != K_POINT && s->kind != K_SPOT)
-		return;
-	float end = s->end > s->start + 1.0f ? s->end : s->start + 1.0f;
-	LightLutDA_Create(&s->da, da_func, 0.0f, end, s->f_ra, s->f_rb);
-	if (s->kind == K_SPOT)
-		spot_lut(&s->sp, s->s_a, s->s_b);
-	s->luts = true;
-}
-
 static float intensity(const float* c) { return fabsf(0.3f * c[0] + 0.6f * c[1] + 0.1f * c[2]); }
-
-// The characters have a light environment of their own, their lights packed from light 0 with no
-// gaps. They used to share the game's, after its flashlight in light 0: on a console the room's
-// lights then turned the characters black (ambient included) while Azahar lit them, one light
-// alone or none worked. The PICA evaluates the enabled lights in their permutation order, and with
-// gaps and a foreign light 0 (spot and distance attenuation on, though switched off) that order and
-// the per-light settings no longer lined up the way Azahar assumes. Packed, light i is always the
-// i-th one evaluated.
-void chrlight_init(C3D_LightEnv* env)
-{
-	memset(&L, 0, sizeof L);
-	L.game = env;
-	L.env = &L.own;
-	C3D_LightEnvInit(&L.own);
-	for (int i = 0; i < CL_LIGHTS; i++) {
-		C3D_LightInit(&L.light[i], L.env);
-		C3D_LightEnable(&L.light[i], false);
-	}
-	// the map's flashlight has no diffuse colour, so a diffuse material only affects these lights
-	static const C3D_Material mat = {
-		{ 1.0f, 1.0f, 1.0f },   // ambient (the environment ambient carries the PC's product)
-		{ 0.7f, 0.7f, 0.7f },   // diffuse: the usual character material (c43)
-		{ 1.0f, 1.0f, 1.0f },   // specular0 (the map's flashlight)
-		{ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f },
-	};
-	C3D_LightEnvMaterial(L.env, &mat);
-	L.fl.kind = K_SPOT;
-}
 
 void chrlight_load(const char* pack_dir, const char* map, const char* variant)
 {
@@ -218,8 +155,6 @@ void chrlight_load(const char* pack_dir, const char* map, const char* variant)
 		float k = (1.0f - c) != 0.0f ? 1.0f / (1.0f - c) : 0.0f;
 		s->s_a = k, s->s_b = -(k * c);
 	}
-	for (int i = 0; i < NSLOT; i++)
-		slot_luts(&L.s[i]);
 }
 
 void chrlight_points(int n) { L.pt_on = (u8)n; }
@@ -233,18 +168,18 @@ static bool point_off(int slot)
 	return slot >= L.pt_first + L.pt_on && slot < L.pt_first + L.pt_count;
 }
 
-void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, float bright, const ChrFlash* fl)
+void chrlight_begin(const Mat4* view, const float ambient[3], float level, float bright, const ChrFlash* fl)
 {
 	L.active = true;
 	L.view = *view;
 	L.bright = bright;
-	chr_light_range(2);
 	float lv = level > 1.0f ? 1.0f : level;
 	for (int i = 0; i < 3; i++)        // 0x50d950 x material ambient 0.3 (0x501190)
 		L.amb[i] = (2.1f * ambient[i] + 0.3f * lv) * 0.3f * bright;
 	L.flash = *fl;
 	if (fl->on) {
 		Slot* s = &L.fl;
+		s->kind = K_SPOT;
 		memcpy(s->pos, fl->pos, sizeof s->pos);
 		memcpy(s->dir, fl->dir, sizeof s->dir);
 		s->col[0] = s->col[1] = s->col[2] = 7.0f;    // SpotCol0, saturates after x0.7
@@ -252,42 +187,40 @@ void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, fl
 			falloff(s, fl->start, fl->end);
 			s->s_a = 1.0f / (1.0f - cosf(fl->cone));
 			s->s_b = -cosf(fl->cone) * s->s_a;
-			slot_luts(s);
 		}
 	}
 }
 
-static void set_parallel(C3D_Light* g, const float* dir, const float* col)
+#define DIFFUSE 0.7f                 // the usual character material (c43)
+
+static void add_parallel(const float* dir, const float* col)
 {
-	// the light travels along dir; a PICA directional light gives the direction towards the light
-	C3D_FVec d = Mtx_MultiplyFVec4(&L.view, FVec4_New(-dir[0], -dir[1], -dir[2], 0.0f));
-	C3D_LightPosition(g, &d);
-	chr_light_color(g, col[0] * L.bright, col[1] * L.bright, col[2] * L.bright, 0.7f);
-	C3D_LightSpotEnable(g, false);
-	C3D_LightDistAttnEnable(g, false);
-	C3D_LightEnable(g, true);
+	GfxLight* g = &L.lights.light[L.lights.n++];
+	memset(g, 0, sizeof *g);
+	// the light travels along dir; the renderer takes the direction towards it
+	Vec4 d = mat4_apply(&L.view, vec4(-dir[0], -dir[1], -dir[2], 0.0f));
+	for (int i = 0; i < 3; i++)
+		g->pos[i] = d.c[i], g->col[i] = col[i] * L.bright * DIFFUSE;
 }
 
-static void set_extra(C3D_Light* g, Slot* s, float k)
+static void add_extra(const Slot* s)
 {
-	C3D_FVec p = Mtx_MultiplyFVec4(&L.view, FVec4_New(s->pos[0], s->pos[1], s->pos[2], 1.0f));
-	C3D_LightPosition(g, &p);
-	// the flashlight keeps the doubled range's ceiling (2 after the 0.7 material) in either range,
-	// as it has always been drawn here
-	float c[3], cap = s == &L.fl ? 2.0f / 0.7f : 1e9f;
+	GfxLight* g = &L.lights.light[L.lights.n++];
+	memset(g, 0, sizeof *g);
+	Vec4 p = mat4_apply(&L.view, vec4(s->pos[0], s->pos[1], s->pos[2], 1.0f));
+	g->point = true;
+	// 0x8a2ed8 sums the lights unclamped; the flashlight keeps the ceiling of 2 it has always been
+	// drawn with here
+	float cap = s == &L.fl ? 2.0f : 1e9f;
 	for (int i = 0; i < 3; i++)
-		c[i] = s->col[i] * k * L.bright < cap ? s->col[i] * k * L.bright : cap;
-	chr_light_color(g, c[0], c[1], c[2], 0.7f);
-	C3D_LightDistAttn(g, &s->da);
-	C3D_LightDistAttnEnable(g, true);
-	bool spot = s->kind == K_SPOT;
-	C3D_LightSpotEnable(g, spot);
-	if (spot) {
-		C3D_FVec d = Mtx_MultiplyFVec4(&L.view, FVec4_New(s->dir[0], s->dir[1], s->dir[2], 0.0f));
-		C3D_LightSpotDir(g, d.x, d.y, d.z);
-		C3D_LightSpotLut(g, &s->sp);
+		g->pos[i] = p.c[i], g->col[i] = fminf(s->col[i] * L.bright * DIFFUSE, cap);
+	g->fall = GFX_FALL_INVERSE, g->fa = s->f_ra, g->fb = s->f_rb;
+	if (s->kind == K_SPOT) {
+		Vec4 d = mat4_apply(&L.view, vec4(s->dir[0], s->dir[1], s->dir[2], 0.0f));
+		g->spot = GFX_SPOT_LINEAR, g->sa = s->s_a, g->sb = s->s_b;
+		for (int i = 0; i < 3; i++)
+			g->dir[i] = d.c[i];
 	}
-	C3D_LightEnable(g, true);
 }
 
 static void norm(float* v)
@@ -334,8 +267,6 @@ static int by_influence(const void* a, const void* b)
 	return x < y ? 1 : x > y ? -1 : 0;
 }
 
-static float max3(const float* c) { return c[0] > c[1] ? (c[0] > c[2] ? c[0] : c[2]) : (c[1] > c[2] ? c[1] : c[2]); }
-
 // A gunshot on the characters. With James' lamp lit the PC adds 7 x the shot's light (0x509f60 less its 0.075)
 // to the lamp's colour on them (0x5083f0, 0x508690), which is at its ceiling here already; James himself gets a
 // parallel light of that colour against the lamp's direction (0x508060, light 1), with the lamp or without.
@@ -352,7 +283,6 @@ void chrlight_at(const float pos[3], bool james)
 {
 	if (!L.active)
 		return;
-	C3D_LightEnvBind(L.env);             // (a scene's own lights may have been bound meanwhile)
 	// parallels (UpdateParallels, at most three here): record lights 1..3 and the fakes
 	float pdir[CL_PAR][3], pcol[CL_PAR][3];
 	int g = 0;
@@ -402,32 +332,21 @@ void chrlight_at(const float pos[3], bool james)
 	qsort(pick, n, sizeof pick[0], by_influence);
 	bool fl = L.flash.on && (!james || L.flash.room);   // a room's spot lights James (0x508060)
 	int room = CL_EXTRA - (fl ? 1 : 0);
-	if (room > profile_chr_point_lights())   // fewer on the low quality level (profile.c)
-		room = profile_chr_point_lights();
 	Slot* ex[CL_EXTRA];
 	int e = 0;
 	for (int i = 0; i < n && e < room; i++)
 		if (pick[i].influence > 0.0f)
 			ex[e++] = pick[i].s;
-	// 0x8a2ed8 sums the lights unclamped: a record light over the doubled range (ap50's red one at
-	// 5 x the brightness x the 0.7 material) gets the quadrupled one (chr_light_range)
-	float top = 0.0f;
+	L.lights.n = 0;
+	memcpy(L.lights.ambient, L.amb, sizeof L.amb);
 	for (int i = 0; i < g; i++)
-		top = max3(pcol[i]) > top ? max3(pcol[i]) : top;
+		add_parallel(pdir[i], pcol[i]);
 	for (int i = 0; i < e; i++)
-		top = max3(ex[i]->col) > top ? max3(ex[i]->col) : top;
-	chr_light_range(top * L.bright * 0.7f > 2.0f ? 4 : 2);
-	chr_light_ambient(L.env, L.amb[0], L.amb[1], L.amb[2]);
-	for (int i = 0; i < g; i++)
-		set_parallel(&L.light[i], pdir[i], pcol[i]);
-	for (int i = 0; i < e; i++)          // packed after the parallels: lights g, g + 1, ...
-		set_extra(&L.light[g + i], ex[i], 1.0f);
+		add_extra(ex[i]);
 	if (fl)
-		set_extra(&L.light[g + e++], &L.fl, 1.0f);
-	for (int i = g + e; i < CL_LIGHTS; i++)
-		C3D_LightEnable(&L.light[i], false);
-	L.used = g + e;
-	snprintf(L.status, sizeof L.status, "chr lights %d par %d extra x%d amb %.2f %.2f %.2f", g, e, chr_light_range_now(),
+		add_extra(&L.fl);
+	gfx_lights(&L.lights);
+	snprintf(L.status, sizeof L.status, "chr lights %d par %d extra amb %.2f %.2f %.2f", g, L.lights.n - g,
 	         L.amb[0], L.amb[1], L.amb[2]);
 }
 
@@ -436,36 +355,26 @@ void chrlight_at(const float pos[3], bool james)
 // behind him (enemy.c red_bars_glow).
 void chrlight_add_point(const float pos[3], const float col[3], float start, float end)
 {
-	static Slot rim;
-	if (!L.active || L.used >= CL_LIGHTS)
+	if (!L.active || L.lights.n >= GFX_LIGHTS)
 		return;
-	if (!rim.luts || rim.start != start || rim.end != end) {
-		rim.kind = K_POINT;
-		falloff(&rim, start, end);
-		slot_luts(&rim);
-	}
+	Slot rim = { .kind = K_POINT };
+	falloff(&rim, start, end);
 	memcpy(rim.pos, pos, sizeof rim.pos);
 	memcpy(rim.col, col, sizeof rim.col);
-	set_extra(&L.light[L.used++], &rim, 1.0f);
+	add_extra(&rim);
+	gfx_lights(&L.lights);
 }
 
 void chrlight_ambient_scale(float k)
 {
-	if (L.active)
-		chr_light_ambient(L.env, L.amb[0] * k, L.amb[1] * k, L.amb[2] * k);
-}
-
-void chrlight_end(void)
-{
 	if (!L.active)
 		return;
-	for (int i = 0; i < CL_LIGHTS; i++)
-		C3D_LightEnable(&L.light[i], false);
-	C3D_LightEnvAmbient(L.env, 0.0f, 0.0f, 0.0f);
-	C3D_LightEnvBind(L.game);
-	chr_light_range(2);                  // the scenes' own lights and the item viewer use the default
-	L.active = false;
+	for (int i = 0; i < 3; i++)
+		L.lights.ambient[i] = L.amb[i] * k;
+	gfx_lights(&L.lights);
 }
+
+void chrlight_end(void) { L.active = false; }
 
 bool chrlight_lit(const float pos[3])
 {

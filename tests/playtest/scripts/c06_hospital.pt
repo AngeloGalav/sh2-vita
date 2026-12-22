@@ -98,8 +98,8 @@ pt expect flag 173 1
 pt ev 61
 pt expect stage 21
 pt evgo 18
-pt until panel 20
-pt press A
+pt until picture 20
+pt cursor 57 -22
 pt idle
 pt until stage 18 20
 pt expect flag 176 1

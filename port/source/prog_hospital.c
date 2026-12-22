@@ -107,9 +107,9 @@ static int elevator(Prog* p, bool otherworld)
 		// where it stands) and one that does nothing; on the car's own floor the floor's does nothing
 		static const short at[5][2] = { { 57, -128 }, { 57, -75 }, { 57, -22 }, { 29, 128 }, { 85, 128 } };   // 0x8da814
 		p_cursor(p);
-		if (p->down & KEY_B)
+		if (p->down & PAD_CIRCLE)
 			PROG_JUMP(p, 0xd);
-		if (!(p->down & KEY_A))
+		if (!(p->down & PAD_CROSS))
 			return 0;
 		int i = 0;
 		for (; i < 5; i++) {
@@ -519,14 +519,14 @@ static int s20_box_with_key(Prog* p)
 	case 7: {
 		u8* w = p_puzzle() + PZ_WHEEL;
 		int cur = p->work[1];
-		if (p->down & KEY_DLEFT) p->work[1] = (cur + 12) % 13;
-		if (p->down & KEY_DRIGHT) p->work[1] = (cur + 1) % 13;
+		if (p->down & PAD_LEFT) p->work[1] = (cur + 12) % 13;
+		if (p->down & PAD_RIGHT) p->work[1] = (cur + 1) % 13;
 		cur = p->work[1];
 		if (cur < 4 && !p_flag(197)) {
-			if (p->down & (KEY_DUP | KEY_A)) { w[cur] = w[cur] >= 8 ? 0 : w[cur] + 1; p_se(0x4a45); }
-			if (p->down & KEY_DDOWN) { w[cur] = w[cur] == 0 ? 8 : w[cur] - 1; p_se(0x4a45); }
+			if (p->down & (PAD_UP | PAD_CROSS)) { w[cur] = w[cur] >= 8 ? 0 : w[cur] + 1; p_se(0x4a45); }
+			if (p->down & PAD_DOWN) { w[cur] = w[cur] == 0 ? 8 : w[cur] - 1; p_se(0x4a45); }
 		}
-		if (cur >= 4 && !p_flag(198) && (p->down & KEY_A)) {
+		if (cur >= 4 && !p_flag(198) && (p->down & PAD_CROSS)) {
 			u8* last = (u8*)&p->work[2];
 			memmove(last, last + 1, 3);
 			last[3] = (u8)(cur - 4);
@@ -539,7 +539,7 @@ static int s20_box_with_key(Prog* p)
 			p_panel(NULL);
 			PROG_JUMP(p, 0xf);
 		}
-		if (!(p->down & KEY_B))
+		if (!(p->down & PAD_CIRCLE))
 			return 0;
 		p_panel(NULL);
 		PROG_JUMP(p, 0xd);
@@ -597,11 +597,11 @@ static int s20_pass_number_t(Prog* p)
 		// fallthrough
 	case 8: {
 		u8* last = (u8*)&p->work[2];            // 0x1d864c8: last four keys, 1..9
-		if (p->down & KEY_DLEFT) p->work[1] = (p->work[1] + 8) % 9;
-		if (p->down & KEY_DRIGHT) p->work[1] = (p->work[1] + 1) % 9;
-		if (p->down & KEY_DUP) p->work[1] = (p->work[1] + 6) % 9;
-		if (p->down & KEY_DDOWN) p->work[1] = (p->work[1] + 3) % 9;
-		if (p->down & KEY_A) {
+		if (p->down & PAD_LEFT) p->work[1] = (p->work[1] + 8) % 9;
+		if (p->down & PAD_RIGHT) p->work[1] = (p->work[1] + 1) % 9;
+		if (p->down & PAD_UP) p->work[1] = (p->work[1] + 6) % 9;
+		if (p->down & PAD_DOWN) p->work[1] = (p->work[1] + 3) % 9;
+		if (p->down & PAD_CROSS) {
 			memmove(last, last + 1, 3);
 			last[3] = (u8)(p->work[1] + 1);
 			p_se(0x4a55);
@@ -622,7 +622,7 @@ static int s20_pass_number_t(Prog* p)
 		}
 		snprintf(buf + n, sizeof buf - n, "\n\n\n   D-pad: key  A: press  B: leave");
 		p_panel(buf);
-		if (!(p->down & KEY_B) && !p_flag(181))
+		if (!(p->down & PAD_CIRCLE) && !p_flag(181))
 			return 0;
 		// fallthrough
 	}
@@ -960,11 +960,11 @@ static int s25_try_quiz(Prog* p)
 		p->step = 8, p->sub = 0;
 		// fallthrough
 	case 8: {
-		if (p->down & KEY_DUP) p->work[1] = (p->work[1] + 2) % 3;
-		if (p->down & KEY_DDOWN) p->work[1] = (p->work[1] + 1) % 3;
-		if (p->down & KEY_DLEFT) p->work[2] = (p->work[2] + 2) % 3;
-		if (p->down & KEY_DRIGHT) p->work[2] = (p->work[2] + 1) % 3;
-		if (p->down & KEY_A) {
+		if (p->down & PAD_UP) p->work[1] = (p->work[1] + 2) % 3;
+		if (p->down & PAD_DOWN) p->work[1] = (p->work[1] + 1) % 3;
+		if (p->down & PAD_LEFT) p->work[2] = (p->work[2] + 2) % 3;
+		if (p->down & PAD_RIGHT) p->work[2] = (p->work[2] + 1) % 3;
+		if (p->down & PAD_CROSS) {
 			int row = p->work[1], ans = p->work[2] + 1, f = 234 + 2 * row;
 			p_se(0x426f);
 			ev_flag_set(f, ans & 1);
@@ -993,7 +993,7 @@ static int s25_try_quiz(Prog* p)
 			p_set(233);
 			p_se(0x4db7);
 		}
-		if (!all && !(p->down & KEY_B))
+		if (!all && !(p->down & PAD_CIRCLE))
 			return 0;
 		// fallthrough
 	}

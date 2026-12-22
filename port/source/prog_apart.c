@@ -111,8 +111,8 @@ static int clock_needles(Prog* p)
 {
 	if (!p_flag(83)) {
 		int d = 0;
-		if (p->held & (KEY_DRIGHT | KEY_CPAD_RIGHT)) d = 32;
-		if (p->held & (KEY_DLEFT | KEY_CPAD_LEFT)) d = -32;
+		if (p->held & (PAD_RIGHT | PAD_LS_RIGHT)) d = 32;
+		if (p->held & (PAD_LEFT | PAD_LS_LEFT)) d = -32;
 		if (d) {
 			int t = CLOCK + d;
 			if (t < 0) t += 0xb400;
@@ -136,7 +136,7 @@ static int clock_needles(Prog* p)
 	snprintf(buf, sizeof buf, "\n   The clock reads %d:%02d\n\n\n\n\n\n\n%s", t / 60, t % 60,
 	         p_flag(83) ? "                           B: leave" : "      Left/Right: move hands  B: leave");
 	p_panel(buf);
-	if (p->down & KEY_B) {
+	if (p->down & PAD_CIRCLE) {
 		p_panel(NULL);
 		sfx_stop(0x3e83);
 		p->work[0] = 0;
@@ -490,12 +490,12 @@ static int s10_set_three_coin(Prog* p)
 		p->step = 8, p->sub = 0;
 		// fallthrough
 	case 8:
-		if (p->down & (KEY_DUP | KEY_DLEFT)) p->work[1] = (p->work[1] + 4) % 5;
-		if (p->down & (KEY_DDOWN | KEY_DRIGHT)) p->work[1] = (p->work[1] + 1) % 5;
+		if (p->down & (PAD_UP | PAD_LEFT)) p->work[1] = (p->work[1] + 4) % 5;
+		if (p->down & (PAD_DOWN | PAD_RIGHT)) p->work[1] = (p->work[1] + 1) % 5;
 		coin_panel(p, placing);
-		if (p->down & KEY_B)
+		if (p->down & PAD_CIRCLE)
 			PROG_JUMP(p, 4);
-		if (!(p->down & KEY_A))
+		if (!(p->down & PAD_CROSS))
 			return 0;
 		{
 			int h = p->work[1], c = coin_in_hole(h);
@@ -517,7 +517,7 @@ static int s10_set_three_coin(Prog* p)
 		}
 		return 0;
 	case 0x10:                      // the coin is in; any button leaves
-		if (!(p->down & (KEY_A | KEY_B)))
+		if (!(p->down & (PAD_CROSS | PAD_CIRCLE)))
 			return 0;
 		// fallthrough
 	case 4:
@@ -709,8 +709,8 @@ static int s11_open_safe(Prog* p)
 		if (!p_flag(108)) {
 			// 0x5971a0: right (stick x > 0 or key 0x5000009) turns the dial down, left turns it up, as
 			// the wallet's ">>" (right) and "<<" (left) say
-			if (p->down & (KEY_DRIGHT | KEY_CPAD_RIGHT)) safe_step(-1);
-			if (p->down & (KEY_DLEFT | KEY_CPAD_LEFT)) safe_step(1);
+			if (p->down & (PAD_RIGHT | PAD_LS_RIGHT)) safe_step(-1);
+			if (p->down & (PAD_LEFT | PAD_LS_LEFT)) safe_step(1);
 		}
 		{
 			char buf[160];
@@ -721,7 +721,7 @@ static int s11_open_safe(Prog* p)
 		if (p_flag(108)) {
 			if (!p_wait(p, 0.2f))   // _DAT_0063345c
 				return 0;
-		} else if (!(p->down & KEY_B)) {
+		} else if (!(p->down & PAD_CIRCLE)) {
 			return 0;
 		}
 		p_panel(NULL);

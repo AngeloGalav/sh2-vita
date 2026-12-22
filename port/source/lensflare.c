@@ -2,8 +2,6 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <tex3ds.h>
-#include "stereo.h"
 
 // The Director's Cut's lens flare, the PS2 beta's Lens/lens_flare.c and kari_lf_draw.c. James'
 // character code calls 0x511db0 shLensFlareExec once a frame while the option is on (0x538140 for
@@ -45,9 +43,9 @@
 #define MAX_QUADS 32
 #define FPS       30.0f
 #define SCR_H     480.0f                 // the PC's picture: its sizes are pixels of 480 lines
-#define SCR_W     (SCR_H * C3D_AspectRatioTop)
+#define SCR_W     (SCR_H * GFX_ASPECT)
 
-typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;   // the world program's vertex
+typedef GfxVert V;
 
 // 0x5117a0's tables: 0x8a473c by the angle (1.3614..2.9147), 0x8a4720 by the depth (204.8..3328),
 // 0x8a4718 by the flashlight colour x 3/7 (0..1)
@@ -71,12 +69,11 @@ static const u8 GHOST_RECT[6] = { 3, 2, 2, 3, 2, 3 };
 static const u8 GHOST_RGB[6][3] = { { 72, 48, 72 }, { 40, 44, 44 }, { 40, 46, 40 },
                                     { 36, 36, 36 }, { 40, 40, 32 }, { 64, 48, 40 } };
 
-static LensFlareBindFn s_bind;
 static LensFlareClearFn s_clear;
-static C3D_Tex s_tex;
+static Texture s_tex;
 static bool s_tex_ok;
-static V* s_verts[2];
-static int s_buf, s_n_depth, s_n_top;    // this frame's quads: tested against the scene, then on top
+static V s_verts[MAX_QUADS * 6];
+static int s_n_depth, s_n_top;    // this frame's quads: tested against the scene, then on top
 
 static struct {
 	int kind;
@@ -88,34 +85,13 @@ static struct {
 	float x, y, z, angle, roll, unit;    // unit: world units of one pixel at the lamp's depth
 } F;
 
-bool lensflare_init(const char* pack_dir, LensFlareBindFn bind, LensFlareClearFn clear)
+bool lensflare_init(const char* pack_dir, LensFlareClearFn clear)
 {
-	s_bind = bind, s_clear = clear;
+	s_clear = clear;
 	char path[128];
 	snprintf(path, sizeof path, "%s/effect/lensflare.t3x", pack_dir);
-	FILE* f = fopen(path, "rb");
-	if (f) {
-		Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_tex, NULL, false);
-		fclose(f);
-		if (t) {
-			Tex3DS_TextureFree(t);
-			C3D_TexSetFilter(&s_tex, GPU_LINEAR, GPU_LINEAR);
-			C3D_TexSetWrap(&s_tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-			s_tex_ok = true;
-		}
-	}
-	for (int i = 0; i < 2; i++)
-		s_verts[i] = linearAlloc(MAX_QUADS * 6 * sizeof(V));
-	return s_tex_ok && s_verts[0] && s_verts[1];
-}
-
-void lensflare_exit(void)
-{
-	if (s_tex_ok)
-		C3D_TexDelete(&s_tex);
-	s_tex_ok = false;
-	for (int i = 0; i < 2; i++)
-		linearFree(s_verts[i]), s_verts[i] = NULL;
+	s_tex_ok = tex_load_path(&s_tex, path);
+	return s_tex_ok;
 }
 
 void lensflare_light(int kind, const float pos[3], const float dir[3], float bright)
@@ -145,7 +121,7 @@ static float table(float x, float lo, float hi, const float* t, int n)
 }
 
 // The camera's place: the view is R p + t, so it is -R^T t.
-static void eye_of(const C3D_Mtx* v, float e[3])
+static void eye_of(const Mat4* v, float e[3])
 {
 	e[0] = -(v->r[0].x * v->r[0].w + v->r[1].x * v->r[1].w + v->r[2].x * v->r[2].w);
 	e[1] = -(v->r[0].y * v->r[0].w + v->r[1].y * v->r[1].w + v->r[2].y * v->r[2].w);
@@ -153,7 +129,7 @@ static void eye_of(const C3D_Mtx* v, float e[3])
 }
 
 // One frame of 0x511db0 and 0x511bb0's test and fade.
-static void step(const C3D_Mtx* view, float scr_z, float dt)
+static void step(const Mat4* view, float scr_z, float dt)
 {
 	F.pending = false;
 	if (F.kind == LF_NONE) {             // 0x511b80 (0x511ba0 lets it run again)
@@ -164,8 +140,8 @@ static void step(const C3D_Mtx* view, float scr_z, float dt)
 	if (F.kind == LF_ROOM)               // 0x5119e0 shLensFlareSetLightSeed
 		p[1] += F.dir[1] * 50.0f - 3.0f, p[2] += F.dir[2] * 50.0f - 20.0f;
 	// 0x511d00 shLensFlareMakeScreenInfo: the port's view looks down -z, the PC's down +z
-	C3D_FVec vp = Mtx_MultiplyFVec4(view, FVec4_New(p[0], p[1], p[2], 1.0f));
-	C3D_FVec vd = Mtx_MultiplyFVec4(view, FVec4_New(F.dir[0], F.dir[1], F.dir[2], 0.0f));
+	Vec4 vp = mat4_apply(view, vec4(p[0], p[1], p[2], 1.0f));
+	Vec4 vd = mat4_apply(view, vec4(F.dir[0], F.dir[1], F.dir[2], 0.0f));
 	float nx = vd.x, ny = vd.y, nz = -vd.z, len = sqrtf(nx * nx + ny * ny + nz * nz);
 	float k = len > 0.0f ? 1.0f / len : 1.0f;         // 0x511c50
 	nx *= k, ny *= k, nz *= k;
@@ -175,7 +151,7 @@ static void step(const C3D_Mtx* view, float scr_z, float dt)
 	if (!(scr_z * 0.5f < F.z))           // 0x511db0
 		return;
 	// 0x5118e0 shLensFlareMakeScreenPos: its place in pixels of a picture SCR_H high, as wide as the
-	// top screen's share
+	// screen's share
 	float ty = scr_z > 0.0f ? 224.0f / scr_z : 0.57735f;    // tan of half the vertical view
 	F.unit = 2.0f * F.z * ty / SCR_H;
 	F.x = SCR_W * 0.5f + vp.x / F.unit;
@@ -250,7 +226,7 @@ static void streak(float th, float a, float b, float c, float d, const u8 col[4]
 
 static void build(void)
 {
-	V* base = s_verts[s_buf];
+	V* base = s_verts;
 	s_out = base, s_end = base + MAX_QUADS * 6;
 	u8 c[4];
 	float S = 128.0f - sqrtf(F.z * 1.5f);                 // the flare's size in pixels
@@ -304,63 +280,37 @@ static void build(void)
 			quad(F.x - 10.0f, F.y - 10.0f, F.x + 10.0f, F.y + 10.0f, RECT[0], c);
 	}
 	s_n_top = (int)(s_out - tested) - s_n_depth;
-	if (s_out > base)
-		GSPGPU_FlushDataCache(base, (u32)((u8*)s_out - (u8*)base));
 }
 
-static void flush(V* first, int n)
+void lensflare_draw(const Mat4* proj, const Mat4* view, float scr_z, float dt)
 {
-	if (n <= 0)
+	if (!s_tex_ok)
 		return;
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, first, sizeof(V), 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, n);
-}
-
-void lensflare_draw(const C3D_Mtx* proj, const C3D_Mtx* view, float scr_z, float dt, bool on_screen)
-{
-	if (!s_bind || !s_tex_ok || !s_verts[0] || !s_verts[1])
+	step(view, scr_z, dt);
+	s_n_depth = s_n_top = 0;
+	if (!F.pending)
 		return;
-	if (!stereo_eye()) {                 // the second eye draws what the first one built
-		step(view, scr_z, dt);
-		s_n_depth = s_n_top = 0;
-		if (!F.pending)
-			return;
-		s_buf ^= 1;
-		build();
-		if (F.bright >= 0.002f)          // 0x510040: the glow fades in after the flare comes on
-			F.fade = fminf(1.0f, F.fade + 0.2f * dt * FPS);
-	}
+	build();
+	if (F.bright >= 0.002f)          // 0x510040: the glow fades in after the flare comes on
+		F.fade = fminf(1.0f, F.fade + 0.2f * dt * FPS);
 	if (s_n_depth + s_n_top <= 0)
 		return;
-	C3D_Mtx id;
-	Mtx_Identity(&id);                   // the vertices are in view space already
-	s_bind(proj, &id);
-	C3D_DepthMap(true, -1.0f, 0.0f);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_CullFace(GPU_CULL_NONE);
-	C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_SRC_ALPHA, GPU_ONE);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexEnvInit(C3D_GetTexEnv(2));
-	C3D_TexBind(0, &s_tex);
-	V* base = s_verts[s_buf];
-	if (on_screen) {
-		C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	} else {
-		C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-		flush(base, s_n_depth);
-		C3D_DepthTest(true, GPU_ALWAYS, GPU_WRITE_COLOR);
-	}
-	flush(base + s_n_depth, s_n_top);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA,
-	               GPU_ONE_MINUS_SRC_ALPHA);
+	Mat4 id;
+	mat4_identity(&id);                   // the vertices are in view space already
+	gfx_program(GFX_FLAT);
+	gfx_projection(proj);
+	gfx_modelview(&id);
+	gfx_alpha_test(false);
+	gfx_cull(GFX_CULL_NONE);
+	gfx_fog(NULL);
+	gfx_blend(GFX_ADD_ALPHA);
+	gfx_material(GFX_RGB_TEX_VERTEX, GFX_A_TEX_VERTEX, 0xffffffff);
+	gfx_texture(&s_tex);
+	gfx_vertices(s_verts);
+	gfx_depth(GFX_DEPTH_TEST);
+	gfx_draw(GFX_TRIANGLES, 0, s_n_depth);
+	gfx_depth(GFX_DEPTH_OFF);
+	gfx_draw(GFX_TRIANGLES, s_n_depth, s_n_top);
 }
 
 const char* lensflare_status(void)

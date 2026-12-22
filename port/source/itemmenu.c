@@ -14,7 +14,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <tex3ds.h>
 
 enum { ST_ITEMS = 1, ST_OPTION = 2, ST_MEMO = 3, ST_MAP = 4, ST_EQUIP = 5, ST_CMD = 6, ST_CMD_EQ = 7, ST_READ = 11, ST_PIC = 12, ST_PIC_END = 13 };
 enum { CMD_USE = 0, CMD_RELOAD = 1, CMD_VOLUME = 2, CMD_POWER = 3, CMD_ON = 4, CMD_OFF = 5, CMD_EXAMINE = 6, CMD_EQUIP = 7,
@@ -22,7 +21,7 @@ enum { CMD_USE = 0, CMD_RELOAD = 1, CMD_VOLUME = 2, CMD_POWER = 3, CMD_ON = 4, C
 #define MAX_ITEMS 86
 #define SFX_TURN SFX_MENU_MOVE
 
-static C3D_Tex s_sheet[2];
+static Texture s_sheet[2];
 static bool s_sheet_ok[2];
 static struct { s32 id[79]; float scale[79]; s16 uv[79][3]; s32 xid[12]; s16 xuv[12][3]; } s_tab;
 static bool s_tab_ok;
@@ -42,7 +41,7 @@ static int s_hold, s_seed;
 static bool s_moved;                   // the frame is on its way (0x9443c2)
 static char s_pack[96];
 static int s_read_page;                // ST_READ: which of the item's texts
-static C3D_Tex s_pic;                  // ST_PIC: the item's picture (0x46a850)
+static Texture s_pic;                  // ST_PIC: the item's picture (0x46a850)
 static bool s_pic_ok;
 static int s_pic_side;                 // 0x9443aa: 1 the front, 2 a coin's back
 
@@ -50,12 +49,6 @@ static float s_beat_t;                 // 0x9445e0
 static float health(void);
 static float X(float x) { return 200.0f + x * 0.625f; }
 static float Y(float y) { return 120.0f + y * 0.46875f; }
-
-void itemmenu_panel(float* x0, float* y0, float* x1, float* y1)
-{
-	// 0x46f180: -0.44922 .. -0.17578 of the width, -0.36458 .. -0.14583 of the height
-	*x0 = X(-230.0f), *x1 = X(-90.0f), *y0 = Y(-175.0f), *y1 = Y(-70.0f);
-}
 
 void itemmenu_init(const char* pack_dir, int chapter)
 {
@@ -67,20 +60,11 @@ void itemmenu_init(const char* pack_dir, int chapter)
 		if (s_sheet_ok[i])
 			continue;
 		snprintf(path, sizeof path, "%s/ui/%s.t3x", pack_dir, NAME[i]);
-		FILE* f = fopen(path, "rb");
-		if (!f)
-			continue;
-		Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_sheet[i], NULL, false);
-		fclose(f);
-		if (t) {
-			Tex3DS_TextureFree(t);
-			C3D_TexSetFilter(&s_sheet[i], GPU_LINEAR, GPU_LINEAR);
-			s_sheet_ok[i] = true;
-		}
+		s_sheet_ok[i] = tex_load_path(&s_sheet[i], path);
 	}
 	if (!s_tab_ok) {
 		snprintf(path, sizeof path, "%s/ui/itemmenu.dat", pack_dir);
-		FILE* f = fopen(path, "rb");
+		FILE* f = sys_open(path, "rb");
 		if (f) {
 			s_tab_ok = fread(s_tab.id, 4, 79, f) == 79 && fread(s_tab.scale, 4, 79, f) == 79 && fread(s_tab.uv, 6, 79, f) == 79 &&
 			           fread(s_tab.xid, 4, 12, f) == 12 && fread(s_tab.xuv, 6, 12, f) == 12;
@@ -195,7 +179,7 @@ static const char* pic_name(int it)
 static void pic_free(void)
 {
 	if (s_pic_ok)
-		C3D_TexDelete(&s_pic);
+		tex_free(&s_pic);
 	s_pic_ok = false;
 }
 
@@ -204,16 +188,7 @@ static void pic_load(const char* name)
 	pic_free();
 	char path[160];
 	snprintf(path, sizeof path, "%s/pic/item/%s.t3x", s_pack, name);
-	FILE* f = fopen(path, "rb");
-	if (!f)
-		return;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_pic, NULL, false);
-	fclose(f);
-	if (t) {
-		Tex3DS_TextureFree(t);
-		C3D_TexSetFilter(&s_pic, GPU_LINEAR, GPU_LINEAR);
-		s_pic_ok = true;
-	}
+	s_pic_ok = tex_load_path(&s_pic, path);
 }
 
 // 0x46c300 and 0x472e80 (0x9445f4 7): what is written under a picture; -1 the item's name and description
@@ -354,10 +329,10 @@ static void step(void)
 }
 
 static bool any(u32 down, u32 bits) { return (down & bits) != 0; }
-#define K_UP (KEY_DUP | KEY_CPAD_UP)
-#define K_DOWN (KEY_DDOWN | KEY_CPAD_DOWN)
-#define K_LEFT (KEY_DLEFT | KEY_CPAD_LEFT)
-#define K_RIGHT (KEY_DRIGHT | KEY_CPAD_RIGHT)
+#define K_UP (PAD_UP | PAD_LS_UP)
+#define K_DOWN (PAD_DOWN | PAD_LS_DOWN)
+#define K_LEFT (PAD_LEFT | PAD_LS_LEFT)
+#define K_RIGHT (PAD_RIGHT | PAD_LS_RIGHT)
 
 static void go(int st)
 {
@@ -443,7 +418,7 @@ bool itemmenu_update(u32 down, u32 held)
 	int it = s_cur, cmd[3], ctext;
 	switch (s_state) {
 	case ST_ITEMS:
-		if (down & KEY_B || down & KEY_START) {
+		if (down & PAD_CIRCLE || down & PAD_START) {
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 			if (s_host.leave)
 				s_host.leave(NULL);
@@ -457,7 +432,7 @@ bool itemmenu_update(u32 down, u32 held)
 			go(ST_EQUIP);
 			break;
 		}
-		if ((down & KEY_A) && it && kind_of(it)) {
+		if ((down & PAD_CROSS) && it && kind_of(it)) {
 			s_row = 0;
 			s_rows = commands(it, cmd, &ctext);
 			go(ST_CMD);
@@ -473,7 +448,7 @@ bool itemmenu_update(u32 down, u32 held)
 		}
 		break;
 	case ST_OPTION: case ST_MEMO: case ST_MAP:
-		if (any(down, K_UP) || (down & KEY_B)) {
+		if (any(down, K_UP) || (down & PAD_CIRCLE)) {
 			go(ST_ITEMS);
 			break;
 		}
@@ -481,7 +456,7 @@ bool itemmenu_update(u32 down, u32 held)
 			go(s_state - 1);
 		else if (any(down, K_RIGHT) && s_state < ST_MAP)
 			go(s_state + 1);
-		else if (down & KEY_A) {
+		else if (down & PAD_CROSS) {
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 			if (s_host.leave)
 				s_host.leave(s_state == ST_OPTION ? s_host.options : s_state == ST_MEMO ? s_host.memos : s_host.map);
@@ -489,9 +464,9 @@ bool itemmenu_update(u32 down, u32 held)
 		}
 		break;
 	case ST_EQUIP:
-		if (any(down, K_DOWN) || (down & KEY_B))
+		if (any(down, K_DOWN) || (down & PAD_CIRCLE))
 			go(ST_ITEMS);
-		else if (down & KEY_A) {
+		else if (down & PAD_CROSS) {
 			s_row = 0;
 			s_rows = commands(combat_weapon_item(), cmd, &ctext);
 			go(ST_CMD_EQ);
@@ -500,7 +475,7 @@ bool itemmenu_update(u32 down, u32 held)
 	case ST_CMD: case ST_CMD_EQ: {
 		int subject = s_state == ST_CMD_EQ ? combat_weapon_item() : it;
 		s_rows = commands(subject, cmd, &ctext);
-		if (down & KEY_B) {
+		if (down & PAD_CIRCLE) {
 			go(s_state == ST_CMD_EQ ? ST_EQUIP : ST_ITEMS);
 			break;
 		}
@@ -516,7 +491,7 @@ bool itemmenu_update(u32 down, u32 held)
 				sfx_play(0x2719, 0.05f * (v + 4), 0.0f);
 			}
 		}
-		if ((down & KEY_A) && s_rows) {
+		if ((down & PAD_CROSS) && s_rows) {
 			int was = s_state;
 			act(subject, cmd[s_row]);
 			if (was == s_state && cmd[s_row] != CMD_POWER && cmd[s_row] != CMD_VOLUME)
@@ -525,7 +500,7 @@ bool itemmenu_update(u32 down, u32 held)
 		break;
 	}
 	case ST_READ:                          // 0x474410 case 0xb, 0x472e80: a press once the frame has stopped
-		if ((down & (KEY_A | KEY_B)) && !s_moved) {
+		if ((down & (PAD_CROSS | PAD_CIRCLE)) && !s_moved) {
 			if (s_read_page == 0 && read_text(it, 1) >= 0)
 				s_read_page = 1;
 			else
@@ -533,7 +508,7 @@ bool itemmenu_update(u32 down, u32 held)
 		}
 		break;
 	case ST_PIC:                           // 0x474410 case 0xc: a press closes it, the coins' backs load first
-		if (down & (KEY_A | KEY_B)) {
+		if (down & (PAD_CROSS | PAD_CIRCLE)) {
 			s_state = ST_PIC_END;
 			if (it == 0x32)
 				pic_load("x_coinsnake_ura");
@@ -572,7 +547,7 @@ static void sprite(int id, float x, float y, u8 a, float scale)
 		return;
 	const s16* uv = NULL;
 	float k = 1.0f, tex = 1024.0f;
-	C3D_Tex* t = NULL;
+	Texture* t = NULL;
 	if (s_chapter == 1) {
 		for (int i = 0; i < 12; i++)
 			if (s_tab.xid[i] == id)
@@ -695,15 +670,14 @@ static float health(void)
 
 static void status(void)
 {
-	extern void vita_capture_part(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
-	                              float r, float g, float b);
-	float f = health(), px0, py0, px1, py1, level = 1.0f;
-	itemmenu_panel(&px0, &py0, &px1, &py1);
+	// -0.44922 .. -0.17578 of the width, -0.36458 .. -0.14583 of the height
+	float px0 = X(-230.0f), px1 = X(-90.0f), py0 = Y(-175.0f), py1 = Y(-70.0f);
+	float f = health(), level = 1.0f;
 	if (f < 0.9f && s_beat_t < 0.1f)
 		level = 1.0f - s_beat_t * 6.0f;
 	else if (f < 0.9f && s_beat_t < 0.2f)
 		level = s_beat_t * 6.0f - 0.2f;
-	vita_capture_part(px0, py0, px1, py1, 0.0f, 0.0f, 1.0f, 1.0f, level, level, level);
+	gfx_still_draw(px0, py0, px1, py1, (const float[4]){ 0.0f, 0.0f, 1.0f, 1.0f }, level, level, level);
 	u32 tint = 0;
 	if (f < 0.1f)
 		tint = 0xb0000000u | (u32)(level * 64.0f);
@@ -726,7 +700,7 @@ static void status(void)
 		// the panel away
 		float v = fmodf((float)(b + 2) / 105.0f + 0.5f, 1.0f);
 		float u0 = (float)a / 140.0f, u1 = (float)(a + len) / 140.0f;
-		vita_capture_part(X((float)x), Y((float)y - 2.0f), X((float)(x + len)), Y((float)y), u0, v, u1, v, w, gb, gb);
+		gfx_still_draw(X((float)x), Y((float)y - 2.0f), X((float)(x + len)), Y((float)y), (const float[4]){ u0, v, u1, v }, w, gb, gb);
 	}
 }
 
@@ -890,10 +864,9 @@ static void draw_all(void)
 
 void itemmenu_draw(void)
 {
-	extern void vita_view_zoom(float zoom);
 	font_flush();
-	vita_view_zoom(MENU_ZOOM);
+	gfx_view_zoom(MENU_ZOOM);
 	draw_all();
 	font_flush();
-	vita_view_zoom(1.0f);
+	gfx_view_zoom(1.0f);
 }

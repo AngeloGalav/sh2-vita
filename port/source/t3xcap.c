@@ -45,7 +45,7 @@ static bool plan(const u8* h, long avail, int max_side, Plan* p)
 		memcpy(&p->body, h + HEAD + 1, 4);
 		p->body_head = 8;
 	} else
-		return false;                         // compressed: Tex3DS reads it whole
+		return false;                         // compressed: read whole
 	p->levels = 0;
 	p->skip = 0;
 	while (p->levels < mips && ((1 << (lw - p->levels)) > max_side || (1 << (lh - p->levels)) > max_side)) {

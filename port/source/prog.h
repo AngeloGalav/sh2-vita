@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 
 // Stage programs (ev_prog): the native code each PC stage overlay runs for result types 3 (program)
 // and 5 (door, then program). They are ported by hand from sh2pc.exe (DC); every program names its PC
@@ -182,6 +182,7 @@ int prog_chapter(void);                // gChapterID: 0 James' game, 1 Born From
 void prog_clear_get(u8 out[3]);
 void prog_clear_set(const u8 in[3]);
 void prog_clear_merge(const u8 in[3]);   // a clear-data save loaded: its levels and endings added, the higher clear count
+void prog_last_ending_set(int ending);   // the results of a clear data save looked at again
 bool prog_extra_riddle(void);          // New Game on hard plays the extra riddle level
 const char* prog_memo_text(int memo, const char* text);   // memo text with the codes put in
 
@@ -210,7 +211,7 @@ int prog_demo_number(void);
 enum { PROG_FILTER_NONE, PROG_FILTER_HOSPITAL_1, PROG_FILTER_HOSPITAL_2, PROG_FILTER_MARY };
 int prog_filter(void);
 int prog_choice_waiting(void);         // a choice is up: how many answers (0 none), for playtest.c
-// The choice up now for the touch screen: its answers, the one chosen (written by a tap) and the
+// The choice up now for the screen: its answers, the one chosen and the
 // question; 0 when none.
 int prog_choice(const char* const** labels, int** answer, const char** title);
 const char* prog_choice_question(void);   // its last page as it is, NULL with none
@@ -245,7 +246,6 @@ float prog_dusk(void);
 void prog_score_frame(float dt, float hp, float maria_dist);
 void prog_score_examine(int item);     // inventory examine (the photo / letter of Mary count)
 void prog_score_overheal(float part);  // health items used over the maximum (0x49e7e0)
-void prog_score_kill(void);
 // The results screen's counters (PC 0x1dbeb8a..0x1dbebb0): moving (per frame, the distance and
 // whether James runs), saves, items picked up (counted by ItemGet and the pickups) and kills by
 // attack id (prog_stat_kill: guns or not, 0x539760).

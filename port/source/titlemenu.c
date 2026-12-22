@@ -4,18 +4,16 @@
 #include "font.h"
 #include "movie.h"
 #include "sfx.h"
-#include "touchui.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <tex3ds.h>
 
 enum { SC_MENU, SC_SCENARIO, SC_LEVELS, SC_MOVIES, SC_BOOT };
 
 // the menu's items by their place (0x496280 draws each at its own y, whether shown or not)
 enum { IT_LOAD, IT_CONTINUE, IT_NEW_GAME, IT_OPTIONS, IT_MOVIES, IT_EXIT, IT_VIEWER, IT_N };
 
-static C3D_Tex s_bg, s_glow, s_boot[2];
+static Texture s_bg, s_glow, s_boot[2];
 static bool s_bg_ok, s_glow_ok, s_boot_ok[2], s_saves;
 static float s_glow_t;           // 0x88ead4: the logo's pulse, 15.5 s round
 static int s_boot_pic;
@@ -27,7 +25,6 @@ static int s_screen, s_sel, s_step;      // s_step: levels 0 action, 1 riddle
 static bool s_wish;
 static int s_action_sel = 2, s_riddle_sel = 2;   // 1-based as the PC: action 1 hard .. 4 beginner
 static float s_idle;
-static int s_touch_sel;
 static int s_movie_n, s_movie_first;
 static int s_movie_msg[24];
 
@@ -44,27 +41,17 @@ static const char* msg(int n, const char* fallback)
 	return m && *m ? m : fallback;
 }
 
-static bool load(const char* pack_dir, const char* name, C3D_Tex* tex)
+static bool load(const char* pack_dir, const char* name, Texture* tex)
 {
 	char path[128];
 	snprintf(path, sizeof path, "%s/ui/%s.t3x", pack_dir, name);
-	FILE* f = fopen(path, "rb");
-	if (!f)
-		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, tex, NULL, false);
-	fclose(f);
-	if (!t)
-		return false;
-	Tex3DS_TextureFree(t);
-	C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
-	return true;
+	return tex_load_path(tex, path);
 }
 
-#ifdef SH2_VITA
 // start01's menu words as pictures, in place of the Director's Cut's text, which all draw in English:
 // x0, y0, x1, y1 on the sheet, in thousandths of 2.048 (measured on the Enhanced Edition's; the
 // original's stand in the same places). The oval lies behind the chosen one.
-static C3D_Tex s_items;
+static Texture s_items;
 static bool s_items_ok;
 enum { CL_LOAD, CL_CONTINUE, CL_NEW_GAME, CL_OPTIONS, CL_MOVIES, CL_ACTION, CL_RIDDLE, CL_HARD, CL_NORMAL, CL_EASY, CL_BEGINNER,
        CL_MAIN, CL_SUB, CL_OVAL, CL_N };
@@ -73,15 +60,12 @@ static const short s_cell[CL_N][4] = {
 	{ 884, 412, 1414, 483 }, { 894, 1055, 1408, 1125 }, { 1058, 540, 1256, 615 }, { 1007, 668, 1308, 744 }, { 1066, 796, 1249, 868 },
 	{ 975, 922, 1322, 995 }, { 83, 1817, 1457, 1889 }, { 244, 1945, 1290, 2017 }, { 860, 1679, 1449, 1777 },
 };
-#endif
 
 bool titlemenu_init(const char* pack_dir)
 {
 	s_bg_ok = load(pack_dir, "start00", &s_bg);
 	s_glow_ok = load(pack_dir, "titleglow", &s_glow);
-#ifdef SH2_VITA
 	s_items_ok = load(pack_dir, "titleitems", &s_items);
-#endif
 	s_boot_ok[0] = load(pack_dir, "boot0", &s_boot[0]);
 	s_boot_ok[1] = load(pack_dir, "boot1", &s_boot[1]);
 	s_movie_n = 0;
@@ -93,10 +77,8 @@ bool titlemenu_init(const char* pack_dir)
 
 static bool shown(int it)
 {
-#ifdef SH2_VITA
 	if (it == IT_EXIT)
 		return false;           // a console's game has no such row
-#endif
 	if (it == IT_LOAD || it == IT_CONTINUE)
 		return s_saves;
 	if (it == IT_MOVIES)
@@ -104,7 +86,7 @@ static bool shown(int it)
 	return it != IT_VIEWER;     // the room viewer is a touch-screen row only
 }
 
-// The room viewer's row on the touch list, only with "viewer 1" in debug.txt.
+// The room viewer's row, only with "viewer 1" in debug.txt.
 static bool s_viewer;
 void titlemenu_viewer(bool on) { s_viewer = on; }
 
@@ -120,7 +102,6 @@ void titlemenu_boot(void)
 void titlemenu_no_boot(void)
 {
 	if (s_screen == SC_BOOT) {
-		touchui_movie(false);
 		s_screen = SC_MENU;
 	}
 }
@@ -138,87 +119,6 @@ void titlemenu_reset(bool saves)
 		s_screen = SC_MENU;
 	s_sel = saves ? IT_CONTINUE : IT_NEW_GAME;
 	s_idle = 0.0f;
-	// the touch list's row for it (the first update reads the row back)
-	s_touch_sel = 0;
-	for (int it = 0; it < s_sel; it++)
-		s_touch_sel += listed(it);
-}
-
-// ---------------------------------------------------------------- the touch screen
-
-static void touch_lists(void);
-
-// One screen (Vita): the rows are drawn on the game screen as the PC draws them
-// (titlemenu_draw_top), not listed on the page; the lists still set s_touch_sel to the chosen row,
-// which titlemenu_update reads back.
-static void touch(void)
-{
-	touch_lists();
-#ifdef SH2_VITA
-	touchui_menu_close(TOUI_TITLE);
-	touchui_menu_close(TOUI_LEVELS);
-#endif
-}
-
-static void touch_lists(void)
-{
-	static const TouiButton prompts[2] = { { "Select", KEY_A }, { "Back", KEY_B } };
-	static const TouiButton play[2] = { { "Play", KEY_A }, { "Back", KEY_B } };
-	static char text[24][48];
-	const char* rows[24];
-	int n = 0;
-	switch (s_screen) {
-	case SC_MENU: {
-		static int map[IT_N];
-		for (int it = 0; it < IT_N; it++)
-			if (listed(it)) {
-				snprintf(text[n], sizeof text[n], "%s", it == IT_VIEWER ? "Room viewer (debug)" : msg(238 + it, "?"));
-				map[n] = it;
-				if (it == s_sel)
-					s_touch_sel = n;
-				rows[n] = text[n], n++;
-			}
-		touchui_menu_close(TOUI_LEVELS);
-		static const TouiButton select[1] = { { "Select", KEY_A } };
-		touchui_menu_ex(TOUI_TITLE, "SILENT HILL 2", rows, n, &s_touch_sel, select, 1, 0, TOUI_ONE_TAP);
-		(void)map;
-		return;
-	}
-	case SC_SCENARIO:
-		rows[0] = msg(252, "Main Scenario"), rows[1] = msg(253, "Sub Scenario");
-		n = 2;
-		s_touch_sel = s_sel;
-		touchui_menu_ex(TOUI_LEVELS, msg(240, "NEW GAME"), rows, n, &s_touch_sel, prompts, 2, 0, TOUI_ONE_TAP);
-		return;
-	case SC_LEVELS: {
-		int k = s_step == 0 ? 4 : 3;
-		for (int i = 0; i < k; i++)
-			rows[i] = msg(248 + i, "?");
-		s_touch_sel = (s_step == 0 ? s_action_sel : s_riddle_sel) - 1;
-		touchui_menu_ex(TOUI_LEVELS, msg(s_step == 0 ? 246 : 247, "LEVEL"), rows, k, &s_touch_sel, prompts, 2, 0,
-		                TOUI_ONE_TAP);
-		return;
-	}
-	case SC_MOVIES:
-		for (int i = 0; i < s_movie_n; i++)
-			rows[i] = msg(214 + s_movie_msg[i], MOVIE_FILE[s_movie_msg[i]]);
-		s_touch_sel = s_sel;
-		touchui_menu(TOUI_LEVELS, msg(210, "Movie Menu"), rows, s_movie_n, &s_touch_sel, play, 2);
-		return;
-	}
-}
-
-// the menu row the touch list's row stands for
-static int menu_item(int row)
-{
-	int n = 0;
-	for (int it = 0; it < IT_N; it++)
-		if (listed(it)) {
-			if (n == row)
-				return it;
-			n++;
-		}
-	return IT_NEW_GAME;
 }
 
 // ---------------------------------------------------------------- input
@@ -232,27 +132,16 @@ static void go(int screen, int sel)
 
 int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** movie)
 {
-	// a tap on the touch list moves the choice first (touchui writes the row)
-	if (s_screen == SC_MENU)
-		s_sel = menu_item(s_touch_sel);
-	else if (s_screen == SC_LEVELS)
-		*(s_step == 0 ? &s_action_sel : &s_riddle_sel) = s_touch_sel + 1;
-	else
-		s_sel = s_touch_sel;
 	s_idle = down ? 0.0f : s_idle + dt;
 	s_glow_t += dt;
 	if (s_glow_t >= 15.5f)
 		s_glow_t -= 15.5f;
 	if (s_screen == SC_BOOT) {
 		// 0x405e90: in over a second, a second, out over a second; a key fades out in half a second
-		// (the touch screen shows only Skip, which is START)
-		touchui_menu_close(TOUI_TITLE);
-		touchui_menu_close(TOUI_LEVELS);
-		touchui_movie(true);
 		s_boot_t += dt;
 		if (s_boot_speed == 0.0f) {
 			s_boot_b = s_boot_t < 1.0f ? s_boot_t : 1.0f;
-			if (down & (KEY_A | KEY_B | KEY_START | KEY_TOUCH))
+			if (down & (PAD_CROSS | PAD_CIRCLE | PAD_START))
 				s_boot_speed = 2.0f;
 			else if (s_boot_t >= (s_boot_pic == BOOT_CREDITS ? 5.0f : 2.0f))   // the credits: 4 s to read
 				s_boot_speed = 1.0f;
@@ -264,18 +153,16 @@ int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** 
 			if (++s_boot_pic == 1 && !s_boot_ok[1])
 				s_boot_pic = BOOT_CREDITS;
 			if (s_boot_pic > BOOT_CREDITS) {
-				touchui_movie(false);
 				s_screen = SC_MENU;
 				s_idle = 0.0f;
-				touch();
 			}
 		}
 		return TM_NONE;
 	}
-	if (down & KEY_START)
-		down |= KEY_A;               // START chooses, as A does (it skips the logos above)
+	if (down & PAD_START)
+		down |= PAD_CROSS;               // START chooses, as A does (it skips the logos above)
 	int result = TM_NONE;
-	bool up = down & KEY_DUP, dn = down & KEY_DDOWN;
+	bool up = down & PAD_UP, dn = down & PAD_DOWN;
 	switch (s_screen) {
 	case SC_MENU:
 		if (up || dn) {
@@ -286,7 +173,7 @@ int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** 
 			s_sel = it;
 			sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
 		}
-		if (down & KEY_A) {
+		if (down & PAD_CROSS) {
 			switch (s_sel) {
 			case IT_LOAD: result = TM_LOAD; break;
 			case IT_CONTINUE: result = TM_CONTINUE; break;
@@ -316,13 +203,13 @@ int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** 
 			s_sel ^= 1;
 			sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
 		}
-		if (down & KEY_A) {
+		if (down & PAD_CROSS) {
 			s_wish = s_sel == 1;
 			s_step = 0;
 			s_action_sel = 2;            // 0x496070: NORMAL
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 			go(SC_LEVELS, 0);
-		} else if (down & KEY_B) {
+		} else if (down & PAD_CIRCLE) {
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 			go(SC_MENU, IT_NEW_GAME);
 		}
@@ -334,7 +221,7 @@ int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** 
 			*sel = (*sel - 1 + (dn ? 1 : k - 1)) % k + 1;
 			sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
 		}
-		if (down & KEY_A) {
+		if (down & PAD_CROSS) {
 			if (s_step == 0 && !s_wish) {
 				// 0x497bb0: on to the riddle level (Born From a Wish has none)
 				s_step = 1;
@@ -346,7 +233,7 @@ int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** 
 				*riddle = 3 - s_riddle_sel;
 				result = s_wish ? TM_WISH : TM_NEW_GAME;    // the caller plays the game start sound
 			}
-		} else if (down & KEY_B) {
+		} else if (down & PAD_CIRCLE) {
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 			if (s_step == 1)
 				s_step = 0;
@@ -365,10 +252,10 @@ int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** 
 			s_sel = (s_sel + (dn ? 1 : s_movie_n - 1)) % s_movie_n;
 			sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
 		}
-		if ((down & KEY_A) && s_movie_n) {
+		if ((down & PAD_CROSS) && s_movie_n) {
 			*movie = MOVIE_FILE[s_movie_msg[s_sel]];
 			result = TM_MOVIE;
-		} else if (down & KEY_B) {
+		} else if (down & PAD_CIRCLE) {
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 			go(SC_MENU, IT_MOVIES);
 		}
@@ -380,14 +267,10 @@ int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** 
 		if (s_sel >= s_movie_first + 8)
 			s_movie_first = s_sel - 7;
 	}
-	if (result == TM_NONE)
-		touch();
-	else
-		touchui_menu_close(TOUI_LEVELS);
 	return result;
 }
 
-// ---------------------------------------------------------------- the top screen
+// ---------------------------------------------------------------- the screen
 
 // 0x496280 and the level screens: grey (0x7f, PS2 units, doubled) at alpha 0x70, the chosen one at
 // full alpha a pixel up and left; the small font (0x47f350)
@@ -400,7 +283,6 @@ static void item(float x, float y, const char* s, bool chosen, float bright)
 		font_text(FONT_SMALL, x - 1, y - 1, s, FONT_CENTER, c | 0xff, c | 0xff);
 }
 
-#ifdef SH2_VITA
 // A word from the sheet centred on x with its top at y, in the PC's 512 x 448 screen, a texel of the
 // original 512 sheet a unit. The chosen one lies over the oval. The game's yellow NEW GAME, after a clear, is not done yet.
 static void cell(int c, float x, float y, float wide, u32 rgb, u32 a)
@@ -539,7 +421,6 @@ static void draw_vita(float bright)
 	}
 	}
 }
-#endif
 
 // The credits page (BOOT_CREDITS), on the PC's 512 x 448 screen, white at brightness c over black
 static void boot_credits(u32 c)
@@ -578,8 +459,8 @@ bool titlemenu_draw_top(MapDrawFn draw, float bright)
 	if (s_bg_ok && draw) {
 		// 0x496dd0: start00 over the whole 4:3 picture; the Vita's fills the screen (ui.py)
 		if (!s_menu_tick)
-			s_menu_tick = svcGetSystemTick();
-		float in = (float)(svcGetSystemTick() - s_menu_tick) / (float)SYSCLOCK_ARM11;
+			s_menu_tick = sys_time();
+		float in = (float)(sys_time() - s_menu_tick) / (float)SYS_SECOND;
 		bright *= in < 1.0f ? in : 1.0f;
 		u32 b = (u32)(bright * 255.0f) & 0xff;
 		bool wide = s_bg.width == 2 * s_bg.height;
@@ -604,36 +485,7 @@ bool titlemenu_draw_top(MapDrawFn draw, float bright)
 	}
 	if (!font_ready())
 		return s_bg_ok;
-#ifdef SH2_VITA
 	s_panel_draw = draw;
 	draw_vita(bright);
-	return s_bg_ok;
-#endif
-	// The rows are on the touch screen (port/UI.md); the top keeps the picture and shows what has
-	// been chosen: the scenario, both levels (the one being chosen lit), the movie.
-	switch (s_screen) {
-	case SC_SCENARIO:
-		item(256, 324, msg(240, "NEW GAME"), false, bright);
-		item(256, 350, msg(252 + s_sel, s_sel ? "SUB SCENARIO" : "MAIN SCENARIO"), true, bright);
-		break;
-	case SC_LEVELS:
-		if (s_wish) {
-			// 0x496490: the action level alone, in the middle
-			item(256, 324, msg(246, "ACTION LEVEL"), false, bright);
-			item(256, 350, msg(248 + s_action_sel - 1, "?"), true, bright);
-		} else {
-			item(160, 324, msg(246, "ACTION LEVEL"), false, bright);
-			item(352, 324, msg(247, "RIDDLE LEVEL"), false, bright);
-			item(160, 350, msg(248 + s_action_sel - 1, "?"), s_step == 0, bright);
-			if (s_step == 1)
-				item(352, 350, msg(248 + s_riddle_sel - 1, "?"), true, bright);
-		}
-		break;
-	case SC_MOVIES:
-		item(256, 324, msg(210, "Movie Menu"), false, bright);
-		if (s_movie_n)
-			item(256, 350, msg(214 + s_movie_msg[s_sel], MOVIE_FILE[s_movie_msg[s_sel]]), true, bright);
-		break;
-	}
 	return s_bg_ok;
 }

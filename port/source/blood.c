@@ -2,7 +2,6 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <tex3ds.h>
 
 #define MAX_SPLASH 8
 #define MAX_PART 96
@@ -10,7 +9,7 @@
 #define MAX_POOL 24
 #define MAX_VERTS ((MAX_PART + MAX_STAIN + 16) * 6 + MAX_POOL * 24)
 
-typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;   // the world program's vertex
+typedef GfxVert V;
 
 typedef struct {
 	bool on;
@@ -52,12 +51,11 @@ typedef struct {
 	int row, posted;
 } PoolSet;
 
-static BloodBindFn s_bind;
 static BloodFloorFn s_floor;
-static C3D_Tex s_sprite, s_blob;
+static Texture s_sprite, s_blob;
 static bool s_sprite_ok, s_blob_ok;
-static V* s_verts[2];
-static int s_buf, s_drawn;
+static V s_verts[MAX_VERTS];         // the frame's, built as they are drawn
+static int s_drawn;
 static int s_color;
 static u32 s_seed = 0x1234567;
 static Splash s_splash[MAX_SPLASH];
@@ -173,55 +171,27 @@ static void keys(const float (*k)[3], float t, float* size, float* col)
 // 0x507930: 64x64, value 255 * (1 - u^2 - v^2)^4 over u, v in -1..1, in every channel
 static bool make_blob(void)
 {
-	if (!C3D_TexInit(&s_blob, 64, 64, GPU_A8))
+	if (!tex_new(&s_blob, 64, 64, TEX_A8))
 		return false;
-	static const u8 m[8] = { 0, 1, 4, 5, 16, 17, 20, 21 };
-	u8* d = (u8*)s_blob.data;
 	for (int y = 0; y < 64; y++)
 		for (int x = 0; x < 64; x++) {
 			float u = x / 32.0f - 1.0f, v = y / 32.0f - 1.0f, a = 1.0f - (u * u + v * v);
 			a = a < 0.0f ? 0.0f : a;
 			a = a * a * a * a;
-			d[((y >> 3) * 8 + (x >> 3)) * 64 + (m[x & 7] | m[y & 7] << 1)] = (u8)(a * 255.0f);
+			s_blob.pixels[y * 64 + x] = (u8)(a * 255.0f);
 		}
-	C3D_TexFlush(&s_blob);
-	C3D_TexSetFilter(&s_blob, GPU_LINEAR, GPU_LINEAR);
-	C3D_TexSetWrap(&s_blob, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+	tex_changed(&s_blob);
 	return true;
 }
 
-bool blood_init(const char* pack_dir, BloodBindFn bind, BloodFloorFn floor)
+bool blood_init(const char* pack_dir, BloodFloorFn floor)
 {
-	s_bind = bind;
 	s_floor = floor;
 	char path[128];
 	snprintf(path, sizeof path, "%s/effect/blood.t3x", pack_dir);
-	FILE* f = fopen(path, "rb");
-	if (f) {
-		Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_sprite, NULL, false);
-		fclose(f);
-		if (t) {
-			Tex3DS_TextureFree(t);
-			C3D_TexSetFilter(&s_sprite, GPU_LINEAR, GPU_LINEAR);
-			C3D_TexSetWrap(&s_sprite, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-			s_sprite_ok = true;
-		}
-	}
+	s_sprite_ok = tex_load_path(&s_sprite, path);
 	s_blob_ok = make_blob();
-	for (int i = 0; i < 2; i++)
-		s_verts[i] = linearAlloc(MAX_VERTS * sizeof(V));
-	return s_sprite_ok && s_blob_ok && s_verts[0] && s_verts[1];
-}
-
-void blood_exit(void)
-{
-	if (s_sprite_ok)
-		C3D_TexDelete(&s_sprite);
-	if (s_blob_ok)
-		C3D_TexDelete(&s_blob);
-	for (int i = 0; i < 2; i++)
-		linearFree(s_verts[i]);
-	s_sprite_ok = s_blob_ok = false;
+	return s_sprite_ok && s_blob_ok;
 }
 
 void blood_clear(void)
@@ -555,68 +525,30 @@ static V* decal(V* v, float x, float y, float z, float rot, float sx, float sz, 
 // subtracted colour goes to black in the fog, so the blood fades out with distance as the floor under
 // it goes into the fog. The room's own fog table (A + B / w, main.c) would turn it grey, a dark
 // smear floating in the fog.
-static C3D_FogLut s_fog_lut;
-static float s_fog_key[4] = { -1.0f };
-
-static void fog_lut(float fog_start, float fog_end, float near, float far)
+static void begin(const Mat4* proj, const Mat4* view, Texture* tex, bool decal)
 {
-	if (s_fog_key[0] == fog_start && s_fog_key[1] == fog_end && s_fog_key[2] == near && s_fog_key[3] == far)
-		return;
-	s_fog_key[0] = fog_start, s_fog_key[1] = fog_end, s_fog_key[2] = near, s_fog_key[3] = far;
-	float k = fog_end - fog_start != 0.0f ? 1.0f / (fog_end - fog_start) : 1.0f;
-	float data[256];
-	for (int i = 0; i <= 128; i++) {
-		float w = FogLut_CalcZ(i / 128.0f, near, far);
-		float v = w <= fog_start ? 1.0f : w >= fog_end ? 0.0f : (fog_end - w) * k;   // D3DFOG_LINEAR
-		if (i < 128)
-			data[i] = v;
-		if (i > 0)
-			data[i + 127] = v - data[i - 1];
-	}
-	FogLut_FromArray(&s_fog_lut, data);
+	gfx_program(GFX_FLAT);
+	gfx_projection(proj);
+	gfx_modelview(view);
+	gfx_depth_offset(decal ? 0.0002f : 0.0f);   // the floor decals: the offset of the room's own (main.c)
+	gfx_depth(GFX_DEPTH_TEST);
+	gfx_alpha_test(false);
+	gfx_cull(GFX_CULL_NONE);
+	gfx_blend(GFX_SUB_ALPHA);        // D3DBLENDOP_REVSUBTRACT: the picture less the blood's colour x its alpha
+	gfx_material(GFX_RGB_VERTEX, GFX_A_TEX_VERTEX, 0xffffffff);
+	gfx_texture(tex);
 }
 
-static void begin(const C3D_Mtx* proj, const C3D_Mtx* view, C3D_Tex* tex, bool decal)
+static void flush(const V* first, const V* end)
 {
-	s_bind(proj, view);
-	C3D_FogColor(0);                // 0x4ec330: D3DRS_FOGCOLOR 0 (the fog's on or off as the room has it)
-	C3D_FogLutBind(&s_fog_lut);
-	// the room's depth mapping; the floor decals get the offset of its decal group (main.c)
-	C3D_DepthMap(true, -1.0f, decal ? 0.0002f : 0.0f);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_CullFace(GPU_CULL_NONE);
-	// D3DBLENDOP_REVSUBTRACT: the picture minus the blood's colour times its alpha
-	C3D_AlphaBlend(GPU_BLEND_REVERSE_SUBTRACT, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_RGB, GPU_PRIMARY_COLOR, 0, 0);
-	C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
-	C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
-	C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexEnvInit(C3D_GetTexEnv(2));
-	C3D_TexBind(0, tex);
+	gfx_vertices(first);
+	gfx_draw(GFX_TRIANGLES, 0, (int)(end - first));
 }
 
-static void flush(V* first, V* end)
+void blood_draw(const Mat4* proj, const Mat4* view, const GfxFog* fog)
 {
-	int n = (int)(end - first);
-	if (n <= 0)
-		return;
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, first, sizeof(V), 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, n);
-}
-
-void blood_draw(const C3D_Mtx* proj, const C3D_Mtx* view, float fog_start, float fog_end, float near, float far)
-{
-	if (!s_bind || !s_verts[0] || !s_verts[1])
-		return;
-	fog_lut(fog_start, fog_end, near, far);
-	s_buf ^= 1;
-	V* base = s_verts[s_buf];
+	gfx_fog(fog);
+	V* base = s_verts;
 	V* v = base;
 	// the floor decals: stains and pools (the blob), a little above the floor
 	if (s_blob_ok) {
@@ -716,9 +648,7 @@ void blood_draw(const C3D_Mtx* proj, const C3D_Mtx* view, float fog_start, float
 		}
 	}
 	s_drawn = (int)(v - base);
-	if (v > base)
-		GSPGPU_FlushDataCache(base, (u32)((u8*)v - (u8*)base));
-	C3D_DepthMap(true, -1.0f, 0.0f);
+	gfx_depth_offset(0.0f);
 }
 
 const char* blood_status(void)

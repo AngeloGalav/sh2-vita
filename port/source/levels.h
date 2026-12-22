@@ -1,13 +1,13 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include <stdbool.h>
 
-// One loudness per kind of streamed sound (3DS-only). The PC plays its music, scene voices and movies
+// One loudness per kind of streamed sound (port-only). The PC plays its music, scene voices and movies
 // at the levels they were mastered at, which lie far apart (a stage's music 15 LU under the next, a
 // movie 20 LU over another), and on the console's small speakers the quiet ones were hard to hear.
 // The packer measures every file (tools/sh2conv/levels.py, <dir>/levels.txt) and these targets are
 // what each kind is brought to, in LUFS at full option volume (port/SOUND.md, "Levels").
-// music 5 dB over its first -11, which played under the effects on a New 3DS at full volumes
+// music 5 dB over its first -11, which played under the effects on a console at full volumes
 #define LEVEL_MUSIC  -6.0f       // an AIX file with all its layers on; fewer layers play quieter
 #define LEVEL_VOICE  -10.0f      // scene dialogue, over the music ducked under scenes
 #define LEVEL_MOVIE  -11.0f

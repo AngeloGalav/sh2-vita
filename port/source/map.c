@@ -9,14 +9,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <tex3ds.h>
 
 // The map screen of the PC (Event/map.c). Map indices are the PC's DAT_00950528 values: 1..3 the
 // town, 4..11 the apartments, 12..15 the hospital, 16..19 the prison, 20..35 the hotel (20..27 the
 // guest maps, 28..35 the employee ones), 36 the Baldwin mansion. Positions on a map are in the PC's
 // map units: -256..256 across the map, y down, two texels of the 1024 texture per unit.
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 #define N_MAPS 37
 
 typedef struct { s32 map; float ox, oy; } RoomRec;
@@ -39,7 +38,7 @@ static int s_room;               // PC room id of the player (FUN_00495220)
 static int s_shown, s_james;     // DAT_00950528, FUN_0049a7e0()
 static int s_zoom_state;         // DAT_00950520: 0 out, 1 zooming in, 2 in, 3 zooming out
 static float s_zoom;             // DAT_00950530
-// The port draws the map across the whole top screen (the PC fills the 4:3 middle): uniformly 400 /
+// The port draws the map across the whole screen (the PC fills the 4:3 middle): uniformly 400 /
 // 320 larger, so the sheet stands 300 pixels high and FULL_CROP map units of it are out of sight at
 // the top and bottom together. s_vy (map units) says where it stands: on James' arrow while zoomed out
 // (the top of the sheet, where its title is, when he is not on it) plus what a drag on the touch
@@ -49,12 +48,11 @@ static float s_zoom;             // DAT_00950530
 static float s_vy, s_vy_user;
 static bool s_open_in = true;    // the Game Options' Map: Zoom In (the PC's default) or Zoom Out
 static float s_cx, s_cy;         // DAT_009504cc / 009504f4: the zoomed view's centre, map units
-static C3D_Tex s_tex, s_mark;
+static Texture s_tex, s_mark;
 static char s_tex_name[16], s_mark_name[16];
 static bool s_tex_ok, s_mark_ok;
-static C3D_Tex s_carsol;         // data/pic/etc/carsol.tex: the maps' arrows (0x49ce40, 0x49d9d0)
+static Texture s_carsol;         // data/pic/etc/carsol.tex: the maps' arrows (0x49ce40, 0x49d9d0)
 static int s_carsol_ok;          // 0 not tried, 1 loaded, -1 not in the pack
-static char s_legend[200];
 // Going from one map to another: to black and back, a fifth of a second each way (port's own)
 #define MAP_XFADE 0.2f
 static int s_next_map;           // the map to show once it is black, 0 none
@@ -73,14 +71,13 @@ static u8 s_alpha[8];            // per entry, 0..0x80
 static float s_fx, s_fy, s_tx, s_ty, s_scroll;   // scrolling between two marks (DAT_009504e4 / d0 / ec)
 
 static bool F(int n) { return ev_flag(n); }
-static bool s_mini_used;         // the touch screen's small map keeps the textures
 
 // ---------------------------------------------------------------- data (pack/map/map.dat)
 
 bool map_init(MapDrawFn draw)
 {
 	s_draw = draw;
-	FILE* f = fopen(PACK_DIR "/map/map.dat", "rb");
+	FILE* f = sys_open(PACK_DIR "/map/map.dat", "rb");
 	if (!f)
 		return false;
 	fseek(f, 0, SEEK_END);
@@ -377,7 +374,7 @@ static void t3x_path(char* path, size_t n, const char* name)
 	snprintf(path, n, PACK_DIR "/map/%s.t3x", name);
 }
 
-static bool load_t3x(C3D_Tex* tex, const char* name)
+static bool load_t3x(Texture* tex, const char* name)
 {
 	char path[64];
 	t3x_path(path, sizeof path, name);
@@ -385,10 +382,10 @@ static bool load_t3x(C3D_Tex* tex, const char* name)
 	// steps for the watchdog's stall.txt (perflog 1): a report had the game freeze on opening the map
 	// after a long session, at a step not yet known
 	perf_crumb("map: take from the reader");
-	u8* b = stream_take_file(path, &n);  // read ahead for the touch screen's small map (textures_ready)
+	u8* b = stream_take_file(path, &n);
 	if (!b) {
 		perf_crumb("map: read the texture");
-		FILE* f = fopen(path, "rb");
+		FILE* f = sys_open(path, "rb");
 		if (!f)
 			return false;
 		fseek(f, 0, SEEK_END);
@@ -400,61 +397,35 @@ static bool load_t3x(C3D_Tex* tex, const char* name)
 		fclose(f);
 	}
 	perf_crumb("map: upload the texture");
-	Tex3DS_Texture t = b ? Tex3DS_TextureImport(b, n, tex, NULL, false) : NULL;
+	bool ok = b && tex_load(tex, b, (size_t)n);
 	free(b);
-	perf_crumb(t ? "map: texture in" : "map: texture failed");
-	if (!t)
-		return false;
-	Tex3DS_TextureFree(t);
-	C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
-	return true;
+	perf_crumb(ok ? "map: texture in" : "map: texture failed");
+	return ok;
 }
 
-C3D_Tex* map_carsol(void)
+Texture* map_carsol(void)
 {
 	if (!s_carsol_ok)
 		s_carsol_ok = load_t3x(&s_carsol, "carsol") ? 1 : -1;
 	return s_carsol_ok > 0 ? &s_carsol : NULL;
 }
 
-// The map's and its marker sheet's textures, kept while they stay the same (the screen and the
-// touch screen's small map share them; they are never drawn at the same time).
+// The map's and its marker sheet's textures, kept while they stay the same.
 static void textures_for(int m)
 {
 	const MapRec* r = &s_maps[m];
 	if (!s_carsol_ok)
 		s_carsol_ok = load_t3x(&s_carsol, "carsol") ? 1 : -1;
 	if (strcmp(s_tex_name, r->tex)) {
-		if (s_tex_ok) C3D_TexDelete(&s_tex);
+		if (s_tex_ok) tex_free(&s_tex);
 		s_tex_ok = r->tex[0] && load_t3x(&s_tex, r->tex);
 		snprintf(s_tex_name, sizeof s_tex_name, "%s", r->tex);
 	}
 	if (strcmp(s_mark_name, r->mark)) {
-		if (s_mark_ok) C3D_TexDelete(&s_mark);
+		if (s_mark_ok) tex_free(&s_mark);
 		s_mark_ok = r->mark[0] && load_t3x(&s_mark, r->mark);
 		snprintf(s_mark_name, sizeof s_mark_name, "%s", r->mark);
 	}
-}
-
-// Whether map m's textures are in or can be read at once, asking the stream thread for those that
-// are not. A map and its marks are about 1.3 MB, which read on the main loop held the first frame
-// after a load for two to three seconds on a console; the small map waits for them instead.
-static bool textures_ready(int m)
-{
-	const MapRec* r = &s_maps[m];
-	const char* need[2] = { strcmp(s_tex_name, r->tex) ? r->tex : "", strcmp(s_mark_name, r->mark) ? r->mark : "" };
-	bool ready = true;
-	for (int i = 0; i < 2; i++) {
-		if (!need[i][0])
-			continue;
-		char path[64];
-		t3x_path(path, sizeof path, need[i]);
-		int st = stream_file_state(path);
-		if (st == -1)
-			stream_want_file(path);
-		ready &= st == 1 || st == -2;
-	}
-	return ready;
 }
 
 // 0x49af20: load the map and its marker sheet unless they are the ones in memory.
@@ -473,8 +444,8 @@ static void show(int m)
 
 static void free_textures(void)
 {
-	if (s_tex_ok) C3D_TexDelete(&s_tex);
-	if (s_mark_ok) C3D_TexDelete(&s_mark);
+	if (s_tex_ok) tex_free(&s_tex);
+	if (s_mark_ok) tex_free(&s_mark);
 	s_tex_ok = s_mark_ok = false;
 	s_tex_name[0] = s_mark_name[0] = 0;
 }
@@ -602,13 +573,12 @@ void map_close(void)
 	s_open = false;
 	s_black = 0.0f, s_black_dir = 0, s_next_map = 0;
 	s_mode = -1;
-	if (!s_mini_used)
-		free_textures();
+	free_textures();
 }
 
-void map_drag(float dx, float dy);
+static void map_drag(float dx, float dy);
 
-bool map_update(u32 down, u32 held, const circlePosition* cp, float dt)
+bool map_update(u32 down, u32 held, const Stick* cp, float dt)
 {
 	if (!s_open)
 		return false;
@@ -639,24 +609,22 @@ bool map_update(u32 down, u32 held, const circlePosition* cp, float dt)
 		}
 		return true;
 	}
-	if (down & (KEY_B | KEY_START)) {
+	if (down & (PAD_CIRCLE | PAD_START)) {
 		map_close();
 		return false;
 	}
 	if (s_zoom_state == 0) {
 		int m = 0;
-		if (down & KEY_A)
+		if (down & PAD_CROSS)
 			s_zoom_state = 1;
-		else if (down & KEY_DUP) m = nav(0);
-		else if (down & KEY_DDOWN) m = nav(1);
-		else if (down & (KEY_DRIGHT | KEY_R)) m = nav(2);
-		else if (down & (KEY_DLEFT | KEY_L)) m = nav(3);
-#ifdef SH2_VITA
+		else if (down & PAD_UP) m = nav(0);
+		else if (down & PAD_DOWN) m = nav(1);
+		else if (down & (PAD_RIGHT | PAD_R)) m = nav(2);
+		else if (down & (PAD_LEFT | PAD_L)) m = nav(3);
 		// the sheet across the whole width stands taller than the screen: the left stick moves it
 		float vy = cp->dy / 156.0f;
 		if (fabsf(vy) >= 0.15f)
 			map_drag(0.0f, vy * dt * 225.0f);
-#endif
 		if (m) {
 			if (s_pl.chapter == 1 && m == 1)
 				m = 3;
@@ -664,15 +632,15 @@ bool map_update(u32 down, u32 held, const circlePosition* cp, float dt)
 			s_black_dir = 1;
 		}
 	} else if (s_zoom_state == 2) {
-		if (down & KEY_A) {
+		if (down & PAD_CROSS) {
 			s_zoom_state = 3;
 		} else {
 			// 0x49c6b0: the stick scrolls 307.2 / 384 units a second, as does the D-pad
 			float sx = cp->dx / 156.0f, sy = -cp->dy / 156.0f;
-			if (held & KEY_DRIGHT) sx = 1.0f;
-			if (held & KEY_DLEFT) sx = -1.0f;
-			if (held & KEY_DDOWN) sy = 1.0f;
-			if (held & KEY_DUP) sy = -1.0f;
+			if (held & PAD_RIGHT) sx = 1.0f;
+			if (held & PAD_LEFT) sx = -1.0f;
+			if (held & PAD_DOWN) sy = 1.0f;
+			if (held & PAD_UP) sy = -1.0f;
 			if (fabsf(sx) < 0.15f) sx = 0.0f;
 			if (fabsf(sy) < 0.15f) sy = 0.0f;
 			s_cx += sx * dt * 307.2f;
@@ -684,10 +652,10 @@ bool map_update(u32 down, u32 held, const circlePosition* cp, float dt)
 	return true;
 }
 
-void map_drag(float dx, float dy)
+static void map_drag(float dx, float dy)
 {
 	// the zoomed map follows the finger: zoomed in, map_draw shows 512 texels across 400 pixels and
-	// 512 down 300 (the full-width sheet), so a pixel of drag moves the map a pixel on the top screen
+	// 512 down 300 (the full-width sheet), so a pixel of drag moves the map a pixel on the screen
 	if (!s_open || s_mode >= 0)
 		return;
 	if (s_zoom_state == 0) {
@@ -713,7 +681,7 @@ void map_drag(float dx, float dy)
 static float sx(float u) { return 200.0f + u * (320.0f / 512.0f) * FULL_SCALE; }
 static float sy(float u) { return 120.0f + (u - s_vy) * (240.0f / 512.0f) * FULL_SCALE; }
 
-static void quad(C3D_Tex* tex, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, u32 rgba)
+static void quad(Texture* tex, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, u32 rgba)
 {
 	MapVert v[6] = {
 		{ x0, y0, u0, v0 }, { x1, y0, u1, v0 }, { x1, y1, u1, v1 },
@@ -845,150 +813,7 @@ void map_draw(void)
 		quad(NULL, 0, 0, 400, 240, 0, 0, 0, 0, (u32)(s_black * 255.0f));
 }
 
-// ---------------------------------------------------------------- the touch screen's small map
-
-// The map James is on, as map_open would show it, or 0 when he has none of it.
-static int mini_map(const MapPlayer* p, float* X, float* Y)
-{
-	if (!s_ready || s_open)
-		return 0;
-	s_pl = *p;
-	s_room = bgm_room_id(p->glb_crd, p->x, p->z);
-	int m = s_james = james_map(s_room, p->x, p->y, p->z);
-	if (m <= 0 || m >= N_MAPS || !available(m))
-		return 0;
-	s_shown = m;
-	if (!james_pos(X, Y))
-		return 0;
-	if (m == 1 && !(s_room >= 1 && s_room <= 3) && !(s_room == 0x0e && F(381)))
-		return 0;
-	return m;
-}
-
-u32 map_mini_key(const MapPlayer* p, float zoom)
-{
-	float X = 0, Y = 0;
-	int m = mini_map(p, &X, &Y);
-	if (!m)
-		return 0;
-	u32 marks = 0;
-	const MapRec* r = &s_maps[m];
-	for (int t = 0; t < r->ntab; t++)
-		for (int i = 0; i < r->tab[t].count; i++)
-			marks = marks * 31 + F(r->tab[t].first + 1 + i);
-	if (!textures_ready(m))
-		marks ^= 0x9e3779b9u;           // drawn again once they are in
-	u32 px = (u32)(int)(X * zoom), py = (u32)(int)(Y * zoom), a = (u32)(int)(p->yaw * 4.0f);
-	return ((u32)m * 2654435761u) ^ (px * 40503u) ^ (py * 9973u) ^ (a * 131u) ^ marks ^ 1u;
-}
-
-bool map_mini(const MapPlayer* p, MapDrawFn fn, float x0, float y0, float x1, float y1, float zoom)
-{
-	float X, Y;
-	int m = mini_map(p, &X, &Y);
-	if (!m || !fn)
-		return false;
-	s_mini_used = true;
-	bool ready = textures_ready(m);
-	if (ready)
-		textures_for(m);
-	// map units to pixels: the PC's 4:3 shape (as the screen draws it), zoom times bigger
-	float kx = 0.625f * zoom, ky = 0.46875f * zoom;
-	float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
-	// the units the rectangle shows, clipped to the map's -256..256
-	float ux0 = X - (cx - x0) / kx, ux1 = X + (x1 - cx) / kx, uy0 = Y - (cy - y0) / ky, uy1 = Y + (y1 - cy) / ky;
-	float cux0 = ux0 < -256.0f ? -256.0f : ux0, cux1 = ux1 > 256.0f ? 256.0f : ux1;
-	float cuy0 = uy0 < -256.0f ? -256.0f : uy0, cuy1 = uy1 > 256.0f ? 256.0f : uy1;
-	MapVert v[6];
-#define PX(u) (cx + ((u) - X) * kx)
-#define PY(u) (cy + ((u) - Y) * ky)
-	if (ready && s_tex_ok && cux1 > cux0 && cuy1 > cuy0) {
-		float a0 = PX(cux0), b0 = PY(cuy0), a1 = PX(cux1), b1 = PY(cuy1);
-		float u0 = (cux0 + 256.0f) / 512.0f, v0 = (cuy0 + 256.0f) / 512.0f;
-		float u1 = (cux1 + 256.0f) / 512.0f, v1 = (cuy1 + 256.0f) / 512.0f;
-		v[0] = (MapVert){ a0, b0, u0, v0 }, v[1] = (MapVert){ a1, b0, u1, v0 }, v[2] = (MapVert){ a1, b1, u1, v1 };
-		v[3] = v[0], v[4] = v[2], v[5] = (MapVert){ a0, b1, u0, v1 };
-		fn(&s_tex, v, 6, 0xffffffff);
-	}
-	// the red markings whose flags are set (0x49afa0), at the screen's zoomed-out size times zoom
-	const MapRec* r = &s_maps[m];
-	for (int t = 0; t < r->ntab && ready && s_mark_ok; t++)
-		for (int i = 0; i < r->tab[t].count; i++) {
-			if (!F(r->tab[t].first + 1 + i))
-				continue;
-			const MarkRec* mk = &r->tab[t].recs[i];
-			float x = code_x(mk->code), y = code_y(mk->code);
-			float w = (mk->rect[2] - mk->rect[0]) * 0.5f, h = (mk->rect[3] - mk->rect[1]) * 0.5f;
-			float a0 = PX(x), b0 = PY(y), a1 = PX(x + w), b1 = PY(y + h);
-			if (a1 < x0 || a0 > x1 || b1 < y0 || b0 > y1)
-				continue;
-			float u0 = mk->rect[0] / (float)s_mark.width, v0 = mk->rect[1] / (float)s_mark.height;
-			float u1 = mk->rect[2] / (float)s_mark.width, v1 = mk->rect[3] / (float)s_mark.height;
-			v[0] = (MapVert){ a0, b0, u0, v0 }, v[1] = (MapVert){ a1, b0, u1, v0 }, v[2] = (MapVert){ a1, b1, u1, v1 };
-			v[3] = v[0], v[4] = v[2], v[5] = (MapVert){ a0, b1, u0, v1 };
-			fn(&s_mark, v, 6, 0xffffffff);
-		}
-#undef PX
-#undef PY
-	// James' arrow in the middle, turned as the screen turns it
-	float a = p->yaw;
-	if (m == 0x10 || m == 0x11 || s_room == 1 || s_room == 5) a -= (float)M_PI / 2.0f;
-	else if (m == 0x12 || m == 0x13) a += (float)M_PI / 2.0f;
-	else if (s_room == 9 || s_room == 10 || s_room == 11 || s_room == 0x5c) a -= (float)M_PI;
-	float s = sinf(a), c = cosf(a);
-	static const float shape[6][2] = { { 0, -16 }, { -10, 12 }, { 0, 5 }, { 0, -16 }, { 0, 5 }, { 10, 12 } };
-	for (int pass = 0; pass < 2; pass++) {
-		for (int k = 0; k < 6; k++) {
-			float lx = shape[k][0] * 0.55f, ly = shape[k][1] * 0.55f;
-			v[k] = (MapVert){ cx + lx * c - ly * s + (pass ? 0.0f : 1.0f), cy + lx * s + ly * c + (pass ? 0.0f : 1.0f), 0, 0 };
-		}
-		fn(NULL, v, 6, pass ? 0xd01818ff : 0x000000c0);
-	}
-	return true;
-}
-
-bool map_zoomed(void) { return s_open && s_zoom_state >= 1 && s_zoom_state <= 2; }
-
-const char* map_name(void)
-{
-	map_legend();
-	static char name[48];
-	snprintf(name, sizeof name, "%.47s", s_legend);
-	char* nl = strchr(name, '\n');
-	if (nl)
-		*nl = 0;
-	for (char* e = name + strlen(name); e > name && e[-1] == ' '; )
-		*--e = 0;
-	return name;
-}
-
-const char* map_legend(void)
-{
-	static const char* const place[N_MAPS] = {
-		"", "Silent Hill", "South Vale (east)", "South Vale (west)",
-		"Wood Side Apartments 1F", "Wood Side Apartments 2F", "Wood Side Apartments 3F",
-		"Blue Creek Apartments", "Blue Creek Apartments",
-		"Apartments 1F", "Apartments 2F", "Apartments 3F",
-		"Brookhaven Hospital", "Brookhaven Hospital", "Brookhaven Hospital", "Brookhaven Hospital",
-		"Toluca Prison", "Toluca Prison", "Labyrinth", "Labyrinth",
-	};
-	static const char* const floor[4] = { "BF", "1F", "2F", "3F" };
-	char name[48];
-	if (s_shown >= 20 && s_shown < 36)
-		snprintf(name, sizeof name, "Lakeview Hotel %s", floor[(s_shown - 20) & 3]);
-	else if (s_shown == 36)
-		snprintf(name, sizeof name, "Baldwin Mansion");
-	else
-		snprintf(name, sizeof name, "%s", s_shown > 0 && s_shown < 20 ? place[s_shown] : "");
-	snprintf(s_legend, sizeof s_legend, "%-30s\n\n%s", name,
-	         s_zoom_state >= 2 ? "Left stick / D-pad: look around\nA: whole map   B: close"
-	                           : "D-pad: other floors and maps\nA: zoom in   B: close");
-	return s_legend;
-}
-
 // ---------------------------------------------------------------- memos (0x4989c0..0x49a2c0)
-
-int memo_count(void) { return s_nmemos; }
 
 int memo_list(int* out, int max)
 {

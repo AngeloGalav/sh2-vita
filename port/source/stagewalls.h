@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 
 // The walls the stage code adds for this frame (stagewalls.c, the PC's clAddDynamicWall callers,
 // read from events/stagewalls.bin); prog_stagefn_tick calls it after col_extra_clear with the PC

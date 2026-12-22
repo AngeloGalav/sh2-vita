@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 #include "chr.h"
 #include "collide.h"
 #include "enemy.h"
@@ -19,8 +18,6 @@
 // player in Born From a Wish. Kept as a macro so the existing callers follow the player.
 float combat_hp_max(void);
 #define JAMES_HP_MAX combat_hp_max()
-// Ground speed in units per second for gait 0 (backwards), 1 (walk) or 2 (run): Maria is slower.
-float combat_ground_speed(int gait);
 // True while Maria is the player: combat.c plays her footsteps from her own walk and run, so main.c
 // leaves out James' clip-timed ones.
 bool combat_own_footsteps(void);
@@ -45,7 +42,7 @@ void combat_set_options(bool hold_to_stomp, bool swap_light_heavy);
 // Per frame before player_update. Returns true while James is busy (readied, swinging, hurt or
 // dead): the caller then skips the A button check, and moves the legs only when combat_legs says
 // so. held_out gets the buttons that are still free for the normal controls.
-bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, float dt,
+bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
                    const Collision* col, u32* held_out);
 
 // Beginner and easy (0x52e110): Action held readies the weapon at an enemy ahead; the caller adds
@@ -83,8 +80,8 @@ bool combat_james_free(void);
 // The clip combat plays (an id that changes with it) and how long to crossfade into it.
 int combat_james_clip(float* blend);
 // After chr_draw(james): the plank on his right hand (same model view and skinning program).
-void combat_draw_weapon_mirrored(int uBones);   // its copy in a wall mirror (0x48fed0)
-void combat_draw_weapon(int uBones);
+void combat_draw_weapon_mirrored(void);   // its copy in a wall mirror (0x48fed0)
+void combat_draw_weapon(void);
 // After combat_draw_weapon: the weapon's shadow from James' light (0x5a5c70 copies his light block
 // for it; shadow_cast_james), the plank's wp_kakuzai.kg1 and the rest that have one.
 void combat_weapon_shadow(const float pos[3], float yaw, const float* light);
@@ -140,8 +137,6 @@ float combat_shot_light(void);          // 0x8a2b88 as 0x509f80 reads it: the li
 float combat_low_health_alpha(float dt);   // per frame: the PC red cross's alpha, 0 when hidden
 void combat_set_hp(float hp);         // continue from a save
 void combat_test_god(bool on);        // playtest: blows take no health
-void combat_heal(float amount);       // healing item: added to the recovery pool
-void combat_set_equipped(bool on);
 // Inventory: "use" on a weapon item equips it (true if it was a weapon); owned guns stay listed
 // even when empty (their count is the rounds loaded).
 bool combat_equip_item(int item);
@@ -150,7 +145,6 @@ void combat_reload_item(int item);       // the item screen's Reload: a gun or i
 const char* combat_weapon_line(void);   // weapon and rounds, for the help screen
 int combat_weapon_item(void);            // the item of the weapon in hand, 0 for bare hands
 void combat_set_infinite_ammo(bool on);  // Cheats: firing takes no rounds
-bool combat_weapon_rounds(int* in_gun, int* spare_rounds);   // false for a weapon without rounds
 // A loaded save's weapon in hand (its item, 0 for bare hands), once its items are back.
 void combat_restore_weapon(int item);
 bool combat_dead(void);

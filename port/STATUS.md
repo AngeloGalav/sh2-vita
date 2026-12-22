@@ -1,39 +1,38 @@
-# sh23ds port status
+# sh2-vita status
 
-Goal: Silent Hill 2 Director's Cut (PC) running natively on the New 3DS and, with lighter settings, the
-original 3DS (real hardware and Azahar), as an installable `.cia` / `.3dsx` that uses the player's own
-game data, with the Enhanced Edition's fixes folded in where they apply.
+Goal: Silent Hill 2 Director's Cut (PC) running natively on the PS Vita from the player's own game data,
+with the Enhanced Edition's fixes folded in where they apply.
 
-Last updated 2026-11-05: on the Vita, the radio, James' damage motions and reflection, the scenes' filters
-and the movies' frame rate, none of it confirmed on a console yet. Before that, 2026-10-30: the Picture's
-soft pass and the 2x2 supersampling (`VISUALS.md`), after the textures at the PC's sizes and 0.2.2's fixes
-for the players' reports (sources and triage kept locally in `.triage/`).
+Last updated 2026-12-22: the game draws, sounds and reads through native Vita code, the citro3d / libctru
+layer is gone (issue #15), and the menus follow the language (issue #16). Neither has run on a console yet.
 
 ## Where it stands
 
-Every part of the game is in, and in Azahar the whole game plays from New Game to each of the six endings
-and through Born From a Wish, on foot, without debug help. What is left falls in three groups, in this
-order of weight: testing on real consoles (almost none so far), a tail of PC behaviours that are not
-ported or only approximated (listed under "Gaps" with the code that holds each one), and features of the
-PC renderer the port never had (water, specular, blur). The subsystem notes (PROGRAMS, ENEMIES,
-CUTSCENES, MOVIES, SOUND, EE_FIXES, PERFORMANCE, OLD3DS, CONTROLS) hold the detail; this page is the
-summary and the list of what to do next. How to run the tests is in TESTING.md.
+Every part of the game is in. On the PC build of the same sources the whole game plays by script from New
+Game to each of the six endings and through Born From a Wish; on a console it has been played from saves
+all through, not yet from start to end in one go. What is left: console runs of what is marked "Not run
+on a console", and a tail of PC behaviours that are not ported or only approximated (listed under "Gaps"
+with the code that holds each one). The subsystem notes (PROGRAMS, ENEMIES, CUTSCENES, MOVIES, SOUND,
+EE_FIXES, PERFORMANCE, CONTROLS) hold the detail. How to run the tests is in TESTING.md.
+
+The game's code comes from sh23ds, the New 3DS port. "3DS" and "Azahar" (a 3DS emulator) in the older
+entries here and in the subsystem notes tell where something was measured or tried at the time.
 
 ## How it is built
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| 3DS app | `port/` | C, libctru + citro3d. `./build.sh` (devkitARM in Docker), `./package.sh` makes `sh23ds.cia` and `dist/` |
+| The game | `port/source/`, its Vita side in `port/source/vita/` | C, on vitaGL and the Sce libraries. `port/vita/build.sh` (VitaSDK in Docker) makes `sh2vita.vpk` (`vita/README.md`) |
 | Asset converter | `tools/sh2conv/` (`pack.py` is the step list) | Reads the user's `Silent Hill 2` folder (`gameversion.py` checks the DC exe's MD5, names any other release and compares the data folder's file sizes), writes the SD pack; `tools/make_pack.sh` runs it natively, `tools/packer/` in a Docker image (ghcr.io/ankushkun/sh23ds-packer) and `site/packer.html` in the browser (Pyodide, ffmpeg.wasm and `tools/texenc`, see `tools/packer-web/README.md`) |
-| Headless tests | `tools/lr3ds/`, `tests/playtest/` | Azahar's libretro core with the software renderer at 100 % clock, scripted input and screenshots; the smoke run and the playthrough suite (TESTING.md) |
+| Tests on a PC | `tools/host/`, `tests/playtest/` | The same sources built for Linux: the picture suite, the playthrough scripts, the check of placed models and pickups (TESTING.md) |
 | Decomp tooling | `tools/*.py`, `sh2-3ds-port-kit/` | PS2 beta DWARF names and types for the Ghidra project, PC to PS2 name mapping (`docs/RESEARCH.md`) |
-| Website | `site/` | GitHub Pages, deployed on push |
+| Website | `site/` | sh23ds's; the fork publishes none |
 
 Pack layout: `bg/<area>/<room>.s3m` (geometry), `.s3l` (collision), `tex/<id>.t3x` (ETC1/ETC1A4, the
 PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`; `demo/`, `movie/`, `sound/`,
 `events/`, `fog/`, `pic/`, `map/`, `effect/`.
 
-## Working (tested in Azahar)
+## Working
 
 ### World and rendering
 
@@ -135,7 +134,7 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
   and 60 degrees of his facing, with no wall between, when a press meets nothing under the PC's own 400
   units and 30 degrees from 50 ahead (0x48b980); the light and height tests stay. Packs from
   before the condition was packed use a table of those pickups' flags. The item audit
-  (`tests/playtest/item_audit.py`) takes every pickup in Azahar. Save points say James' line about the
+  (`tests/playtest/audit.py items`) takes every pickup in Azahar. Save points say James' line about the
   red square once in the game (flag 5, 0x48c680), not once per save point.
 - The parts models swap (0x50dfc0): one right and one left hand of James' eighteen by weapon and state,
   the flashlight on his chest once he has it (0x52f6a0, in scenes 0x540d80), Maria's in Born From a Wish
@@ -172,11 +171,8 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
 
 ### Platform and performance
 
-- Textures at the PC's sizes on the New 3DS and the earlier caps on the Old 3DS (`t3xcap.c`), the top
-  screen supersampled 2x or 2x2 as far as the GPU has the time (`supersample.c`), and the Picture's
-  soft pass on both models (`picture.c`, Display tab, Soft or Sharp), both 3DS-only; see `VISUALS.md`.
-- `.cia` and `.3dsx`; New 3DS at 804 MHz with L2 and the 124 MB mode, the Old 3DS in its 64 MB mode with
-  a Low quality profile and a 30 fps cap (`profile.c`, `OLD3DS.md`).
+- Native code on vitaGL: the scene upright at 960 x 544, one program per kind of draw, characters' lights
+  summed without a register's limit as 0x8a2ed8 does, textures in the pack's compressed formats.
 - Music decoded on its own thread (core 2 when allowed), tiles, models and sound read on worker threads,
   room changes in about 250 ms in Azahar, audio read ahead in 64 KB pieces (`PERFORMANCE.md`).
 - Every Enhanced Edition fix that applies, always on (`EE_FIXES.md`); the packer reads installed EE packs
@@ -185,12 +181,6 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
   converters, with nothing uploaded; checked file by file against the native packer.
   The Docker image builds from a Windows clone too (issue #12: git's CRLF line endings broke
   `#!/bin/sh`, "build.sh: not found"): `.gitattributes` keeps `*.sh` in LF and the Dockerfile strips CRs.
-- Stereoscopic 3D on the top screen (`stereo.c`): while the slider is up the world is drawn once per
-  eye, with the screen plane a third of the way to what the camera looks at and 11.5 px between the eyes
-  for far points at the slider's top. Text, menus, fades and the grain sit at the screen plane. The
-  Display tab's row 3D (`stereo3d`) is on by default; Auto picks 60 or 30 fps by the GPU's time as
-  in 2D. The map is culled per eye in runs of 32 triangles, which leaves the picture as it was (2D
-  frames byte-identical) and sends 3 to 6 times fewer map vertices in the town and the forest.
 
 ## Testing
 
@@ -199,7 +189,7 @@ tree after the players' reports):
 
 - Smoke run 12 of 12, teleport chain 17 of 17 (the critical path, all six endings, Born From a Wish),
   and the walk on foot w01 to w11 with no failure, all in Azahar; the walk and the endings also pass
-  on beginner, hard and extra riddle levels (`run_levels.sh`, 17 of 17 each). Nothing of these fixes has run on a
+  on beginner, hard and extra riddle levels (17 of 17 each). Nothing of these fixes has run on a
   console yet.
 
 - 2026-10-31, the controls: one layout on both consoles (L aim, R quick turn, the D-Pad look, next
@@ -287,6 +277,17 @@ Ordered by weight. Each line names where the work starts.
 
 ### To do on the Vita, from console tests
 
+- The citro3d / libctru layer is gone (issue #15): `port/source/vita/` draws, sounds and reads natively. The
+  same picture on the PC build (88 scenes, 122 frames: under 0.52 % of the pixels differ, but for the two
+  saves below). Works on a console, but for the next line.
+- The stages' swinging and moving lights ran at twice their speed: the light's 30 fps timers were stepped
+  again for the decals (`main.c` `lighting_frame`). Not run on a console.
+- Characters near several strong lights were held at the 3DS's 8-bit light registers' limit; they sum as
+  0x8a2ed8 now (`chrlight.c`). Not run on a console.
+- The Debug HUD draws again, and `dumpframe` and the scripts' shots write a picture (they were empty on the
+  Vita). Frame Burst in the Debug tab writes the next frames shown. Not run on a console.
+- The fog's memory was freed twice on leaving the game (`fog_exit`), and past the layer's limit of shader
+  programs a draw used another's. Both gone. Not run on a console.
 - Movies: fill the 16:9 display at their own shape, the rest cut off, as the EE's FullscreenVideos (Auto, which plays as Fill). Works on a console.
 - Attacks: every attack came out heavy. The plank forced the heavy swing on a target on the floor within 1400
   units, the port's own choice, which also caught Lying Figures crawling; taken out (0x533ff0 goes by the press
@@ -323,7 +324,7 @@ Ordered by weight. Each line names where the work starts.
 - Font: on the Vita the glyphs have the Enhanced Edition's shape (its 20 x 32 cell on a 4:3 picture), about 29% taller than the 16:9 layout made them, about their cell's middle (`GLYPH_TALL`), and all of it 10% smaller (`GLYPH_SIZE`, the pen's steps too); line spacing stays the PC's. Works on a console.
 - James does not turn his head towards objects of interest, only towards enemies (reported from play, 2026-11-13). The original's does as well. James' head does not turn to the things of interest as the original's does (reported from play; the port turns it in `main.c` `s_look_yaw` / `s_look_pitch` and `chr.c`, which STATUS above counts as done). What picks the target, how far and how fast the PC turns it is not compared yet. Later.
 - The hotel's flooded elevator (stage 43, room 0xb8) looked shut while James could walk in: the PC opens its door (model 0x519, bones 0 and 1 moved 250 apart along z) on entering while flag 479 is off (0x577600, 0x577690) and closes it during the ride (0x5777f0 states 0x1b..0x1d: after 6 s and 4 s more, faster by 250 a second up to 200); the port drew it closed all along. The wall 0x8cb7a0 faces into the car, on the PC too: it keeps James in, not out. Now the door opens, closes on the PC's curve and 479 comes once it is shut (stand-in: the PC's state 0x1d also waits for flag 502 or a press and fades). Not ported: model 0x200 id 0xe5 shown on entering and hidden after the ride. The employee elevator (stage 41, rr67) and every other hotel door have their wall in the .cld (checked on the host). Not fixed on a console (2026-11-12): the doors still look closed and James still walks through them; more bugs around this elevator to be reported. Found (2026-11-23): the sign. The PC reads and sets a placed model's bones after the stay object's half turn (0x554710), so `stagemdl_bone_move`'s x and z went in the wrong way round; and 250 is the door shut, 0 open (it opens when the car arrives). Both corrected. The employee elevator's door (stage 41 room 0x9d, model 0x556, 0x57a410 / 0x57a4a0 / 0x57a790: 300 open, shut and opened at 300 a second) was never moved at all and is in now, with James' turn to 60 degrees and the overweight buzzer (0x44c4 every 1.5 s while 401). Not run on a console.
-- Audio crackle, from play: at the end of a sound effect, or in music with strong bass. The Vita mixer (`port/vita/compat/ndsp.c`, the port's own) dropped a channel to silence from its last sample when its sound played out or was stopped, and shaped each sample alone past 3/4 of full scale (the console log counted up to 86 samples a second past full scale). Now a stopped channel fades from its last sample over 128 samples (2.7 ms, `DECLICK`), and a limiter turns the whole mix down when a grain's peak would pass 24000 (down over 64 samples, back up over half a second); the per-sample soft clip stays as the last guard. Not fixed on a console (2026-11-12): the crackle is unchanged in music (White Noise, the forest's). The mixer's end of the chain is not where it comes from; next suspects were the packer's audio conversion (resampling, ADPCM) and the stream's own decode. Found (2026-11-24): the streams' own limiter (`levels_limiter`), from the levels lift. It turned every block of 32 samples down at once: on the pack's forest music (lifted 7.4 dB) 80 steps a second, 25 of them over 1 dB and up to 5.9 dB, and clicks (+3 dB over 5 kHz in the apartments'). Now the gain goes down in a line 6 ms ahead of the peak, at most 0.65 dB per 32 samples and ramped, and peaks stay at 24576 as before (checked on the host with the pack's tracks). Not run on a console.
+- Audio crackle, from play: at the end of a sound effect, or in music with strong bass. The Vita mixer (now `port/source/vita/snd.c`, the port's own) dropped a channel to silence from its last sample when its sound played out or was stopped, and shaped each sample alone past 3/4 of full scale (the console log counted up to 86 samples a second past full scale). Now a stopped channel fades from its last sample over 128 samples (2.7 ms, `DECLICK`), and a limiter turns the whole mix down when a grain's peak would pass 24000 (down over 64 samples, back up over half a second); the per-sample soft clip stays as the last guard. Not fixed on a console (2026-11-12): the crackle is unchanged in music (White Noise, the forest's). The mixer's end of the chain is not where it comes from; next suspects were the packer's audio conversion (resampling, ADPCM) and the stream's own decode. Found (2026-11-24): the streams' own limiter (`levels_limiter`), from the levels lift. It turned every block of 32 samples down at once: on the pack's forest music (lifted 7.4 dB) 80 steps a second, 25 of them over 1 dB and up to 5.9 dB, and clicks (+3 dB over 5 kHz in the apartments'). Now the gain goes down in a line 6 ms ahead of the peak, at most 0.65 dB per 32 samples and ramped, and peaks stay at 24576 as before (checked on the host with the pack's tracks). Not run on a console.
 - West Apartments 2F: the floor was all white with dark rectangles, the frame rate about 27 (reported from play). The Enhanced Edition's ap64.map adds a window texture as id 2191, which is ap72's floor (the save point's room); the pack keeps one file per id in an area, so ap72's floor was drawn with the window texture (a DXT5 twice the size of the floor's DXT1). `tools/sh2conv/convert.py` now gives a texture that clashes with another map's id an id of its own (2191 | 0x10000 for ap72); a scan of every area found no other clash. Repack (or copy bg/ap/ap72.s3m and bg/ap/tex/0001088f.t3x). Works on a console (floor and frame rate).
 - A blow moves James by his damage motion and its frame (0x559100: 0.96, 0.3, 1.2 or -0.3 m/s; a nurse's hit 214 units, measured with sh2-nx); not run on a console. The push below is left for the stages without the motion and Maria. A blow pushes James: stand-in (`combat.c` `push_start` / `push_update`). The PC's damage states 0x547900 / 0x54db90 set a backward speed for the motion's first 10 frames of frame time (0x4479d0, kept in 0x1d82494 / 0x1d824a8 by 0x548f30 / 0x54f0b0) times `sh2jms.shock` (0x1fbacec: the PS2 beta's shPlayerWork, hp 0x1fbace0 .. spray_time 0x1fbacf0), and nothing writes that field after 0x533ab0 clears the 0x4a4-byte block (no store in the DC or v1.0): the PC's push is 0. The blow's own shock, its attack's sp in sh2_attack_list (0x6ec568), lands in `jms + 0x120` and 0x5350d0 clears it unread. Asked for from play, the port slides James away from the attacker for those 10 frames at 45 units a second per point of the attack's sp (the enemies' 42..65 from 0x6ec568: 150 units for sp 10, about 260 for Pyramid Head's 17.5; none for sp 0), through the room's walls. Works on a console.
 - Enemies strike again and again without waiting to be close (reported from play). Lying Figure: the PC's chase and back-off (0x4c5070, 0x4c5230) keep a walk that is already playing but start its loop count (+10) again at 0, and the spit wants a whole loop first; the port kept the wander's count, so a figure that saw James while wandering spat at once. Fixed (`scu_chase`, `scu_backward`). Compared and the same as the PC: the figure's attack and repeat (0x4c63f0, 0x4c40a0), the Nurse's attack (0x4ba970: hesitation, swing pick, swing again while in reach), the Mannequin's chase and circle (0x4c2950, 0x4c2a90: they keep the count), and the three sight tables' attack ranges (0x892e18 Nurse 1500 at 5 degrees / 900 at 30, 0x8931b8, 0x8930f0), measured from the centre (+0x90) as the port does. On a console (2026-11-12) the report was not about the Lying Figure (which never spat at once): every enemy, Mandarins most and Nurses too, strikes again right after an attack without the PC's pause between attacks. Whether the difficulty settings (action level) feed the wait is the first thing to check. Open.
@@ -420,15 +421,11 @@ Ordered by weight. Each line names where the work starts.
 
 ### 1. Real hardware
 
-- A New 3DS pass with `perflog`: frame and GPU time in the town, fog rooms, shadow rooms and the busiest
-  hospital rooms; core 2 for audio; audio gaps; SD read and tile load times; movie decoding and the Y2R
-  line nudge (TESTING.md, "On a console").
-- The same on an original 3DS at 268 MHz, music and movies on core 0, and the Circle Pad Pro.
-- Enemy models and stage events still load during the black frame of a room change.
-- 3D: GPU time with both eyes in the fogged town and forest after the map culling and the fog's area
-  budget (aim: under 24 ms, from 30 to 34 before), whether the indoor rooms hold 60, the fog's look
-  in 3D against 2D, depth comfort and ghosting in the dark scenes, the barrier switching with the
-  slider, and the lake light's glow (PERFORMANCE.md "3D" has the test plan).
+- The native renderer (2026-12-22) has not run on a console: the picture, the frame rate against 0.4.1's,
+  the first run's shader compiles, the sound.
+- A small frame rate drop on entering Brookhaven's 1F after Laura (issue #17, v0.4.1, a Vita 1000): cause
+  not found. A program compiled at its first use would stop the game there once; those are now built while
+  the title is up (`gfx_warm`). To be measured with the Diagnostic Log.
 
 ### 2. Playthrough
 
@@ -445,7 +442,7 @@ Ordered by weight. Each line names where the work starts.
   panel is 0x46f180's (the still's beat, the tints, the strips cut from the still; a strip's two lines show one row of
   it); not run on a console. Adjust volume shows the level as a number (stand-in for 0x46ee90's blocks). The memo list and stage
   panels are drawn by `touchui_draw_pc`, with no PC function behind them yet.
-- Fog on the PS Vita (`port/vita/compat/c3d_gl.c`): the sprites are drawn at half size and without
+- Fog on the PS Vita (`port/source/vita/gfx_effects.c`): the sprites are drawn at half size and without
   the PC's depth test, so a sprite also lays over what stands in front of it. Chosen on a console: it
   covers the far half-loaded geometry that showed through with the test, and costs less. The test
   is the Debug tab's Map Test (it was SELECT + L). The test everywhere but the open areas, with 0x476ff0's
@@ -453,9 +450,9 @@ Ordered by weight. Each line names where the work starts.
   Instead, since 2026-12-08 the Vita has no fog layer inside: of 0x476870's maps only the observation deck (ob01)
   keeps it, so the fog no longer comes through the walls of apartment 209, the hotel's and the other listed
   rooms (the owner's choice; stand-in). System > Indoor Fog > Complex brings it back on those maps, drawn at
-  full size with GL's depth test (`c3d_fog_depth_test`), so the walls hide it; the half size's test against the
+  full size with GL's depth test (`gfx_fog_layer_depth`), so the walls hide it; the half size's test against the
   depth as a texture left white dots all over those rooms on a console. Both run on a console, 2026-12-08.
-- Vertex copies on the PS Vita (`port/vita/compat/c3d_gl.c` `c3d_buf_forget`): a buffer the layer had copied for the GPU went with its block only when it began at the block's start. The maps past 65536 vertices (the town's cc44, cc45 and cd11, ma49, ob01) bind each batch at its own vertex, so those copies outlived the tile and could be drawn for whatever the heap put at that address next. Now every copy made from inside a freed block goes with it. Found while looking for the white flashes in the distance in the fogged town (#13, item 04); whether it is their cause is not known. Not run on a console.
+- Vertex copies on the PS Vita (up to 0.4.1; the native renderer draws from the game's buffers without copies): a buffer the layer had copied for the GPU went with its block only when it began at the block's start. The maps past 65536 vertices (the town's cc44, cc45 and cd11, ma49, ob01) bind each batch at its own vertex, so those copies outlived the tile and could be drawn for whatever the heap put at that address next. Now every copy made from inside a freed block goes with it. Found while looking for the white flashes in the distance in the fogged town (#13, item 04); whether it is their cause is not known. Not run on a console.
 - Controls (`move.c`, `combat.c`, `main.c`): the arms' aim pitch and the shotgun's three aim heights
   (0x535a90); the swing lunges (0x558830 per-frame speeds) and the combo window (0x544ac0);
   0x1fba908/0x1fba904 bit 0x40 freeing the gait mid-attack (the port keeps it for the whole attack);
@@ -631,7 +628,7 @@ is not. The burning stairs' flames and smoke (Effect2 classes 46 to 49 and 52) a
 lake's guiding light (class 56) are ported in `roomfx.c`; the lake's water classes 22, 23 and 42
 around the boat are not.
 
-The 2D filters on the Vita (`c3d_gl.c` `vita_fx_*`, `main.c` `filters_frame`, option Filters) are cut
+The 2D filters on the Vita (`port/source/vita/gfx_effects.c`, `main.c` `filters_frame`, option Filters) are cut
 down: motion blur at half size (0x478de0), and one quarter-size soft layer standing in for modes 5, 6
 and 8 (0x4791e0, 0x477a60), so no separate near and far blur and no glow pass. Hooked: stage 2 scene 1,
 stage 5 scenes 6 and 7, stage 7 scene 10, the hospital's turn, Mary's corridor. Not hooked: 0x4a7d80's

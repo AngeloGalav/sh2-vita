@@ -292,7 +292,7 @@ const char* prog_debug_status(void)
 void prog_new_game_wish(int riddle, int action)
 {
 	s_chapter = 1;
-	s_seed = (u32)svcGetSystemTick() & 0x7fffffff;
+	s_seed = (u32)sys_time() & 0x7fffffff;
 	s_riddle = riddle < 0 ? 0 : riddle > 3 ? 3 : riddle;
 	s_action = action < 0 ? 0 : action > 3 ? 3 : action;
 	memset(s_puzzle, 0, sizeof s_puzzle);
@@ -319,7 +319,7 @@ void prog_new_game(int riddle, int action)
 	// the clear data decides the New Game+ flags below (a first playthrough has none)
 	const u8 cleared = s_cleared, endings = s_endings, clears = s_clears;
 	s_chapter = 0;
-	s_seed = (u32)svcGetSystemTick() & 0x7fffffff;
+	s_seed = (u32)sys_time() & 0x7fffffff;
 	memset(s_puzzle, 0, sizeof s_puzzle);
 	memset(s_damage, 0, sizeof s_damage);
 	stats_reset();
@@ -553,7 +553,6 @@ int p_rise(Prog* p)
 	return !combat_event_playing();
 }
 void p_lock(Prog* p, bool on) { p->locked = on; }
-void p_fade(int type) { if (s_host.fade) s_host.fade(type); }
 void p_se(int id) { if (s_host.se) s_host.se(id); }
 void p_panel(const char* text) { if (s_host.panel) s_host.panel(text); }
 
@@ -585,8 +584,8 @@ void p_cursor(Prog* p)
 		d[k] = v > 0.27f ? v - 0.27f : v < -0.27f ? v + 0.27f : 0.0f;
 	}
 	if (d[0] == 0.0f && d[1] == 0.0f) {
-		d[0] = (p->held & KEY_DRIGHT ? 1.0f : 0.0f) - (p->held & KEY_DLEFT ? 1.0f : 0.0f);
-		d[1] = (p->held & KEY_DDOWN ? 1.0f : 0.0f) - (p->held & KEY_DUP ? 1.0f : 0.0f);
+		d[0] = (p->held & PAD_RIGHT ? 1.0f : 0.0f) - (p->held & PAD_LEFT ? 1.0f : 0.0f);
+		d[1] = (p->held & PAD_DOWN ? 1.0f : 0.0f) - (p->held & PAD_UP ? 1.0f : 0.0f);
 	}
 	p_cursor_x = fminf(fmaxf(p_cursor_x + d[0] * 153.6f * p->dt, -256.0f), 256.0f);
 	p_cursor_y = fminf(fmaxf(p_cursor_y + d[1] * 192.0f * p->dt, -200.0f), 200.0f);
@@ -628,6 +627,7 @@ void p_game_end(int ending)
 
 void prog_clear_get(u8 out[3]) { out[0] = s_cleared, out[1] = s_endings, out[2] = s_clears; }
 void prog_clear_set(const u8 in[3]) { s_cleared = in[0], s_endings = in[1], s_clears = in[2]; }
+void prog_last_ending_set(int ending) { s_last_ending = ending; }
 void prog_clear_merge(const u8 in[3])
 {
 	s_cleared |= in[0], s_endings |= in[1];
@@ -795,7 +795,7 @@ void prog_results(ProgResults* r)
 	r->pts_boat = boat_pts, r->pts_damage = dmg;
 }
 
-void prog_score_kill(void) { prog_stat_kill(0); }   // attack id unknown: counted as beaten
+   // attack id unknown: counted as beaten
 
 void p_player(float pos[3], float* yaw)
 {
@@ -858,9 +858,9 @@ int p_question(Prog* p, int msg)
 }
 
 // A choice with up to four answers after the message (the PC's code ff f9 lists them in the text;
-// the programs give the labels). B picks the last one, like "No". The touch screen shows it as a
+// the programs give the labels). B picks the last one, like "No". The screen shows it as a
 // menu under the question (main.c, prog_choice), the way the pause menu asks.
-// labels must outlive the question (static): the touch screen's menu reads them each frame
+// labels must outlive the question (static): the menu reads them each frame
 int p_choice(Prog* p, int msg, const char* const* labels, int n)
 {
 	switch (p->sub) {
@@ -886,13 +886,13 @@ int p_choice(Prog* p, int msg, const char* const* labels, int n)
 		s_choice_n = n;
 		s_choice_labels = labels;
 		s_choice_answer = &p->answer;
-		if (p->down & (KEY_DLEFT | KEY_DUP))
+		if (p->down & (PAD_LEFT | PAD_UP))
 			p->answer = (p->answer + n - 1) % n;
-		if (p->down & (KEY_DRIGHT | KEY_DDOWN))
+		if (p->down & (PAD_RIGHT | PAD_DOWN))
 			p->answer = (p->answer + 1) % n;
-		if (p->down & KEY_B)
+		if (p->down & PAD_CIRCLE)
 			p->answer = n - 1;
-		if (p->down & (KEY_A | KEY_B)) {
+		if (p->down & (PAD_CROSS | PAD_CIRCLE)) {
 			p->sub = 3;
 			s_choice_n = 0;
 			return 1;
@@ -1065,7 +1065,7 @@ int p_picture(Prog* p, const char* pic)
 		p->sub = 1;
 		return 0;
 	case 1:
-		if (!(p->down & (KEY_A | KEY_B)))
+		if (!(p->down & (PAD_CROSS | PAD_CIRCLE)))
 			return 0;
 		p->sub = 2;
 		// fallthrough

@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include <stdbool.h>
 
 // The pocket radio (0x48cbc0, event.c): four looping layers of static whose levels follow the enemies

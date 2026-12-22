@@ -420,7 +420,7 @@ static int button_pressed(Prog* p)
 	static const float at[6][2] = { { 107.0f, -89.6f }, { 107.0f, -30.7f }, { 107.0f, 26.7f }, { 107.0f, 82.2f },
 	                                { 67.2f, 171.9f }, { 129.1f, 171.9f } };   // 0x8cd220, 0x8cb9ac
 	p_cursor(p);
-	if (!(p->down & KEY_A))
+	if (!(p->down & PAD_CROSS))
 		return -1;
 	for (int i = 0; i < 6; i++) {
 		float dx = p_cursor_x - at[i][0], dy = p_cursor_y - at[i][1];
@@ -455,7 +455,7 @@ static int s41_elevator(Prog* p)
 				PROG_JUMP(p, 0x17);
 			}
 		}
-		if (!(p->down & KEY_B))
+		if (!(p->down & PAD_CIRCLE))
 			return 0;
 		p_panel(NULL);
 		if (p_flag(401))
@@ -564,16 +564,16 @@ static int s41_put_baggage(Prog* p)
 		for (int i = 0; i < SHELF_N; i++)
 			if (ev_have_item(s_shelf[i][0]))
 				items[n++] = s_shelf[i][0];
-		if (n && (p->down & KEY_DUP)) p->work[1] = (p->work[1] + n - 1) % n;
-		if (n && (p->down & KEY_DDOWN)) p->work[1] = (p->work[1] + 1) % n;
+		if (n && (p->down & PAD_UP)) p->work[1] = (p->work[1] + n - 1) % n;
+		if (n && (p->down & PAD_DOWN)) p->work[1] = (p->work[1] + 1) % n;
 		if (p->work[1] >= n) p->work[1] = n ? n - 1 : 0;
-		if (n && (p->down & KEY_A)) {
+		if (n && (p->down & PAD_CROSS)) {
 			shelf_put(items[p->work[1]]);
 			p_se(0x2b21);
 			return 0;
 		}
 		shelf_panel(p, items, n);
-		if (!(p->down & KEY_B))
+		if (!(p->down & PAD_CIRCLE))
 			return 0;
 		p_panel(NULL);
 	}
@@ -630,11 +630,11 @@ static int s41_trunk(Prog* p)
 	case 8: {
 		u8* drum = p_puzzle() + 0x1c;
 		int c = p->work[1];
-		if (p->down & KEY_DLEFT) p->work[1] = (c + 3) & 3;
-		if (p->down & KEY_DRIGHT) p->work[1] = (c + 1) & 3;
+		if (p->down & PAD_LEFT) p->work[1] = (c + 3) & 3;
+		if (p->down & PAD_RIGHT) p->work[1] = (c + 1) & 3;
 		c = p->work[1];
-		if (!p_flag(413) && (p->down & (KEY_DUP | KEY_A))) { drum[c] = (drum[c] + 1) & 7; p_se(0x4a45); }
-		if (!p_flag(413) && (p->down & KEY_DDOWN)) { drum[c] = (drum[c] - 1) & 7; p_se(0x4a45); }
+		if (!p_flag(413) && (p->down & (PAD_UP | PAD_CROSS))) { drum[c] = (drum[c] + 1) & 7; p_se(0x4a45); }
+		if (!p_flag(413) && (p->down & PAD_DOWN)) { drum[c] = (drum[c] - 1) & 7; p_se(0x4a45); }
 		const char* w = s_trunk_words + trunk_word() * 4;
 		int ok = 0;
 		for (int d = 0; d < 4; d++)
@@ -650,7 +650,7 @@ static int s41_trunk(Prog* p)
 			              c == d ? ']' : ' ');
 		snprintf(buf + k, sizeof buf - k, "\n\n\n\n\n\n   Left/Right: drum  Up/Down: turn\n   B: leave");
 		p_panel(buf);
-		if (!p_flag(413) && !(p->down & KEY_B))
+		if (!p_flag(413) && !(p->down & PAD_CIRCLE))
 			return 0;
 	}
 		// fallthrough
@@ -693,7 +693,7 @@ static int s41_picture_with_marker(Prog* p)
 			snprintf(buf, sizeof buf, "\n   Under the marker:  %.4s", s_trunk_words + trunk_word() * 4);
 			p_panel(buf);
 		}
-		if (!(p->down & (KEY_A | KEY_B)))
+		if (!(p->down & (PAD_CROSS | PAD_CIRCLE)))
 			return 0;
 		p_panel(NULL);
 		if (p_flag(411) || p_flag(412))
@@ -796,7 +796,7 @@ static int s43_elevator_water(Prog* p)
 		p->step = 7;
 		// fallthrough
 	case 7: {
-		if (p->down & KEY_B)
+		if (p->down & PAD_CIRCLE)
 			PROG_JUMP(p, 0xd);
 		int b = button_pressed(p);
 		if (b == 4) {
@@ -940,11 +940,11 @@ static int s44_egg_hole(Prog* p)
 		PROG_JUMP(p, 7);
 	}
 	case 7:                         // the egg sits in the door until a button
-		if (!(p->down & (KEY_A | KEY_B)))
+		if (!(p->down & (PAD_CROSS | PAD_CIRCLE)))
 			return 0;
 		PROG_JUMP(p, 0xd);
 	case 8: {
-		if (!(p->down & (KEY_A | KEY_B)))
+		if (!(p->down & (PAD_CROSS | PAD_CIRCLE)))
 			return 0;
 		bool filled = (p_flag(485) && (p_flag(491) || p_flag(492))) || (p_flag(486) && (p_flag(493) || p_flag(494)));
 		if (filled)

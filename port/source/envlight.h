@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 
 // Per-room light and fog from the PC's DrawEnvData records (pack/lighting.txt, written by
 // tools/sh2conv/lighting.py; see LIGHTING.md). The map is lit per vertex like the PC shaders:

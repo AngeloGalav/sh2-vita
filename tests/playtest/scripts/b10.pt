@@ -19,11 +19,8 @@ pt ev 29
 pt expect stage 43
 pt ev 2
 pt evgo 0
-pt until panel 20
-pt press DOWN
-pt press DOWN
-pt press DOWN
-pt press A
+pt until picture 20
+pt cursor 107 82.2
 pt idle
 pt expect flag 479 1
 pt ev 4

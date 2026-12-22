@@ -38,9 +38,9 @@ static EnListEntry s_list[MAX_LIST];
 static int s_nlist;
 static EnListEntry s_debug[4];            // debug.txt "enemy" lines
 static FILE* s_log;
-// How far James goes from a body he killed before it stops taking stomps (3DS-only, the stomp is
+// How far James goes from a body he killed before it stops taking stomps (port-only, the stomp is
 // offered within 600, so stepping round it to line one up keeps it)
-#define CORPSE_LEAVE 1000.0f                        // debug.txt "enemylog 1": enemylog.txt on the SD card
+#define CORPSE_LEAVE 1000.0f                        // debug.txt "enemylog 1": enemylog.txt on the memory card
 static int s_ndebug;
 static Enemy s_en[ENEMY_MAX];
 static const Collision* s_col;
@@ -3544,12 +3544,12 @@ static void red_update(Enemy* e, const EnPlayer* p, float dt)       // 0x4c0b00
 // from the camera), which catches his outline, and a soft red haze behind him that the bars and
 // the corridor's walls cut, swelling and fading slowly. Both only while he stands there; one light
 // more on him and one quad.
-static void red_bars_glow(const Enemy* e, const C3D_Mtx* view)
+static void red_bars_glow(const Enemy* e, const Mat4* view)
 {
 	float cam[3];
 	for (int k = 0; k < 3; k++)          // eye = -R^T t (the view's rows: right, up, back)
-		cam[k] = -(view->r[0].c[3 - k] * view->r[0].w + view->r[1].c[3 - k] * view->r[1].w +
-		           view->r[2].c[3 - k] * view->r[2].w);
+		cam[k] = -(view->r[0].c[k] * view->r[0].w + view->r[1].c[k] * view->r[1].w +
+		           view->r[2].c[k] * view->r[2].w);
 	float dx = e->x - cam[0], dz = e->z - cam[2], n = sqrtf(dx * dx + dz * dz);
 	if (n < 1.0f)
 		return;
@@ -3560,7 +3560,7 @@ static void red_bars_glow(const Enemy* e, const C3D_Mtx* view)
 	// narrower than the corridor (700 wide, its ceiling about 1260 up), so it has faded before the
 	// walls and the ceiling cut it
 	// it breathes: a slow, uneven swell (two beats about every 3.5 s), never quite out
-	float t = (float)((double)svcGetSystemTick() / SYSCLOCK_ARM11);
+	float t = (float)((double)sys_time() / SYS_SECOND);
 	float beat = 0.5f + 0.5f * sinf(t * 1.8f) * (0.75f + 0.25f * sinf(t * 0.7f));
 	const float haze[3] = { e->x + dx * 200.0f, e->y - 600.0f, e->z + dz * 200.0f };
 	const float haze_col[4] = { 255.0f, 18.0f, 10.0f, 110.0f + 50.0f * beat };
@@ -4689,15 +4689,15 @@ static void moths_update(float dt)
 // light: the sheet's black shapes, cut out by its alpha. All of them are one draw of the world program's
 // vertices: one at a time through the skinned models' path cost a draw each, and that path draws the sheet's
 // empty part too (black).
-typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } MothVert;
+typedef GfxVert MothVert;
 #define MOTH_VERTS ((MOTH_COUNT + 10) * 6)
-static MothVert* s_moth_verts[2];
-static int s_moth_buf, s_moth_n;
+static MothVert s_moth_verts[MOTH_VERTS];
+static int s_moth_n;
 
-static void moth_quad(const C3D_Mtx* view, const float at[3], int frame)
+static void moth_quad(const Mat4* view, const float at[3], int frame)
 {
-	MothVert* out = s_moth_verts[s_moth_buf];
-	if (!out || s_moth_n + 6 > MOTH_VERTS)
+	MothVert* out = s_moth_verts;
+	if (s_moth_n + 6 > MOTH_VERTS)
 		return;
 	MothVert c[4];
 	for (int k = 0; k < 4; k++) {
@@ -4715,7 +4715,7 @@ static void moth_quad(const C3D_Mtx* view, const float at[3], int frame)
 		out[s_moth_n++] = c[tri[k]];
 }
 
-static void moths_quads(const C3D_Mtx* view)
+static void moths_quads(const Mat4* view)
 {
 	if (!s_moths.on)
 		return;
@@ -4816,7 +4816,7 @@ static void room_moths_update(const EnPlayer* p, float dt)
 			room_moth_step(i, p);
 }
 
-static void room_moths_quads(const C3D_Mtx* view)
+static void room_moths_quads(const Mat4* view)
 {
 	if (!s_rm.on)
 		return;
@@ -4824,53 +4824,36 @@ static void room_moths_quads(const C3D_Mtx* view)
 		float at[3] = { s_rm.m[i].x, s_rm.m[i].y, s_rm.m[i].z };
 		int frame = s_rm.m[i].cyc / 2400 & 3;
 		moth_quad(view, at, frame);
-		C3D_Mtx r;
-		Mtx_Identity(&r);
-		Mtx_RotateZ(&r, s_rm.m[i].rot[2], true);
-		Mtx_RotateY(&r, s_rm.m[i].rot[1], true);
-		Mtx_RotateX(&r, s_rm.m[i].rot[0], true);
-		C3D_FVec o = Mtx_MultiplyFVec4(&r, FVec4_New(s_rm.m[i].twin, s_rm.m[i].twin, s_rm.m[i].twin, 0.0f));
+		Mat4 r;
+		mat4_identity(&r);
+		mat4_rotate_z(&r, s_rm.m[i].rot[2]);
+		mat4_rotate_y(&r, s_rm.m[i].rot[1]);
+		mat4_rotate_x(&r, s_rm.m[i].rot[0]);
+		Vec4 o = mat4_apply(&r, vec4(s_rm.m[i].twin, s_rm.m[i].twin, s_rm.m[i].twin, 0.0f));
 		at[0] += o.x, at[1] += o.y, at[2] += o.z;
 		moth_quad(view, at, frame);
 	}
 }
 
-void enemy_moths_draw(const C3D_Mtx* proj, const C3D_Mtx* view, void (*bind)(const C3D_Mtx* proj, const C3D_Mtx* view))
+void enemy_moths_draw(const Mat4* proj, const Mat4* view)
 {
 	if ((!s_moths.on && !s_rm.on) || !s_moth_ok || !s_moth_chr.tex_ok[0])
 		return;
-	for (int i = 0; i < 2; i++)
-		if (!s_moth_verts[i])
-			s_moth_verts[i] = linearAlloc(MOTH_VERTS * sizeof(MothVert));
-	if (!s_moth_verts[0] || !s_moth_verts[1])
-		return;
-	s_moth_buf ^= 1;
 	s_moth_n = 0;
 	moths_quads(view);
 	room_moths_quads(view);
-	if (!s_moth_n)
-		return;
-	MothVert* base = s_moth_verts[s_moth_buf];
-	GSPGPU_FlushDataCache(base, (u32)s_moth_n * sizeof *base);
-	bind(proj, view);
-	C3D_DepthMap(true, -1.0f, 0.0f);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-	C3D_AlphaTest(true, GPU_GREATER, 0);
-	C3D_CullFace(GPU_CULL_NONE);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexEnvInit(C3D_GetTexEnv(2));
-	C3D_TexBind(0, &s_moth_chr.tex[0]);
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, base, sizeof(MothVert), 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, s_moth_n);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+	gfx_program(GFX_FLAT);
+	gfx_projection(proj);
+	gfx_modelview(view);
+	gfx_depth(GFX_DEPTH_TEST);
+	gfx_alpha_test(true);
+	gfx_cull(GFX_CULL_NONE);
+	gfx_blend(GFX_ALPHA);
+	gfx_material(GFX_RGB_TEX, GFX_A_TEX, 0xffffffff);
+	gfx_texture(&s_moth_chr.tex[0]);
+	gfx_vertices(s_moth_verts);
+	gfx_draw(GFX_TRIANGLES, 0, s_moth_n);
+	gfx_alpha_test(false);
 }
 
 static void bos_moths(Enemy* e, const EnPlayer* p, float dt)
@@ -6263,7 +6246,7 @@ static void want_model(int m, void (*want)(const char* path))
 }
 
 // During play (a kind that comes in with a streamed tile) the reader thread brings a model's files
-// first and the spawn waits for them, so no frame waits for the SD card. True when load_model may
+// first and the spawn waits for them, so no frame waits for the memory card. True when load_model may
 // read now: at a room entry, without the reader thread, or when it has no free slot.
 static bool model_files_ready(int m)
 {
@@ -6425,7 +6408,7 @@ void enemy_init(const char* pack)
 	// debug.txt "action <0..3>": the action level (beginner, easy, normal, hard) until the options
 	// menu exists
 	snprintf(path, sizeof path, "%s/debug.txt", pack);
-	FILE* d = fopen(path, "r");
+	FILE* d = sys_open(path, "r");
 	if (d) {
 		char line[128];
 		int v;
@@ -6436,7 +6419,7 @@ void enemy_init(const char* pack)
 			if (sscanf(line, "enemylog %d", &v) == 1 && v && !s_log) {
 				char lp[96];
 				snprintf(lp, sizeof lp, "%s/enemylog.txt", pack);
-				s_log = fopen(lp, "w");
+				s_log = sys_open(lp, "w");
 			}
 			// "enemy <kind hex> <x> <z> <yaw degrees> [status [y]]": an extra enemy in whatever room
 			// has a floor there (testing; y places a wall or ceiling creeper)
@@ -6451,7 +6434,7 @@ void enemy_init(const char* pack)
 		fclose(d);
 	}
 	snprintf(path, sizeof path, "%s/events/enemies.txt", pack);
-	FILE* f = fopen(path, "r");
+	FILE* f = sys_open(path, "r");
 	s_nlist = 0;
 	if (!f)
 		return;
@@ -6471,10 +6454,6 @@ void enemy_exit(void)
 	maria_exit();
 	if (s_moth_ok)
 		chr_free(&s_moth_chr);
-	for (int i = 0; i < 2; i++) {
-		linearFree(s_moth_verts[i]);
-		s_moth_verts[i] = NULL;
-	}
 	s_moths.on = s_rm.on = false;
 	s_moth_ok = s_moth_tried = false;
 	s_moths.on = false;
@@ -6887,7 +6866,7 @@ void enemy_update(const EnPlayer* p, float dt)
 	if (s_log) {                         // debug.txt "enemylog 1": every enemy, every frame
 		static u32 n;
 		n++;
-		fprintf(s_log, "%lu J %s keys %lx at %.0f %.0f yaw%.2f\n", n, combat_status(), (unsigned long)(hidKeysHeld() | hidKeysDown() << 16), p->x, p->z, p->yaw);
+		fprintf(s_log, "%lu J %s keys %lx at %.0f %.0f yaw%.2f\n", n, combat_status(), (unsigned long)(pad_held() | pad_down() << 16), p->x, p->z, p->yaw);
 		for (int i = 0; i < ENEMY_MAX; i++) {
 			const Enemy* e = &s_en[i];
 			if (e->used)
@@ -6903,36 +6882,36 @@ void enemy_update(const EnPlayer* p, float dt)
 // Each slot's crossfade (anim_set): the pose shown last and the blend under way.
 static ChrBlend s_blend[ENEMY_MAX];
 
-void enemy_draw(const C3D_Mtx* view, int uModelView, int uBones, float dt)
+void enemy_draw(const Mat4* view, float dt)
 {
 	for (int i = 0; i < ENEMY_MAX; i++) {
 		Enemy* e = &s_en[i];
 		if (!e->used || !s_mdl[e->model].loaded)
 			continue;
 		Character* c = &s_mdl[e->model].chr;
-		C3D_Mtx model, mv;
-		Mtx_Identity(&model);
-		Mtx_Translate(&model, e->x, e->y, e->z, true);
+		Mat4 model, mv;
+		mat4_identity(&model);
+		mat4_translate(&model, e->x, e->y, e->z);
 		if (e->kind == EN_KIND_TYU && e->mlv == TYU_WALL) {
 			// belly on the wall; its heading in the wall's plane (0 straight down)
-			Mtx_RotateY(&model, e->aux[0], true);
-			Mtx_RotateX(&model, -(float)M_PI / 2.0f, true);
-			Mtx_RotateY(&model, e->aux[1], true);
+			mat4_rotate_y(&model, e->aux[0]);
+			mat4_rotate_x(&model, -(float)M_PI / 2.0f);
+			mat4_rotate_y(&model, e->aux[1]);
 		} else if (e->kind == EN_KIND_TYU && e->mlv == TYU_CEILING) {
-			Mtx_RotateY(&model, e->yaw + (float)M_PI, true);
-			Mtx_RotateX(&model, (float)M_PI, true);      // upside down, facing where it runs
+			mat4_rotate_y(&model, e->yaw + (float)M_PI);
+			mat4_rotate_x(&model, (float)M_PI);      // upside down, facing where it runs
 		} else if (e->kind == EN_KIND_NEST && e->type == 1) {
 			// on a wall: its top (-y) turned to face into the room
-			Mtx_RotateY(&model, e->mark_angle, true);
-			Mtx_RotateX(&model, -(float)M_PI / 2.0f, true);
+			mat4_rotate_y(&model, e->mark_angle);
+			mat4_rotate_x(&model, -(float)M_PI / 2.0f);
 		} else if (e->kind == EN_KIND_NEST && e->type == 2) {
-			Mtx_RotateY(&model, e->yaw, true);
-			Mtx_RotateX(&model, (float)M_PI, true);      // on the ceiling, upside down
+			mat4_rotate_y(&model, e->yaw);
+			mat4_rotate_x(&model, (float)M_PI);      // on the ceiling, upside down
 		} else {
-			Mtx_RotateY(&model, e->yaw, true);
+			mat4_rotate_y(&model, e->yaw);
 		}
-		Mtx_Multiply(&mv, view, &model);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
+		mat4_mul(&mv, view, &model);
+		gfx_modelview(&mv);
 		const ScuAnim* t = &anim_tab(e)[e->anim];
 		if (e->kind == EN_KIND_NEST) {
 			for (int b = 0; b < c->n_bones && b < CHR_MAX_BONES; b++) {
@@ -6960,9 +6939,9 @@ void enemy_draw(const C3D_Mtx* view, int uModelView, int uBones, float dt)
 		if (e->kind == EN_KIND_RED && e->ctrl == 4 && e->type == 0)
 			red_bars_glow(e, view);     // port only: behind the bars
 		shadow_cast(c, at, e->yaw);     // its flashlight shadow, if it has a .kg1 (shadow.c)
-		chr_draw(c, uBones);
+		chr_draw(c);
 	}
-	maria_draw(view, uModelView, uBones);
+	maria_draw(view);
 }
 
 int enemy_count(void) { return ENEMY_MAX; }

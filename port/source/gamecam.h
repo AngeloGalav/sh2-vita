@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 #include "game/view/sh2cam.h"
 
 // The game camera: the PC camera module (game/view/sh2cam.c) driven by each room's .cam roads.
@@ -27,12 +26,11 @@ void gamecam_load_area(const char* pack_dir, const char* area, const char (*room
 void gamecam_reset(const GameCamPlayer* p);
 
 // One frame of dt seconds (in->frame_ticks60 = dt * 60). Writes the view matrix and the vertical field of view in radians.
-void gamecam_update(const GameCamPlayer* p, float dt, bool far_view, C3D_Mtx* view, float* fovy);
+void gamecam_update(const GameCamPlayer* p, float dt, bool far_view, Mat4* view, float* fovy);
 
 // Camera yaw (forward = sin, cos) of the last frame, for camera-relative controls.
 float gamecam_yaw(void);
 
-bool gamecam_has_roads(void);
 int gamecam_road_count(void);
 int gamecam_mv_type(void);
 const float* gamecam_eye(void);

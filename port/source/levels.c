@@ -24,7 +24,7 @@ static void read_dir(const char* dir)
 		snprintf(s_read[s_nread++], sizeof s_read[0], "%s", dir);
 	char path[96], line[128];
 	snprintf(path, sizeof path, "%s/levels.txt", dir);
-	FILE* f = fopen(path, "r");
+	FILE* f = sys_open(path, "r");
 	if (!f)
 		return;
 	while (s_n < MAX_LEVELS && fgets(line, sizeof line, f)) {

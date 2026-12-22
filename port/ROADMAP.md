@@ -1,5 +1,8 @@
 # sh23ds roadmap, phase 2
 
+*sh23ds's own plan for the 3DS, from before the fork, kept for its notes. What is open here is in
+[STATUS.md](STATUS.md).*
+
 Phase 1 got every part of the game into the port and tested in Azahar (see `STATUS.md`). Phase 2 makes it
 play like a finished 3DS game on both the New 3DS and the original 3DS: the whole game playable from start to every ending with near 1:1 gameplay,
 a real touch-screen interface, better controls and animation, the Enhanced Edition's assets where a player

@@ -1,12 +1,11 @@
 // The outdoor water surfaces (water.h): the PC's Effect2 water classes 42 (the lake) and 43 (the
 // cemetery lake), their wave code and their draw, at the PC's 30 updates a second.
 #include "water.h"
-#include "gpucost.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;   // the world program's vertex
+typedef GfxVert V;
 
 // Wave_Element (0x54 bytes; PS2 Effect2/hh_class_water_common.c): the fields the PC water reads
 typedef struct {
@@ -20,7 +19,7 @@ typedef struct {
 #define MAX_NX 52
 #define MAX_NZ 35
 #define DT (1.0f / 30.0f)        // 0x6bc164: the classes' frame
-#define DEG 0.0174532924f        // 0x6bc190
+#define RADIAN 0.0174532924f     // 0x6bc190
 
 typedef struct {
 	int cls;                     // the PC class: 42 lake, 43 cemetery
@@ -46,7 +45,6 @@ static const Wave LAKE_WAVE[3] = {
 	{ true, 0, 0, 28800.0f, 60.0f, 0.0f, 22.0f, 300.0f, 1000.0f },
 };
 
-static WaterBindFn s_bind;
 static V* s_verts[2];
 static int s_buf;
 static bool s_built;                 // s_verts[s_buf] holds this instance's grid
@@ -145,7 +143,7 @@ static void wave_heights(const WaterDef* d)
 static void lake_post_at(u32 ix, u32 iz)
 {
 	Wave w = LAKE_WAVE[rnd() % 3];
-	w.omega *= DEG;
+	w.omega *= RADIAN;
 	w.ix = ix, w.iz = iz;
 	wave_add(&w);
 	S.last_post = S.timer;
@@ -185,7 +183,7 @@ static void lake_tick(const WaterInput* in)
 			u32 pick = rnd();
 			if ((skip & 3) != a) {
 				Wave w = LAKE_WAVE[pick % 3];
-				w.omega *= DEG;
+				w.omega *= RADIAN;
 				w.ix = at[a * 2], w.iz = at[a * 2 + 1];
 				wave_add(&w);
 				S.last_post = S.timer;
@@ -280,7 +278,7 @@ static void cemetery_tick(const WaterInput* in)
 		if (10.0f < S.timer - S.last_post) {
 			for (int i = 0; i < 4; i++)
 				rnd();
-			Wave w = { true, (u32)d->nx >> 1, (u32)d->nz - 1, 28800.0f, 40.0f, 0.0f, 200.0f, 200.0f * DEG, 500.0f };
+			Wave w = { true, (u32)d->nx >> 1, (u32)d->nz - 1, 28800.0f, 40.0f, 0.0f, 200.0f, 200.0f * RADIAN, 500.0f };
 			wave_add(&w);
 			S.last_post = S.timer;
 		}
@@ -293,23 +291,13 @@ static void cemetery_tick(const WaterInput* in)
 
 static void build(const WaterDef* d, const float light[3]);
 
-bool water_init(WaterBindFn bind)
+bool water_init(void)
 {
-	s_bind = bind;
 	int n = (MAX_NZ - 1) * MAX_NX * 2;
 	for (int i = 0; i < 2; i++)
 		if (!s_verts[i])
-			s_verts[i] = linearAlloc(n * sizeof(V));
+			s_verts[i] = gfx_alloc(n * sizeof(V));
 	return s_verts[0] && s_verts[1];
-}
-
-void water_exit(void)
-{
-	for (int i = 0; i < 2; i++) {
-		if (s_verts[i])
-			linearFree(s_verts[i]);
-		s_verts[i] = NULL;
-	}
 }
 
 void water_reset(void)
@@ -345,8 +333,7 @@ void water_update(const WaterInput* in, float dt)
 		else
 			cemetery_tick(in);
 	}
-	// the Old 3DS profile lays out the vertices on every other update (15 a second)
-	if (n && S.show && (!in->low || !s_built || (S.ticks & 1) == 0))
+	if (n && S.show)
 		build(S.def, in->light);
 	if (S.acc > DT)
 		S.acc = DT;
@@ -414,76 +401,32 @@ static void build(const WaterDef* d, const float light[3])
 				*v++ = (V){ S.origin[0] + (float)x * cell, S.origin[1] + S.h[zz * nx + x], S.origin[2] + (float)zz * cell,
 				            0.0f, 0.0f, { c[0], c[1], c[2], c[3] }, { 0, 0, 0, 0 } };
 			}
-	GSPGPU_FlushDataCache(out, (u32)((u8*)v - (u8*)out));
+	gfx_changed(out, (u32)((u8*)v - (u8*)out));
 	s_buf ^= 1;
 	s_built = true;
 }
 
 // The PC fades each vertex to grey 70 by its depth between the fog's start and end (D3D fog off);
-// here the GPU's fog does the same per pixel from a table of that line.
-static C3D_FogLut s_lut;
-static float s_lut_key[4] = { -1.0f };
-
-static void fog_lut(float fog_start, float fog_end, float near, float far)
-{
-	if (s_lut_key[0] == fog_start && s_lut_key[1] == fog_end && s_lut_key[2] == near && s_lut_key[3] == far)
-		return;
-	s_lut_key[0] = fog_start, s_lut_key[1] = fog_end, s_lut_key[2] = near, s_lut_key[3] = far;
-	float k = fog_end - fog_start != 0.0f ? 1.0f / (fog_end - fog_start) : 1.0f;
-	float data[256];
-	for (int i = 0; i <= 128; i++) {
-		float w = FogLut_CalcZ(i / 128.0f, near, far);
-		float t = w < fog_start ? 0.0f : w >= fog_end ? 1.0f : (w - fog_start) * k;
-		float v = 1.0f - t;              // the share of the water's own colour
-		if (i < 128)
-			data[i] = v;
-		if (i > 0)
-			data[i + 127] = v - data[i - 1];
-	}
-	FogLut_FromArray(&s_lut, data);
-}
-
-void water_draw(const C3D_Mtx* proj, const C3D_Mtx* view, float fog_start, float fog_end, float near, float far)
+// here the fog does the same per pixel.
+void water_draw(const Mat4* proj, const Mat4* view, float fog_start, float fog_end)
 {
 	const WaterDef* d = S.def;
-	if (!d || !S.show || !s_built || !s_bind || !s_verts[0] || !s_verts[1])
+	if (!d || !S.show || !s_built || !s_verts[0] || !s_verts[1])
 		return;
-	fog_lut(fog_start, fog_end, near, far);
-	s_bind(proj, view);
-	C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
-	C3D_FogColor(70u << 16 | 70u << 8 | 70u);
-	C3D_FogLutBind(&s_lut);
-	C3D_DepthMap(true, -1.0f, 0.0f);
-	C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_COLOR);   // D3DRS_ZWRITEENABLE 0
-	C3D_AlphaTest(true, GPU_GREATER, 0);                 // ALPHAFUNC GREATER, ALPHAREF 0
-	C3D_CullFace(GPU_CULL_NONE);
-	if (d->blend)
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA,
-		               GPU_ONE_MINUS_SRC_ALPHA);
-	else
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);                  // stage 0 SELECTARG1 DIFFUSE, no texture
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexEnvInit(C3D_GetTexEnv(2));
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, s_verts[s_buf], sizeof(V), 4, 0x3210);
+	gfx_program(GFX_FLAT);
+	gfx_projection(proj);
+	gfx_modelview(view);
+	GfxFog fog = gfx_fog_linear(fog_start, fog_end, 70u << 16 | 70u << 8 | 70u);
+	gfx_fog(&fog);
+	gfx_depth(GFX_DEPTH_TEST_EQUAL);                     // D3DRS_ZWRITEENABLE 0
+	gfx_alpha_test(true);                                // ALPHAFUNC GREATER, ALPHAREF 0
+	gfx_cull(GFX_CULL_NONE);
+	gfx_blend(d->blend ? GFX_ALPHA : GFX_OPAQUE);
+	gfx_material(GFX_RGB_VERTEX, GFX_A_VERTEX, 0xffffffff);   // stage 0 SELECTARG1 DIFFUSE, no texture
+	gfx_vertices(s_verts[s_buf]);
 	for (int z = 0; z < d->nz - 1; z++)
-		C3D_DrawArrays(GPU_TRIANGLE_STRIP, z * d->nx * 2, d->nx * 2);
-	if (gpucost_on()) {                  // debug.txt gpucost (gpucost.h)
-		C3D_Mtx pv;
-		Mtx_Multiply(&pv, proj, view);
-		const V* v = s_verts[s_buf];
-		for (int z = 0; z < d->nz - 1; z++)
-			for (int i = 0; i + 2 < d->nx * 2; i++) {
-				const V* t = &v[z * d->nx * 2 + i];
-				gpucost_tri(GC_WATER, &pv, &t[0].x, &t[1].x, &t[2].x, false);
-			}
-	}
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
+		gfx_draw(GFX_STRIP, z * d->nx * 2, d->nx * 2);
+	gfx_alpha_test(false);
 }
 
 // The indoor water of the labyrinth's lower rooms. The PC's Effect2 classes 29..34 (HH_Effect_Object_AutoPost's
@@ -510,7 +453,7 @@ static const struct { int room; float y; int n; IndoorArea a[8]; } INDOOR[] = {
 	{ 0x82, -180.0f, 3, { { 19500, -58700, 1600, 5000 }, { 19500, -60100, 4000, 1600 }, { 21900, -62900, 1600, 3000 } } },
 };
 
-void water_indoor_draw(const C3D_Mtx* proj, const C3D_Mtx* view, int room)
+void water_indoor_draw(const Mat4* proj, const Mat4* view, int room, const GfxFog* fog)
 {
 	static V* buf;
 	static int built = -1, count;
@@ -518,9 +461,9 @@ void water_indoor_draw(const C3D_Mtx* proj, const C3D_Mtx* view, int room)
 	for (unsigned i = 0; i < sizeof INDOOR / sizeof INDOOR[0]; i++)
 		if (INDOOR[i].room == room)
 			k = (int)i;
-	if (k < 0 || !s_bind)
+	if (k < 0)
 		return;
-	if (!buf && !(buf = linearAlloc(8 * 6 * sizeof(V))))
+	if (!buf && !(buf = gfx_alloc(8 * 6 * sizeof(V))))
 		return;
 	if (built != k) {
 		V* v = buf;
@@ -533,25 +476,19 @@ void water_indoor_draw(const C3D_Mtx* proj, const C3D_Mtx* view, int room)
 				*v++ = (V){ c[ix[j]][0], y, c[ix[j]][1], 0.0f, 0.0f, { 26, 34, 30, 170 }, { 0, 0, 0, 0 } };
 		}
 		count = (int)(v - buf);
-		GSPGPU_FlushDataCache(buf, count * sizeof(V));
+		gfx_changed(buf, count * sizeof(V));
 		built = k;
 	}
-	s_bind(proj, view);
-	C3D_DepthMap(true, -1.0f, 0.0f);
-	C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_COLOR);
-	C3D_CullFace(GPU_CULL_NONE);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA,
-	               GPU_ONE_MINUS_SRC_ALPHA);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexEnvInit(C3D_GetTexEnv(2));
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, buf, sizeof(V), 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, count);
+	gfx_program(GFX_FLAT);
+	gfx_projection(proj);
+	gfx_modelview(view);
+	gfx_fog(fog);
+	gfx_depth(GFX_DEPTH_TEST_EQUAL);
+	gfx_cull(GFX_CULL_NONE);
+	gfx_blend(GFX_ALPHA);
+	gfx_material(GFX_RGB_VERTEX, GFX_A_VERTEX, 0xffffffff);
+	gfx_vertices(buf);
+	gfx_draw(GFX_TRIANGLES, 0, count);
 }
 
 const char* water_status(void)

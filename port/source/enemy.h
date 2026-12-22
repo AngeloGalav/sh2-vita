@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 #include "collide.h"
 
 // Enemies placed by the stage Enemy_List (pack events/enemies.txt, tools/sh2conv/enemies_pack.py).
@@ -118,7 +117,7 @@ typedef struct {
 	bool anim_new, anim_cut, drawn;
 	float hold;              // seconds a new anim still stands on its first frame (0x551820)
 	float regain_wait;       // Pyramid Head: ticks until his endurance comes back again (0x4bede0)
-	// 3DS-only: a body James killed takes stomps while he stays by it (enemy_corpse_stompable), and
+	// port-only: a body James killed takes stomps while he stays by it (enemy_corpse_stompable), and
 	// the stomps it took (main.c sprays blood on each)
 	bool corpse_open;
 	u8 corpse_hits;
@@ -154,7 +153,7 @@ void enemy_event_tick(float dt);          // that figure, while a scene or the p
 
 // Draws with the skinning program bound (James' draw state: same light environment).
 // dt: the time the poses move on (0 for the second eye of a 3D frame, which draws the same poses)
-void enemy_draw(const C3D_Mtx* view, int uModelView, int uBones, float dt);
+void enemy_draw(const Mat4* view, float dt);
 
 int enemy_count(void);
 Enemy* enemy_get(int i);
@@ -164,7 +163,7 @@ bool enemy_is_down(const Enemy* e);      // lying on the floor (a downward swing
 void enemy_hit_cylinder(const Enemy* e, float* x, float* z, float* r, float* top, float* bottom);
 // A weapon hit: attack id (sh2_attack_list), damage, shock, direction the blow travels.
 void enemy_damage(Enemy* e, int attack_id, float ap, float sp, float dir_x, float dir_z);
-// 3DS-only, the port's choice (not the PC's, whose 0x542a10 never offers a dead body: enDyingExec
+// port-only, the port's choice (not the PC's, whose 0x542a10 never offers a dead body: enDyingExec
 // sets its +0x148 bit 2): a Lying Figure, mannequin or nurse that James killed can be stomped again
 // and again until he walks away from it (CORPSE_LEAVE). A stomp on it only bleeds.
 bool enemy_corpse_stompable(const Enemy* e);
@@ -175,7 +174,7 @@ int enemy_difficulty(void);
 // Distance from (x, z) to the nearest living enemy in the room (a large value when there is none).
 float enemy_nearest(float x, float z);
 // The moths (Mary's, room 202's), after the opaque scene; bind sets the flat world program (main.c).
-void enemy_moths_draw(const C3D_Mtx* proj, const C3D_Mtx* view, void (*bind)(const C3D_Mtx* proj, const C3D_Mtx* view));
+void enemy_moths_draw(const Mat4* proj, const Mat4* view);
 bool enemy_near(float range);             // a live enemy within range of James across the floor
 void enemy_revive(int id, int n);
 void enemy_james_at(float x, float z);    // where James enters, before enemy_room_enter

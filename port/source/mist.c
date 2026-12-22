@@ -2,7 +2,6 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <tex3ds.h>
 
 // The PC's spray puff (0x4a4c00 spawn, 0x4a3f60 update, 0x4a4170 draw). The spray (0x545260) posts
 // one a 60 Hz tick from the can toward the end of its reach plus 150, with the life argument 12:
@@ -32,7 +31,7 @@
 #define SEGS 16
 #define MAX_VERTS (MAX_MIST * SEGS * 3)
 
-typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;   // the world program's vertex
+typedef GfxVert V;
 
 typedef struct {
 	bool on;
@@ -43,11 +42,9 @@ typedef struct {
 	u8 grey;                     // the acid's colour
 } Puff;
 
-static BloodBindFn s_bind;
-static C3D_Tex s_tex;
+static Texture s_tex;
 static bool s_tex_ok;
-static V* s_verts[2];
-static int s_buf;
+static V s_verts[MAX_VERTS];
 static Puff s_puff[MAX_MIST];
 static int s_next;
 static float s_acc;              // ticks of spraying not yet spent on a puff
@@ -92,37 +89,14 @@ void mist_set_color(int tier)
 	s_rgb[2] = (u8)(b > 0xff ? 0xff : b);
 }
 
-bool mist_init(const char* pack_dir, BloodBindFn bind)
+bool mist_init(const char* pack_dir)
 {
-	s_bind = bind;
 	char path[128];
 	snprintf(path, sizeof path, "%s/effect/mist.t3x", pack_dir);
-	FILE* f = fopen(path, "rb");
-	if (f) {
-		Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_tex, NULL, false);
-		fclose(f);
-		if (t) {
-			Tex3DS_TextureFree(t);
-			C3D_TexSetFilter(&s_tex, GPU_LINEAR, GPU_LINEAR);
-			C3D_TexSetWrap(&s_tex, GPU_REPEAT, GPU_REPEAT);
-			s_tex_ok = true;
-		}
-	}
-	for (int i = 0; i < 2; i++)
-		s_verts[i] = linearAlloc(MAX_VERTS * sizeof(V));
+	s_tex_ok = tex_load_path(&s_tex, path);
+	tex_repeat(&s_tex, true);
 	mist_set_color(0);
-	return s_tex_ok && s_verts[0] && s_verts[1];
-}
-
-void mist_exit(void)
-{
-	if (s_tex_ok)
-		C3D_TexDelete(&s_tex);
-	for (int i = 0; i < 2; i++) {
-		linearFree(s_verts[i]);
-		s_verts[i] = NULL;
-	}
-	s_tex_ok = false;
+	return s_tex_ok;
 }
 
 void mist_clear(void)
@@ -252,9 +226,9 @@ void mist_update(float dt)
 	}
 }
 
-void mist_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
+void mist_draw(const Mat4* proj, const Mat4* view)
 {
-	if (!s_bind || !s_tex_ok || !s_verts[0] || !s_verts[1])
+	if (!s_tex_ok)
 		return;
 	static float ring[SEGS + 1][2];
 	if (ring[1][0] == 0.0f)
@@ -262,8 +236,7 @@ void mist_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 			float a = k * (6.2831853f / SEGS);
 			ring[k][0] = sinf(a), ring[k][1] = cosf(a);
 		}
-	s_buf ^= 1;
-	V* base = s_verts[s_buf];
+	V* base = s_verts;
 	V* v = base;
 	float rx = view->r[0].x, ry = view->r[0].y, rz = view->r[0].z;
 	float ux = view->r[1].x, uy = view->r[1].y, uz = view->r[1].z;
@@ -303,24 +276,15 @@ void mist_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 	int n = (int)(v - base);
 	if (n <= 0)
 		return;
-	GSPGPU_FlushDataCache(base, (u32)((u8*)v - (u8*)base));
-	s_bind(proj, view);
-	C3D_DepthMap(true, -1.0f, 0.0f);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_CullFace(GPU_CULL_NONE);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_RGB, GPU_PRIMARY_COLOR, 0, 0);
-	C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
-	C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
-	C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexEnvInit(C3D_GetTexEnv(2));
-	C3D_TexBind(0, &s_tex);
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, base, sizeof(V), 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, n);
+	gfx_program(GFX_FLAT);
+	gfx_projection(proj);
+	gfx_modelview(view);
+	gfx_depth(GFX_DEPTH_TEST);
+	gfx_alpha_test(false);
+	gfx_cull(GFX_CULL_NONE);
+	gfx_blend(GFX_ALPHA);
+	gfx_material(GFX_RGB_VERTEX, GFX_A_TEX_VERTEX, 0xffffffff);
+	gfx_texture(&s_tex);
+	gfx_vertices(base);
+	gfx_draw(GFX_TRIANGLES, 0, n);
 }

@@ -14,7 +14,6 @@
 #include "prog.h"
 #include "radio.h"
 #include "sfx.h"
-#include "stereo.h"
 #include "shadow.h"
 
 // In-engine cutscenes, ported from the PC's DramaDemo player (Event/demoview.c in the PS2 beta):
@@ -25,7 +24,7 @@
 
 #define DEMO_MAX_CHARS 8
 #define DEMO_MAX_LIGHTS 16           // piano_lau has 15 point lights and a spot
-#define GPU_LIGHTS 6                 // scene lights given to the PICA per frame (8 at most)
+#define SCENE_LIGHTS 6               // scene lights drawn with (gfx.h's GFX_LIGHTS at most)
 #define DEMO_FPS 30.0f
 #define FADE_SECONDS 0.35f
 #define SCREEN_SY 448.0f             // PS2 frame height, the unit of scr_z (gamecam.c)
@@ -261,7 +260,7 @@ static struct {
 	                           // then parallel lights (0x47ae60, 0x47b040, 0x47b6c0 in DdsPlay)
 	float light_base[DEMO_MAX_LIGHTS][2][3];
 	float face_peak;           // largest cluster weight drawn last frame (debug HUD)
-	int lights_used;           // scene lights given to the PICA last frame (debug HUD)
+	int lights_used;           // scene lights drawn with last frame (debug HUD)
 	u32 flags;                 // DAT_01f7d3a4: 2 raw values follow (a cut), 4 motions start
 	int loaded;                // integer frame "next" holds (-1 before the first record)
 	int rec_frame;             // frame of the next unread record, 0xffff at the end
@@ -718,7 +717,7 @@ static void dds_advance(int f)
 
 static void* read_file(const char* path, long* size)
 {
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return NULL;
 	fseek(f, 0, SEEK_END);
@@ -1244,7 +1243,6 @@ static bool scene_update(float dt)
 					step = want > S.cur ? want - S.cur : 0.0f;
 			}
 		}
-#ifdef SH2_VITA
 		{   // the scene clock, once a second in vita_log.txt: frames gone by, frames held for the
 			// voice, jumps onto the voice's clock, the largest step
 			static float adv, big;
@@ -1253,14 +1251,13 @@ static bool scene_update(float dt)
 			calls++, adv += step, big = step > big ? step : big;
 			held += step == 0.0f;
 			jumps += step > 1.5f * dt * DEMO_FPS || (step > 0.0f && step < 0.5f * dt * DEMO_FPS);
-			u64 now = svcGetSystemTick();
-			if (now - last >= SYSCLOCK_ARM11) {
-				vita_log("scene %.10s: %d updates, %.1f frames, %d held, %d jumps, step max %.2f", S.key, calls, adv,
+			u64 now = sys_time();
+			if (now - last >= SYS_SECOND) {
+				sys_log("scene %.10s: %d updates, %.1f frames, %d held, %d jumps, step max %.2f", S.key, calls, adv,
 				         held, jumps, big);
 				calls = held = jumps = 0, adv = big = 0.0f, last = now;
 			}
 		}
-#endif
 		S.elapsed += step;
 		if (S.cur < (float)S.h->total_frames)
 			S.cur += step;
@@ -1297,7 +1294,7 @@ bool demo_update(u32 down, float dt)
 {
 	if (!demo_active())
 		return true;
-	if ((down & KEY_START) && !Q.skipped) {      // skip: the PC programs end the whole sequence
+	if ((down & PAD_START) && !Q.skipped) {      // skip: the PC programs end the whole sequence
 		Q.skipped = true;
 		Q.waiting = false;
 		track_stop();
@@ -1347,7 +1344,7 @@ static float blend(void)
 static bool s_reduce_fov = true;
 void demo_set_reduce_fov(bool on) { s_reduce_fov = on; }
 
-bool demo_camera(C3D_Mtx* view, float* fovy, float eye_out[3], float* focus)
+bool demo_camera(Mat4* view, float* fovy, float eye_out[3], float* focus)
 {
 	if (!S.active)
 		return false;
@@ -1379,17 +1376,17 @@ bool demo_camera(C3D_Mtx* view, float* fovy, float eye_out[3], float* focus)
 		for (int i = 0; i < 3; i++)
 			up[i] = u[i] * c + r[i] * s;
 	}
-	Mtx_LookAt(view, FVec3_New(eye[0], eye[1], eye[2]), FVec3_New(at[0], at[1], at[2]),
-	           FVec3_New(up[0], up[1], up[2]), false);
+	mat4_look_at(view, vec3(eye[0], eye[1], eye[2]), vec3(at[0], at[1], at[2]),
+	           vec3(up[0], up[1], up[2]));
 	float scale = S.h->fov_play > 0.0f ? S.h->fov_play : 1.0f;
 	float scr_z = plane * SCR_Z_SCALE * scale;
 	// Enhanced Edition "ReduceCutsceneFOV" (WidescreenFixesPack, bundled with the EE, on by default):
 	// the scene keeps the horizontal extent of its 4:3 framing (the PC constant 0x6b0684 times
 	// aspect / (4/3), at most the 16:9 factor), so characters parked just outside the 4:3 frame
-	// waiting for their entrance stay hidden. The 5:3 top screen gives 1.25 and crops a little height
+	// waiting for their entrance stay hidden. The 5:3 screen gives 1.25 and crops a little height
 	// (the Vita's 960 x 544, 1.32).
 	if (s_reduce_fov)
-		scr_z *= C3D_AspectRatioTop / (4.0f / 3.0f);
+		scr_z *= GFX_ASPECT / (4.0f / 3.0f);
 	if (scr_z < 50.0f)
 		scr_z = SCREEN_SY;
 	*fovy = 2.0f * atanf(SCREEN_SY * 0.5f / scr_z);
@@ -1492,7 +1489,7 @@ static void morph_char(DemoChar* dc, float motion_frame)
 					m->acc[e->slot][k] += w * e->d[k];
 		}
 	}
-	// the vertex buffer is linear memory the GPU reads at the end of the frame
+	// the GPU reads the vertices at the end of the frame
 	u8* vb = dc->model->vertices;
 	u32 lo = ~0u, hi = 0;
 	for (u32 i = 0; i < m->n_verts; i++) {
@@ -1503,7 +1500,7 @@ static void morph_char(DemoChar* dc, float motion_frame)
 		hi = m->verts[i] > hi ? m->verts[i] : hi;
 	}
 	if (hi >= lo)
-		GSPGPU_FlushDataCache(vb + CHR_VERTEX_SIZE * lo, CHR_VERTEX_SIZE * (hi - lo + 1));
+		gfx_changed(vb + CHR_VERTEX_SIZE * lo, CHR_VERTEX_SIZE * (hi - lo + 1));
 }
 
 // ---------------------------------------------------------------- scene lights
@@ -1511,65 +1508,14 @@ static void morph_char(DemoChar* dc, float motion_frame)
 // The PC lights cutscene characters with the lights DdsPlay sets: point lights for characters
 // (0x47ae60, read by the character light list 0x508a90 through 0x47af00), one spot (0x47b040) and
 // overrides of parallel lights 1 and 2 (0x47b6c0). The port keeps James' room light as the ambient
-// and adds those as PICA fragment lights (diffuse, N.L) in a light environment of its own.
-static C3D_LightEnv s_lenv;
-static C3D_Light s_light[GPU_LIGHTS];
-static C3D_LightLutDA s_da[GPU_LIGHTS];
-static float s_da_key[GPU_LIGHTS][2];
-static C3D_LightLut s_spot;
-static float s_spot_key = -1.0f;
-static bool s_lenv_ready;
-static C3D_LightEnv* s_game_env;
+// and adds those (diffuse, N.L).
+static GfxLights s_lights;
 static float s_amb[3] = { 1.0f, 1.0f, 1.0f }, s_bright = 1.0f;
 
-void demo_set_lighting(C3D_LightEnv* game_env, const float ambient[3], float bright)
+void demo_set_lighting(const float ambient[3], float bright)
 {
-	s_game_env = game_env;
 	memcpy(s_amb, ambient, sizeof s_amb);
 	s_bright = bright;
-}
-
-// 0x50cff0: full up to start, falling linearly to nothing at end.
-static float decay_ramp(float d, float start, float end)
-{
-	if (d <= start)
-		return 1.0f;
-	return d >= end ? 0.0f : (end - d) / (end - start);
-}
-
-static float spot_shape(float x, float half_angle)
-{
-	float c_out = cosf(half_angle), c_in = cosf(half_angle * 0.7f);
-	float t = (x - c_out) / (c_in - c_out);
-	t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-	return t * t * (3.0f - 2.0f * t);
-}
-
-static float lut_one(float x, float unused)
-{
-	(void)x, (void)unused;
-	return 1.0f;
-}
-
-static void lights_init(void)
-{
-	static const C3D_Material mat = {
-		{ 1.0f, 1.0f, 1.0f },   // ambient
-		{ 1.0f, 1.0f, 1.0f },   // diffuse
-		{ 0.0f, 0.0f, 0.0f },   // specular0
-		{ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f },
-	};
-	static C3D_LightLut d0;
-	C3D_LightEnvInit(&s_lenv);
-	C3D_LightEnvMaterial(&s_lenv, &mat);
-	LightLut_FromFunc(&d0, lut_one, 0.0f, false);
-	C3D_LightEnvLut(&s_lenv, GPU_LUT_D0, GPU_LUTINPUT_NH, false, &d0);
-	for (int i = 0; i < GPU_LIGHTS; i++) {
-		C3D_LightInit(&s_light[i], &s_lenv);
-		C3D_LightEnable(&s_light[i], false);
-		s_da_key[i][0] = s_da_key[i][1] = -1.0f;
-	}
-	s_lenv_ready = true;
 }
 
 static void light_lerp(SceneLight* o, const SceneLight* a, const SceneLight* b, float t)
@@ -1587,60 +1533,45 @@ static void light_lerp(SceneLight* o, const SceneLight* a, const SceneLight* b, 
 }
 
 // Sets up the scene's lights for this frame; false when it has none (James' lighting is used).
-static bool lights_frame(const C3D_Mtx* view, float t)
+static bool lights_frame(const Mat4* view, float t)
 {
-	int used = 0;
 	if (!S.n_lights)
 		return false;
-	if (!s_lenv_ready)
-		lights_init();
-	for (int i = 0; i < S.n_lights && i < DEMO_MAX_LIGHTS && used < GPU_LIGHTS; i++) {
+	s_lights.n = 0;
+	for (int i = 0; i < S.n_lights && i < DEMO_MAX_LIGHTS && s_lights.n < SCENE_LIGHTS; i++) {
 		SceneLight l;
 		light_lerp(&l, &S.last.light[i], &S.next.light[i], t);
 		if (!l.on)
 			continue;
-		C3D_Light* g = &s_light[used];
+		GfxLight* g = &s_lights.light[s_lights.n++];
+		memset(g, 0, sizeof *g);
 		float k = 0.5f * s_bright;               // the scripts' colours go up to 2
-		chr_light_color(g, l.col[0] * k, l.col[1] * k, l.col[2] * k, 1.0f);
-		C3D_LightEnable(g, true);
+		for (int c = 0; c < 3; c++)
+			g->col[c] = l.col[c] * k;
 		if (i >= S.n_point + S.n_spot) {          // parallel: the direction is -position
 			float n = sqrtf(l.pos[0] * l.pos[0] + l.pos[1] * l.pos[1] + l.pos[2] * l.pos[2]);
 			if (n < 1e-4f)
 				n = 1.0f;
-			C3D_FVec d = Mtx_MultiplyFVec4(view, FVec4_New(l.pos[0] / n, l.pos[1] / n, l.pos[2] / n, 0.0f));
-			C3D_LightPosition(g, &d);
-			C3D_LightSpotEnable(g, false);
-			C3D_LightDistAttnEnable(g, false);
+			Vec4 d = mat4_apply(view, vec4(l.pos[0] / n, l.pos[1] / n, l.pos[2] / n, 0.0f));
+			memcpy(g->pos, d.c, sizeof g->pos);
 		} else {
-			C3D_FVec wp = FVec4_New(l.pos[0] + S.h->add_x, l.pos[1], l.pos[2] + S.h->add_z, 1.0f);
-			C3D_FVec vp = Mtx_MultiplyFVec4(view, wp);
-			C3D_LightPosition(g, &vp);
+			Vec4 wp = vec4(l.pos[0] + S.h->add_x, l.pos[1], l.pos[2] + S.h->add_z, 1.0f);
+			Vec4 vp = mat4_apply(view, wp);
+			g->point = true;
+			memcpy(g->pos, vp.c, sizeof g->pos);
+			// 0x50cff0: full up to start, falling linearly to nothing at end
 			float st = l.decay[0], en = l.decay[1] > st + 1.0f ? l.decay[1] : st + 1.0f;
-			if (fabsf(st - s_da_key[used][0]) > 1.0f || fabsf(en - s_da_key[used][1]) > 1.0f) {
-				LightLutDA_Create(&s_da[used], decay_ramp, 0.0f, en, st, en);
-				s_da_key[used][0] = st, s_da_key[used][1] = en;
-			}
-			C3D_LightDistAttn(g, &s_da[used]);
-			C3D_LightDistAttnEnable(g, true);
-			bool spot = i >= S.n_point;
-			C3D_LightSpotEnable(g, spot);
-			if (spot) {
+			gfx_fall_linear(g, st, en);
+			if (i >= S.n_point) {
 				float dx = l.at[0] - l.pos[0], dy = l.at[1] - l.pos[1], dz = l.at[2] - l.pos[2];
-				C3D_FVec vd = Mtx_MultiplyFVec4(view, FVec4_New(dx, dy, dz, 0.0f));
-				C3D_LightSpotDir(g, vd.x, vd.y, vd.z);
+				Vec4 vd = mat4_apply(view, vec4(dx, dy, dz, 0.0f));
 				float cone = l.cone[0] > 0.05f ? l.cone[0] : 0.5f;
-				if (fabsf(cone - s_spot_key) > 0.01f) {      // one spot per scene in every script
-					LightLut_FromFunc(&s_spot, spot_shape, cone, true);
-					s_spot_key = cone;
-				}
-				C3D_LightSpotLut(g, &s_spot);
+				memcpy(g->dir, vd.c, sizeof g->dir);
+				g->spot = GFX_SPOT_SMOOTH, g->sa = cosf(cone), g->sb = cosf(cone * 0.7f);
 			}
 		}
-		used++;
 	}
-	for (int i = used; i < GPU_LIGHTS; i++)
-		C3D_LightEnable(&s_light[i], false);
-	S.lights_used = used;
+	S.lights_used = s_lights.n;
 	return true;
 }
 
@@ -1670,7 +1601,7 @@ static bool mirror_kind(int kind)
 // model, so his sides come out as a mirror's would. The floors 0x546550 gives a plane (axis 1: rooms 0x25,
 // 0x26, 0x62, 0x63, 0x7a..0x85) get no copy: 0x493430 loads the copy's model (0x120, 0x121, 0x12e) for
 // rooms 1, 0x24 and 0xd5 only. The lamp's copy (0x546280, a light) is not ported.
-bool demo_mirror(const float pos[3], C3D_Mtx* reflect)
+bool demo_mirror(const float pos[3], Mat4* reflect)
 {
 	int room = bgm_room_id(ev_glb_crd(), pos[0], pos[2]), axis;
 	float plane;
@@ -1680,7 +1611,7 @@ bool demo_mirror(const float pos[3], C3D_Mtx* reflect)
 	case 0xd5: axis = 2, plane = 20750.0f; break;
 	default: return false;
 	}
-	Mtx_Identity(reflect);
+	mat4_identity(reflect);
 	if (axis == 0)
 		reflect->r[0].x = -1.0f, reflect->r[0].w = 2.0f * plane;
 	else
@@ -1831,7 +1762,7 @@ void demo_floor_hook(bool (*floor)(const float pos[3], float* y)) { s_floor_hook
 // Stand-ins: James casts none under a lamp (0x5acf30 keeps his arms out bone by bone, 0x5ae060, as it does
 // some parts of the others), and the darkness and reach by scene (0x5ac5d0, 0x5ac740), the maps' objects
 // and the few scenes with another light (0x5ad1e0) are the game's own.
-static void char_shadow(const DemoChar* dc, const C3D_Mtx* model, const float p[3])
+static void char_shadow(const DemoChar* dc, const Mat4* model, const float p[3])
 {
 	int kind = dc->rec->kind, dn = S.h->demo_no;
 	float t = S.cur - 1.0f, y = p[1];
@@ -1848,14 +1779,12 @@ static void char_shadow(const DemoChar* dc, const C3D_Mtx* model, const float p[
 	shadow_cast_scene(dc->model, model, y, light);
 }
 
-void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
+void demo_draw(const Mat4* view)
 {
 	if (!S.active)
 		return;
 	float t = blend();
-	bool own = s_game_env && lights_frame(view, t);
-	if (own)
-		C3D_LightEnvBind(&s_lenv);
+	bool own = lights_frame(view, t);
 	for (int i = 0; i < S.n_chars; i++) {
 		DemoChar* dc = &S.chars[i];
 		// The PC draws every character of the scene for the whole scene: 0x49fb20 writes the show and
@@ -1879,20 +1808,21 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		bool upside = mary_swap(dc->rec->kind, p);
 		if (S.h->demo_no == 0x1a && dc->rec->kind == 0x42f && S.cur - 1.0f < 700.0f)
 			p[1] += 500.0f;                // 0x591a40: the ball is under the floor until it is wanted
-		C3D_Mtx model, mv;
-		Mtx_Identity(&model);
-		Mtx_Translate(&model, p[0], p[1], p[2], true);
-		Mtx_RotateY(&model, (float)M_PI, true);
+		Mat4 model, mv;
+		mat4_identity(&model);
+		mat4_translate(&model, p[0], p[1], p[2]);
+		mat4_rotate_y(&model, (float)M_PI);
 		if (upside)
-			Mtx_RotateX(&model, (float)M_PI, true);
-		Mtx_Multiply(&mv, view, &model);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
+			mat4_rotate_x(&model, (float)M_PI);
+		mat4_mul(&mv, view, &model);
+		gfx_modelview(&mv);
 		float mf = pose_char(dc);
-		if (!stereo_eye())               // the second eye of a 3D frame keeps the face (stereo.h)
-			morph_char(dc, mf);
+		morph_char(dc, mf);
 		float k = char_light(dc);
 		if (own) {
-			chr_light_ambient(&s_lenv, s_amb[0] * k, s_amb[1] * k, s_amb[2] * k);
+			for (int c = 0; c < 3; c++)
+				s_lights.ambient[c] = s_amb[c] * k;
+			gfx_lights(&s_lights);
 		} else {
 			chrlight_at(p, player_kind(dc->rec->kind));
 			if (s_light_hook && k != 1.0f)
@@ -1915,22 +1845,20 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		}
 		if (p[1] < 40000.0f && !upside)
 			char_shadow(dc, &model, p);
-		chr_draw(dc->model, uBones);
-		C3D_Mtx reflect;
+		chr_draw(dc->model);
+		Mat4 reflect;
 		if (mirror_kind(kind) && demo_mirror(p, &reflect)) {
-			C3D_Mtx mirrored, mmv;
-			Mtx_Multiply(&mirrored, &reflect, &model);
-			Mtx_Multiply(&mmv, view, &mirrored);
-			C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mmv);
+			Mat4 mirrored, mmv;
+			mat4_mul(&mirrored, &reflect, &model);
+			mat4_mul(&mmv, view, &mirrored);
+			gfx_modelview(&mmv);
 			chr_set_mirrored(true);
-			chr_draw(dc->model, uBones);
+			chr_draw(dc->model);
 			chr_set_mirrored(false);
 		}
 		if (!own && s_light_hook && k != 1.0f)
 			s_light_hook(1.0f);
 	}
-	if (own)
-		C3D_LightEnvBind(s_game_env);
 }
 
 bool demo_has_kind(int kind)

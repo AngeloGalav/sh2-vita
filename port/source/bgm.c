@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 #define TRACKS 7
 #define HALF_W 50.0f           // _SOUND_WORK.half_w: the player counts as a 100-unit square
 
@@ -52,7 +52,7 @@ static const int fade_prio[5] = { 0, 2, 3, 1, 4 };
 
 bool bgm_init(void)
 {
-	FILE* f = fopen(PACK_DIR "/sound/bgm.bin", "rb");
+	FILE* f = sys_open(PACK_DIR "/sound/bgm.bin", "rb");
 	if (!f)
 		return false;
 	fseek(f, 0, SEEK_END);

@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 
 // Per-stage background music, ported from the PC sound driver (sh_sound.c / snd_select.c):
 // SeBgmChange (0x515c20) picks a BGM page from the stage, game flags and room; SeBgmManager

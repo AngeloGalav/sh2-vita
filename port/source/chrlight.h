@@ -1,15 +1,12 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 #include "stageenv.h"
 
 // Character lighting as on the PC: the light list FUN_00508a90 builds from the room's DrawEnvData
 // record (PS2 Chacter_Draw/light_n.c: parallels, spots, points, fake points and fake spots), the
 // per-character choice of the strongest point and spot lights (0x50ce10, 0x5091c0) and the
 // character vertex shader's formula (0x8a2ed8): lights x material diffuse (0.7) + ambient
-// (2.1 x Ambient + 0.3 x flashlight level) x material ambient (0.3), at most 1. The PICA does it
-// with the fragment lights of a light environment of the characters' own, packed from light 0
-// (chrlight.c says why: sharing the game's, after its flashlight, turned them black on a console).
+// (2.1 x Ambient + 0.3 x flashlight level) x material ambient (0.3), at most 1.
 // Data: pack/chrlight.txt from tools/sh2conv/lighting.py. See LIGHTING.md section 10.
 
 typedef struct {
@@ -19,8 +16,6 @@ typedef struct {
 	float start, end, cone;      // the record's flashlight decay and half angle
 } ChrFlash;
 
-// Sets up the characters' light environment; env is the game's, bound again by chrlight_end.
-void chrlight_init(C3D_LightEnv* env);
 // The record lights of a room ("ap38", variant as for lighting.txt).
 void chrlight_load(const char* pack_dir, const char* map, const char* variant);
 // 0x59c090 (stage 7's code): how many of the record's point lights are on, until the next chrlight_load
@@ -30,7 +25,7 @@ void chrlight_points(int n);
 void chrlight_stage(const StageLights* l);
 // Before drawing characters: view matrix, the record Ambient (rgb), the flashlight level
 // (0x8a2ba8), the brightness factor and the flashlight.
-void chrlight_begin(const C3D_Mtx* view, const float ambient[3], float level, float bright, const ChrFlash* fl);
+void chrlight_begin(const Mat4* view, const float ambient[3], float level, float bright, const ChrFlash* fl);
 // The light of a gunshot (combat_shot_light, 0 for none) and the way James faces, for the characters drawn
 // from the next chrlight_begin on.
 void chrlight_shot(float light, const float facing[3]);
@@ -38,9 +33,9 @@ void chrlight_shot(float light, const float facing[3]);
 // flashlight.
 void chrlight_at(const float pos[3], bool james);
 // Port only (no PC counterpart): after chrlight_at, one more point light for that character, with
-// the PC's falloff from start to end. Colours are in the range chrlight_at chose for it.
+// the PC's falloff from start to end.
 void chrlight_add_point(const float pos[3], const float col[3], float start, float end);
-// After the characters: their lights off, the game's environment bound again.
+// After the characters.
 void chrlight_end(void);
 // Scales the ambient of the next characters (demo.c's EnemyRevealLighting factor), 1 = normal.
 void chrlight_ambient_scale(float k);

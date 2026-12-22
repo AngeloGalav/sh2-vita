@@ -1,9 +1,7 @@
 #include "stream.h"
 #include "perf.h"
-#include "sdsim.h"
 #include "sdio.h"
 #include "t3xcap.h"
-#include "profile.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,9 +25,9 @@ static struct {
 	char pack[96];
 	StreamJob job[JOBS];
 	FileJob file[FILES];
-	Thread thread;
-	LightLock lock;
-	LightEvent wake;
+	SysThread* thread;
+	SysLock lock;
+	SysEvent wake;
 	volatile bool quit;
 	bool ready;
 	u32 done_count;
@@ -40,8 +38,7 @@ static struct {
 
 static u8* read_tex(const char* path, int max_side, long* size)
 {
-	sdsim_open();
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return NULL;
 	u8* d = t3x_read_capped(f, max_side, size, NULL);
@@ -55,15 +52,14 @@ static u8* read_file(const char* path, long* size, bool door, bool* draft)
 {
 	if (draft)
 		*draft = false;
-	sdsim_open();
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return NULL;
 	size_t l = strlen(path);
 	bool map = strstr(path, "/bg/") != NULL;
 	if (l > 4 && !strcmp(path + l - 4, ".t3x") && (map || strstr(path, "/chr/"))) {
 		// a room's or a model's texture, without the levels this console doesn't keep
-		int cap = map ? profile_tex_max_map() : profile_tex_max_chr(), dropped = 0;
+		int cap = map ? TEX_MAX_MAP : TEX_MAX_CHR, dropped = 0;
 		bool first = door && !map && cap > 512;
 		u8* d = t3x_read_capped(f, first ? 512 : cap, size, &dropped);
 		fclose(f);
@@ -86,7 +82,7 @@ static u8* read_file(const char* path, long* size, bool door, bool* draft)
 
 static void read_job(StreamJob* j)
 {
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	char path[192];
 	snprintf(path, sizeof path, "%s/bg/%s/%s.s3m", W.pack, j->area, j->name);
 	j->s3m = read_file(path, &j->s3m_size, false, NULL);
@@ -109,7 +105,7 @@ static void read_job(StreamJob* j)
 			snprintf(path, sizeof path, "%s/bg/%s/tex/%08lx.t3x", W.pack, j->area, (unsigned long)ids[i]);
 			RoomTexBlob* b = &j->tex[j->ntex];
 			long size = 0;
-			b->data = read_tex(path, j->draft ? 256 : profile_tex_max_map(), &size);
+			b->data = read_tex(path, j->draft ? 256 : TEX_MAX_MAP, &size);
 			if (b->data) {
 				b->id = ids[i];
 				b->size = (size_t)size;
@@ -118,7 +114,7 @@ static void read_job(StreamJob* j)
 			}
 		}
 	}
-	j->read_ticks = (u32)(svcGetSystemTick() - t0);
+	j->read_ticks = (u32)(sys_time() - t0);
 }
 
 static void want_locked(const char* path);
@@ -151,22 +147,22 @@ static void want_textures(const char* s3c, const u8* d, long size)
 static bool read_files(void)
 {
 	FileJob* f = NULL;
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < FILES && !f; i++)
 		if (W.file[i].state == J_QUEUED)
 			f = &W.file[i];
 	if (f)
 		f->state = J_READING;
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 	if (!f)
 		return false;
 	f->data = read_file(f->path, &f->size, f->door, &f->draft);
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	f->state = J_DONE;
 	size_t l = strlen(f->path);
 	if (f->data && l > 4 && !strcmp(f->path + l - 4, ".s3c"))
 		want_textures(f->path, f->data, f->size);
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 	return true;
 }
 
@@ -174,24 +170,24 @@ static void worker(void* arg)
 {
 	(void)arg;
 	while (!W.quit) {
-		LightEvent_Wait(&W.wake);
+		sys_event_wait(&W.wake);
 		while (!W.quit && read_files())
 			;
 		for (;;) {
 			StreamJob* j = NULL;
-			LightLock_Lock(&W.lock);
+			sys_lock(&W.lock);
 			for (int i = 0; i < JOBS && !j; i++)
 				if (W.job[i].state == J_QUEUED)
 					j = &W.job[i];
 			if (j)
 				j->state = J_READING;
-			LightLock_Unlock(&W.lock);
+			sys_unlock(&W.lock);
 			if (!j || W.quit)
 				break;
 			read_job(j);
-			LightLock_Lock(&W.lock);
+			sys_lock(&W.lock);
 			j->state = J_DONE;
-			LightLock_Unlock(&W.lock);
+			sys_unlock(&W.lock);
 			while (!W.quit && read_files())
 				;
 		}
@@ -204,12 +200,9 @@ bool stream_init(const char* pack_dir)
 {
 	memset(&W, 0, sizeof W);
 	snprintf(W.pack, sizeof W.pack, "%s", pack_dir);
-	LightLock_Init(&W.lock);
-	LightEvent_Init(&W.wake, RESET_ONESHOT);
-	s32 prio = 0x30;
-	svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-	// one step below the main thread: the reads block in the file system and the game keeps going
-	W.thread = threadCreate(worker, NULL, 32 * 1024, prio + 1, -2, false);
+	sys_lock_init(&W.lock);
+	sys_event_init(&W.wake);
+	W.thread = sys_thread(worker, NULL, 64 * 1024);
 	W.ready = W.thread != NULL;
 	return W.ready;
 }
@@ -232,9 +225,8 @@ void stream_exit(void)
 	if (!W.ready)
 		return;
 	W.quit = true;
-	LightEvent_Signal(&W.wake);
-	threadJoin(W.thread, U64_MAX);
-	threadFree(W.thread);
+	sys_event_signal(&W.wake);
+	sys_thread_join(W.thread);
 	for (int i = 0; i < JOBS; i++)
 		if (W.job[i].state != J_FREE)
 			free_job(&W.job[i]);
@@ -246,13 +238,13 @@ void stream_exit(void)
 bool stream_pending(int key, const char* area)
 {
 	bool found = false;
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < JOBS; i++) {
 		StreamJob* j = &W.job[i];
 		if (j->state != J_FREE && j->key == key && !strcmp(j->area, area))
 			found = true;
 	}
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 	return found;
 }
 
@@ -263,7 +255,7 @@ bool stream_request(int key, const char* area, const char* name)
 	if (!W.ready || stream_pending(key, area))
 		return W.ready;
 	StreamJob* j = NULL;
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < JOBS && !j; i++)
 		if (W.job[i].state == J_FREE)
 			j = &W.job[i];
@@ -273,25 +265,25 @@ bool stream_request(int key, const char* area, const char* name)
 		snprintf(j->area, sizeof j->area, "%s", area);
 		snprintf(j->name, sizeof j->name, "%s", name);
 		j->ncached = texcache_ids(area, j->cached, STREAM_MAX_TEX * 2);
-		j->draft = W.draft && profile_tex_max_map() > 256;
+		j->draft = W.draft;
 		j->state = J_QUEUED;
 	}
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 	if (j)
-		LightEvent_Signal(&W.wake);
+		sys_event_signal(&W.wake);
 	return j != NULL;
 }
 
 StreamJob* stream_take(void)
 {
 	StreamJob* j = NULL;
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < JOBS && !j; i++)
 		if (W.job[i].state == J_DONE && W.job[i].key >= 0)   // not the warp prefetch
 			j = &W.job[i];
 	if (j)
 		j->state = J_TAKEN;
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 	if (j) {
 		W.done_count++;
 		W.last_ticks = j->read_ticks;
@@ -304,7 +296,7 @@ StreamJob* stream_take_named(const char* area, const char* name)
 	for (;;) {
 		StreamJob* j = NULL;
 		bool busy = false;
-		LightLock_Lock(&W.lock);
+		sys_lock(&W.lock);
 		for (int i = 0; i < JOBS && !j; i++) {
 			StreamJob* k = &W.job[i];
 			if (k->state == J_FREE || k->state == J_TAKEN || strcmp(k->area, area) || strcmp(k->name, name))
@@ -316,54 +308,54 @@ StreamJob* stream_take_named(const char* area, const char* name)
 		}
 		if (j)
 			j->state = J_TAKEN;
-		LightLock_Unlock(&W.lock);
+		sys_unlock(&W.lock);
 		if (j || !busy)
 			return j;
 		perf_crumb("stream: waits for a room the reader has");
-		svcSleepThread(2000000);          // still being read: that is quicker than reading it again
+		sys_sleep(2000);          // still being read: that is quicker than reading it again
 	}
 }
 
 void stream_release(StreamJob* j)
 {
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	free_job(j);
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 }
 
 void stream_flush(const char* area)
 {
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < JOBS; i++) {
 		StreamJob* j = &W.job[i];
 		if ((j->state == J_QUEUED || j->state == J_DONE) && strcmp(j->area, area))
 			free_job(j);
 	}
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 }
 
 bool stream_named_busy(const char* area, const char* name)
 {
 	bool busy = false;
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < JOBS; i++) {
 		StreamJob* k = &W.job[i];
 		if ((k->state == J_QUEUED || k->state == J_READING) && !strcmp(k->area, area) && !strcmp(k->name, name))
 			busy = true;
 	}
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 	return busy;
 }
 
 void stream_drop_prefetch(void)
 {
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < JOBS; i++) {
 		StreamJob* j = &W.job[i];
 		if (j->key == STREAM_PREFETCH && (j->state == J_QUEUED || j->state == J_DONE))
 			free_job(j);
 	}
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 }
 
 // Lock held. Queues a file unless it is queued or held already.
@@ -391,10 +383,10 @@ void stream_want_file(const char* path)
 {
 	if (!W.ready)
 		return;
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	want_locked(path);
-	LightLock_Unlock(&W.lock);
-	LightEvent_Signal(&W.wake);
+	sys_unlock(&W.lock);
+	sys_event_signal(&W.wake);
 }
 
 void* stream_take_file(const char* path, long* size) { return stream_take_file_ex(path, size, NULL); }
@@ -408,7 +400,7 @@ void* stream_take_file_ex(const char* path, long* size, bool* draft)
 	for (;;) {
 		FileJob* f = NULL;
 		bool busy = false;
-		LightLock_Lock(&W.lock);
+		sys_lock(&W.lock);
 		for (int i = 0; i < FILES && !f; i++) {
 			FileJob* k = &W.file[i];
 			if (k->state == J_FREE || strcmp(k->path, path))
@@ -427,13 +419,13 @@ void* stream_take_file_ex(const char* path, long* size, bool* draft)
 			f->data = NULL;
 			f->state = J_FREE;
 		}
-		LightLock_Unlock(&W.lock);
+		sys_unlock(&W.lock);
 		if (f)
 			return d;                    // NULL when the read failed: the caller tries itself
 		if (!busy)
 			return NULL;
 		perf_crumb("stream: waits for a file the reader has");
-		svcSleepThread(2000000);
+		sys_sleep(2000);
 	}
 }
 
@@ -442,29 +434,29 @@ int stream_file_state(const char* path)
 	if (!W.ready)
 		return -2;
 	int state = -1;
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < FILES && state < 0; i++) {
 		const FileJob* f = &W.file[i];
 		if (f->state != J_FREE && !strcmp(f->path, path))
 			state = f->state == J_DONE ? 1 : 0;
 	}
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 	return state;
 }
 
 bool stream_files_busy(void)
 {
 	bool busy = false;
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < FILES; i++)
 		busy |= W.file[i].state == J_QUEUED || W.file[i].state == J_READING;
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 	return busy;
 }
 
 void stream_drop_files(void)
 {
-	LightLock_Lock(&W.lock);
+	sys_lock(&W.lock);
 	for (int i = 0; i < FILES; i++) {
 		FileJob* f = &W.file[i];
 		if (f->state == J_DONE || f->state == J_QUEUED) {
@@ -472,15 +464,6 @@ void stream_drop_files(void)
 			memset(f, 0, sizeof *f);
 		}
 	}
-	LightLock_Unlock(&W.lock);
+	sys_unlock(&W.lock);
 }
 
-const char* stream_status(void)
-{
-	int busy = 0;
-	for (int i = 0; i < JOBS; i++)
-		busy += W.job[i].state == J_QUEUED || W.job[i].state == J_READING;
-	snprintf(W.status, sizeof W.status, "stream %s jobs %d done %lu last %.0f ms", W.ready ? "on" : "off", busy,
-	         (unsigned long)W.done_count, W.last_ticks * 1000.0f / SYSCLOCK_ARM11);
-	return W.status;
-}

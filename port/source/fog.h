@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 
 // The fog particle layer (Fog/fog.c on the PS2, 0x483820..0x48a0d0 in the PC Director's Cut): a few
 // hundred soft sprites drifting with the wind in a box around the camera's target, pushed aside
@@ -19,23 +18,21 @@ typedef struct {
 	float dt;                    // seconds, 0 while paused
 } FogFrame;
 
-bool fog_init(const char* pack_dir);   // texture and shader; false: the layer stays off
+bool fog_init(const char* pack_dir);   // false: the layer stays off
 void fog_exit(void);
 void fog_reset(void);                  // 0x489af0, on every stage connect
 // The record's fog particle colour (FUN_004879c0, MoveFogCol); r < 0 keeps the current one.
 void fog_set_color(int r, int g, int b, int a);
 void fog_set_clip(float near, float far);   // the projection's near and far planes, the sprites are cut to them
 void fog_update(const FogFrame* f);    // 0x489b90 without the draw
-// 0x488a80 + 0x4876c0: sorted sprites, then the screen layer. The caller has the scene drawn,
-// the light environment unbound and the top screen target bound.
-void fog_draw(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* ortho);
+// 0x488a80 + 0x4876c0: sorted sprites, then the screen layer, over the scene.
+void fog_draw(const Mat4* proj, const Mat4* view);
 const char* fog_status(void);          // debug HUD line
 // debug.txt "fogdebug N": 1 draws only the blow puffs, 2 leaves the walls out, 3 draws only the
 // puffs at eight times their alpha
 void fog_debug(int mode);
 
-// The console test (SELECT + R in play): 0 normal, then one part of the particle drawing taken away.
+// The console test (Options, Debug): 0 normal, then one part of the particle drawing taken away.
 int fog_debug_mode(void);
 const char* fog_debug_name(void);
-int fog_debug_cycle(void);
 void fog_debug_set(int mode);      // a fog test view by number (Options, Debug)

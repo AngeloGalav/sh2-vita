@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 
 typedef struct {
 	u32 flag, cond, rslt0, rslt1;
@@ -128,17 +128,6 @@ static bool item_lying(const ItemRec* it, bool pickup)
 	return !ev_flag(it->flag) && !ev_flag(it->flag + 1) && item_there(it, pickup);
 }
 
-int ev_items_lying(float (*out)[3], int max)
-{
-	int n = 0;
-	for (u32 i = 0; i < s_nitems && n < max; i++) {
-		const ItemRec* it = &s_items[i];
-		if (item_lying(it, false))
-			memcpy(out[n++], it->pos, sizeof it->pos);
-	}
-	return n;
-}
-
 bool ev_pickup_place(int i, int* item, float pos[3], float* rot_y)
 {
 	if (i < 0 || (u32)i >= s_nitems)
@@ -224,8 +213,6 @@ const char* ev_item_desc(int item) { return msg_get(&s_itemtext, 19 + 2 * item);
 static int s_bullet_adjust = 1;
 
 void ev_set_bullet_adjust(int times) { s_bullet_adjust = times < 1 ? 1 : times > 3 ? 3 : times; }
-int ev_bullet_adjust(void) { return s_bullet_adjust; }
-
 int ev_item_get_amount(int item)
 {
 	switch (item) {
@@ -362,7 +349,7 @@ bool ev_language_available(int lang)
 	if (!s_lang_ok[lang]) {
 		char path[96];
 		snprintf(path, sizeof path, PACK_DIR "/events/%c/common.msg", LANG_DIR[lang]);
-		FILE* f = fopen(path, "rb");
+		FILE* f = sys_open(path, "rb");
 		s_lang_ok[lang] = f ? 1 : -1;
 		if (f)
 			fclose(f);
@@ -372,16 +359,7 @@ bool ev_language_available(int lang)
 
 // 0x4f6cc0 without a language.ini: the system's language (GetUserDefaultLangID there, the
 // console's here, whose numbers 1..5 are the same five), English for any other.
-int ev_system_language(void)
-{
-	u8 lang = CFG_LANGUAGE_EN;
-	if (R_SUCCEEDED(cfguInit())) {
-		if (R_FAILED(CFGU_GetSystemLanguage(&lang)))
-			lang = CFG_LANGUAGE_EN;
-		cfguExit();
-	}
-	return lang >= CFG_LANGUAGE_EN && lang <= CFG_LANGUAGE_ES ? lang : 1;
-}
+int ev_system_language(void) { return sys_language(); }
 
 // Texts the game may still point at (a message on screen, an event's result) when the language
 // changes: freed at the next stage load, the oldest first when there are too many.
@@ -441,7 +419,7 @@ static void* read_all(const char* path, u32* size)
 			*size = (u32)pre_size;
 		return pre;
 	}
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return NULL;
 	fseek(f, 0, SEEK_END);
@@ -574,7 +552,7 @@ static void apply_ee_fixes(void)
 // The first map rooms.txt gives to a stage (doors that name no room: the lake of the Rebirth ending).
 bool ev_map_of_stage(int stage, char out[8])
 {
-	FILE* f = fopen(PACK_DIR "/events/rooms.txt", "r");
+	FILE* f = sys_open(PACK_DIR "/events/rooms.txt", "r");
 	if (!f)
 		return false;
 	char name[16];
@@ -591,7 +569,7 @@ bool ev_map_of_stage(int stage, char out[8])
 
 int ev_stage_for_map(const char* map)
 {
-	FILE* f = fopen(PACK_DIR "/events/rooms.txt", "r");
+	FILE* f = sys_open(PACK_DIR "/events/rooms.txt", "r");
 	if (!f)
 		return 0;
 	char name[16];
@@ -999,7 +977,7 @@ static bool items_update(const EvPlayer* p, EvAction* out)
 	return false;
 }
 
-// The reach assist, a 3DS-only system (port/STATUS.md): an Action press that the PC's own tests
+// The reach assist, a port-only system (port/STATUS.md): an Action press that the PC's own tests
 // above meet with nothing takes the nearest pickup, or Action event at a point (the handgun, a key,
 // a thing to look at), within REACH of James' feet and REACH_ANGLE of his facing, with nothing of
 // the room between them. The PC's 400 units and 30 degrees from a point 50 ahead (0x48b980) are a

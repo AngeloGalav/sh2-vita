@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include <stdbool.h>
 
 // James' (and Maria's) legs: the PC's lower-body states for walking about (0x54e0f0 picks the state,
@@ -11,8 +11,8 @@
 // Angles follow the port: yaw grows when James turns left. Speeds are units per second.
 
 typedef struct {
-	float x, y;               // circle pad, -1..1 (y forward); move.c reads it as the PC's stick bytes
-	                          // (0x52e110's dead zones), main.c only takes the 3DS pad's noise off
+	float x, y;               // left stick, -1..1 (y forward); move.c reads it as the PC's stick bytes
+	                          // (0x52e110's dead zones), main.c only takes the stick's noise off
 	bool run;                 // run held (or latched by the toggle option)
 	bool strafe_l, strafe_r;  // held
 	bool strafe_l_down, strafe_r_down;   // pressed this frame (the PC turns round on both at once)
@@ -34,7 +34,7 @@ typedef struct {
 	bool attack_seq;          // 0x1fbad16 != 0xff: he has attacked since raising the weapon
 	bool aim_walk, aim_run;   // the weapon's flags allow walking / running under it now
 	bool cam_live;            // the port's behind camera turns smoothly: the 2D direction follows it
-	bool stick_strafe;        // the behind camera's aim at a lock: the circle pad's x strafes
+	bool stick_strafe;        // the behind camera's aim at a lock: the left stick's x strafes
 	bool keep_gait;           // an attack is under way (upper status 0x1c): 0x54e0f0 / 0x547bf0 keep the
 	                          // lower state while the weapon's flags let it go on (combat_legs)
 	bool digital;             // the D-Pad walks him (0x52e110: 0x1fbac6a 0, a direction key held): the
@@ -83,7 +83,6 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out);
 // The last update's clip and frame, for whoever draws James while he is free.
 const MoveOut* move_last(void);
 // Something else (combat, a scene) animated James: the next free clip blends in from there.
-void move_interrupt(void);
 void move_set_infinite_stamina(bool on);   // Cheats: running never tires (no third pace limit, no panting)
 const char* move_status(void);
 // The weapon can come up now: the legs are in one of the states whose upper row of 0x6cf7f8 lets the

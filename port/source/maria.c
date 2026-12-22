@@ -10,7 +10,6 @@
 #include "events.h"
 #include "prog.h"
 #include "sfx.h"
-#include "stereo.h"
 
 // The PC keeps all of this in shMariaWork (sh2mar at 0x1fb3860). Main states (0x8bced0): stand,
 // close to James, alert, discover, recover, boredom, damaged. Sub states (0x8bcef0) pick the
@@ -565,32 +564,29 @@ void maria_event_tick(float dt)
 	step_anim(1.0f, dt);
 }
 
-void maria_draw(const C3D_Mtx* view, int uModelView, int uBones)
+void maria_draw(const Mat4* view)
 {
 	// Stage programs stop the world (enemy_update is not called) while they hold James, and the scenes
 	// show their own Maria: from a scene until she is updated again she is left out. Before one (the
 	// hospital's lift under way, its radio) she is there.
-	static bool fresh, scene;        // the second eye of a 3D frame takes the first one's (stereo.h)
-	if (!stereo_eye()) {
-		fresh = M.updated != M.drawn;
-		M.drawn = M.updated;
-		scene = demo_scene_shown() || (scene && !fresh);
-	}
+	static bool fresh, scene;
+	fresh = M.updated != M.drawn;
+	M.drawn = M.updated;
+	scene = demo_scene_shown() || (scene && !fresh);
 	if (scene || !maria_present() || !s_loaded)
 		return;
-	C3D_Mtx model, mv;
-	Mtx_Identity(&model);
-	Mtx_Translate(&model, M.x, M.y, M.z, true);
-	Mtx_RotateY(&model, M.yaw, true);
-	Mtx_Multiply(&mv, view, &model);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
+	Mat4 model, mv;
+	mat4_identity(&model);
+	mat4_translate(&model, M.x, M.y, M.z);
+	mat4_rotate_y(&model, M.yaw);
+	mat4_mul(&mv, view, &model);
+	gfx_modelview(&mv);
 	const MarAnim* t = &ANIM[M.anim];
 	chr_pose_loop(&s_chr, &s_anim, M.frame, t->loop ? t->start : 0, t->loop ? t->end : 0);
 	float at[3] = { M.x, M.y, M.z };
 	chrlight_at(at, false);
-	if (!stereo_eye())
-		shadow_cast(&s_chr, at, M.yaw);   // the port's own (see maria_load)
-	chr_draw(&s_chr, uBones);
+	shadow_cast(&s_chr, at, M.yaw);   // the port's own (see maria_load)
+	chr_draw(&s_chr);
 }
 
 const char* maria_status(void)

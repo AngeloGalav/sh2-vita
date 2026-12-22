@@ -1,11 +1,11 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include "room.h"
 
 // Background reader for streamed tiles: the main loop asks for a room, a worker thread reads its
 // .s3m, .s3l and the textures the cache does not have into memory, and the main thread turns them
 // into GPU data later (room_load_mem / col_load_mem). Walking through the town then never waits
-// for the SD card. See port/PERFORMANCE.md.
+// for the memory card. See port/PERFORMANCE.md.
 
 #define STREAM_MAX_TEX 96
 
@@ -63,4 +63,3 @@ bool stream_files_busy(void);
 // read, -1 when nobody asked for it, -2 when there is no reader thread (read it yourself).
 int stream_file_state(const char* path);
 void stream_drop_files(void);           // what nobody took
-const char* stream_status(void);

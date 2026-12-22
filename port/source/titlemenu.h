@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include "map.h"
 
 // The PC's title screens (Event/title.c in the PC's own asserts; 0x4972a0 loads them):
@@ -11,7 +11,7 @@
 //               RIDDLE LEVEL (HARD, NORMAL, EASY) at x 384, one after the other; Born From a Wish
 //               has the action level alone, centred (0x496490)
 //   movies      the Movie Menu: the PC's movies (214..237) that the pack has
-// Drawn on the top screen, chosen on the touch screen or with the buttons.
+// Drawn on the screen, chosen with the buttons.
 
 enum {
 	TM_NONE, TM_LOAD, TM_CONTINUE, TM_NEW_GAME, TM_WISH, TM_OPTIONS, TM_MOVIE, TM_EXIT, TM_VIEWER,

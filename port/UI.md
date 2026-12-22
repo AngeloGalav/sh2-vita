@@ -1,3 +1,15 @@
+# The interface
+
+On the Vita everything is on the one screen, drawn after the PC's own menus: the title and its menus
+(`titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0), pause (`pausemenu.c`, 0x407310 / 0x407620), items
+(`itemmenu.c`, 0x472e80, 0x475230), options (`optmenu.c`, 0x4630c0, 0x467e70, with the port's tabs), save files
+(`savescreen.c`, 0x4537b0), the map (`map.c`), and in the same style but from no PC function the memo list, the
+stage panels and the first run (`touchui_draw_pc`). Texts come from the PC's message files in the player's
+language. The "game data not found" page (`nodata.c`) is the port's own.
+
+The rest of this page is sh23ds's design for the 3DS's two screens. The code no longer draws them; the
+wording and the button rules still hold.
+
 # The two screens
 
 How the port splits the game's interface between the top screen and the touch screen, and how the
@@ -181,12 +193,11 @@ The look is the website's (`site/site.css`, and its install card `site/assets/og
 
 The type is the website's fonts (SIL Open Font License) rasterized at the screen's sizes into
 `nodata_font.h` by `tools/make_nodata_font.py`; VT323 is only sharp at sizes that are a multiple
-of 5 px. The QR code is `nodata_qr.h`, made by `tools/make_nodata_qr.py`.
+of 5 px. The Vita's page shows the guide's address, no QR code.
 
 ## Checkpoints
 
-Each one is built, checked in Azahar with the UI capture script (`tests/ui/capture.sh`, every
-state above as a screenshot), then run on a New 3DS before the next starts.
+How sh23ds went about it:
 
 1. The kit (background, grain, rules, rows, prompts, pressed state), every existing touch screen
    drawn through it, the play page, the button labels made consistent.

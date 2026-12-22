@@ -10,7 +10,7 @@
 // from the exe through tools/sh2conv/pics.py (pack/pic/overlay.dat), the sheets from the same
 // converter (pack/sheet/<dir>/<name>.t3x). Each overlay runs every frame while its still is up.
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 
 static ProgHost s_ov_host;
 static int s_overlay;            // OV_* of the still on screen
@@ -47,7 +47,7 @@ static const u8* table(const char* name, u32 need)
 {
 	if (!s_blob && !s_blob_tried) {
 		s_blob_tried = true;
-		FILE* f = fopen(PACK_DIR "/pic/overlay.dat", "rb");
+		FILE* f = sys_open(PACK_DIR "/pic/overlay.dat", "rb");
 		if (f) {
 			fseek(f, 0, SEEK_END);
 			long n = ftell(f);
@@ -378,10 +378,10 @@ static void ov_elevator(bool other)
 		s_lit_tick = 0;
 		return;
 	}
-	u64 now = svcGetSystemTick();
+	u64 now = sys_time();
 	if (!s_lit_tick)
 		s_lit_tick = now;
-	float a = (float)(now - s_lit_tick) / (float)SYSCLOCK_ARM11;
+	float a = (float)(now - s_lit_tick) / (float)SYS_SECOND;
 	s32 r[4], pos[2];
 	memcpy(r, t + 16 * b, sizeof r);
 	memcpy(pos, t + 0x40 + 8 * b, sizeof pos);

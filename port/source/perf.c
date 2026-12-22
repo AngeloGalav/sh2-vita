@@ -1,16 +1,11 @@
 #include "perf.h"
 #include "audio.h"
-#include "profile.h"
-#include <citro3d.h>
+#include "vita/gfx.h"
 #include <malloc.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-
-// Memory split: profile.c sizes the malloc heap from the memory the process has (32 MB in the New
-// 3DS's 124 MB mode, 15 MB in the Old 3DS's 64 MB mode) and gives the linear heap the rest.
-extern u32 __ctru_heap_size, __ctru_linear_heap_size;
 
 static struct {
 	char pack[96];
@@ -18,7 +13,7 @@ static struct {
 	u64 t_begin, t_render;
 	// sums over the current second
 	u32 frames, total;
-	float upd_sum, upd_max, ren_sum, ren_max, cpu_sum, gpu_sum, gpu_max, tot_max;
+	float upd_sum, upd_max, ren_sum, ren_max, cpu_sum, tot_max;
 	char status[64], mem[64];
 	// named parts of the current frame, for the slow frame lines
 	struct { const char* name; float ms; } part[32];
@@ -57,7 +52,7 @@ static void log_flush(void)
 		return;
 	char path[128];
 	snprintf(path, sizeof path, "%s/perf.txt", P.pack);
-	FILE* f = fopen(path, "a");
+	FILE* f = sys_open(path, "a");
 	if (f) {
 		fwrite(P.log, 1, P.loglen, f);
 		fclose(f);
@@ -77,18 +72,18 @@ void perf_set_log(bool frames, bool memory)
 	P.log_mem = memory;
 }
 
-static float ms(u64 ticks) { return ticks * 1000.0f / SYSCLOCK_ARM11; }
+static float ms(u64 ticks) { return ticks * 1000.0f / SYS_SECOND; }
 
 void perf_frame_begin(void)
 {
-	P.t_begin = svcGetSystemTick();
+	P.t_begin = sys_time();
 	P.nparts = 0;
 }
 
 void perf_part(const char* name, u64 t0)
 {
 	perf_crumb(name);                    // done: the watchdog shows the step after it
-	float t = ms(svcGetSystemTick() - t0);
+	float t = ms(sys_time() - t0);
 	for (int i = 0; i < P.nparts; i++)
 		if (P.part[i].name == name) {
 			P.part[i].ms += t;
@@ -97,19 +92,15 @@ void perf_part(const char* name, u64 t0)
 	if (P.nparts < 32)
 		P.part[P.nparts].name = name, P.part[P.nparts++].ms = t;
 }
-void perf_mark_render(void) { P.t_render = svcGetSystemTick(); }
-
-static float s_cmd_max;
-void perf_cmdbuf(float used) { s_cmd_max = used > s_cmd_max ? used : s_cmd_max; }
+void perf_mark_render(void) { P.t_render = sys_time(); }
 
 void perf_frame_end(const char* where)
 {
-	u64 now = svcGetSystemTick();
+	u64 now = sys_time();
 	if (!P.t_begin || !P.t_render)
 		return;
 	float upd = ms(P.t_render - P.t_begin), ren = ms(now - P.t_render);
-	// citro3d: CPU time building the last frame's commands, GPU time drawing it (ms)
-	float cpu = C3D_GetProcessingTime(), gpu = C3D_GetDrawingTime();
+	float cpu = gfx_cpu_ms();            // of the last frame's drawing
 	P.frames++;
 	P.total++;
 	for (int i = 0; i < P.nparts; i++) {
@@ -127,7 +118,7 @@ void perf_frame_end(const char* where)
 	}
 	// single slow frames are what the player feels as a hitch, so they get a line of their own
 	// slow: half a refresh over the frame's time (25 ms at 60 fps, 41.7 ms with the 30 fps cap)
-	float slow = 1000.0f / (float)(P.pace_fps ? P.pace_fps : profile_frame_rate()) + 8.3f;
+	float slow = 1000.0f / (float)(P.pace_fps ? P.pace_fps : 60) + 8.3f;
 	if (P.log_frames && upd + ren > slow) {
 		log_add("%-10s slow frame %lu: upd %5.2f render %5.2f", where, (unsigned long)P.total, upd, ren);
 		for (int i = 0; i < P.nparts; i++)
@@ -135,7 +126,7 @@ void perf_frame_end(const char* where)
 		log_add("\n");
 	}
 	if (P.log_mem) {
-		u32 lf = linearSpaceFree();
+		u32 lf = sys_mem_free();
 		if (!P.lin_min || lf < P.lin_min)
 			P.lin_min = lf;
 		if ((P.total & 15) == 0) {
@@ -148,33 +139,29 @@ void perf_frame_end(const char* where)
 	for (int i = 0; i < P.nparts; i++)
 		if (!strcmp(P.part[i].name, "r_wait"))
 			wait += P.part[i].ms;
-	// the frame's work: the CPU's (update and drawing, without the wait for the GPU and the vertical
-	// blank) or the GPU's, whichever is longer. Pacing on the CPU's alone kept the game at 60 in the
-	// fog, where the GPU takes 15 to 20 ms: uneven 22 to 25 ms frames. (Suspected, not yet confirmed,
-	// as the cause of the console's fog flashes, which showed on the screen but not in the frame.)
-	P.last_work = upd + ren - wait > gpu ? upd + ren - wait : gpu;
+	// the frame's work: update and drawing, without the wait for the display. The GPU's own time can't be
+	// read; when it is the slower of the two it shows in the wait.
+	P.last_work = upd + ren - wait;
 	P.win.frames++;
 	P.win.over17 += upd + ren > 17.5f;
 	P.win.over33 += upd + ren > 34.0f;
 	P.win.max_ms = fmaxf(P.win.max_ms, upd + ren);
 	P.win.max_work = fmaxf(P.win.max_work, upd + cpu);
 	P.win_upd += upd, P.win_cpu += cpu;
-	P.upd_sum += upd, P.ren_sum += ren, P.cpu_sum += cpu, P.gpu_sum += gpu;
+	P.upd_sum += upd, P.ren_sum += ren, P.cpu_sum += cpu;
 	if (upd > P.upd_max) P.upd_max = upd;
 	if (ren > P.ren_max) P.ren_max = ren;
-	if (gpu > P.gpu_max) P.gpu_max = gpu;
 	if (upd + ren > P.tot_max) P.tot_max = upd + ren;
 	if (P.frames < 60)
 		return;
 	float n = (float)P.frames;
-	snprintf(P.status, sizeof P.status, "upd %4.1f/%4.1f ren %4.1f gpu %4.1f ms", P.upd_sum / n, P.upd_max,
-	         P.ren_sum / n, P.gpu_sum / n);
+	snprintf(P.status, sizeof P.status, "upd %4.1f/%4.1f ren %4.1f draw %4.1f ms", P.upd_sum / n, P.upd_max,
+	         P.ren_sum / n, P.cpu_sum / n);
 	if (P.log_frames) {
-		log_add("%-10s upd %5.2f max %5.2f  render %5.2f max %5.2f  c3d cpu %5.2f gpu %5.2f max %5.2f  frame max %5.2f"
-		        "  lin %lu  music %d%%  gaps %lu  cmdbuf %.0f%%\n",
-		        where, P.upd_sum / n, P.upd_max, P.ren_sum / n, P.ren_max, P.cpu_sum / n, P.gpu_sum / n, P.gpu_max,
-		        P.tot_max, (unsigned long)(linearSpaceFree() >> 10), audio_decode_load(),
-		        (unsigned long)audio_underruns(), s_cmd_max * 100.0f);
+		log_add("%-10s upd %5.2f max %5.2f  render %5.2f max %5.2f  draw %5.2f  frame max %5.2f"
+		        "  lin %lu  music %d%%  gaps %lu\n",
+		        where, P.upd_sum / n, P.upd_max, P.ren_sum / n, P.ren_max, P.cpu_sum / n, P.tot_max, (unsigned long)(sys_mem_free() >> 10), audio_decode_load(),
+		        (unsigned long)audio_underruns());
 		// the named parts: average over the second and the worst frame's share
 		if (P.npsum) {
 			log_add("%-10s parts", where);
@@ -187,8 +174,7 @@ void perf_frame_end(const char* where)
 	}
 	P.npsum = 0;
 	P.frames = 0;
-	s_cmd_max = 0.0f;
-	P.upd_sum = P.upd_max = P.ren_sum = P.ren_max = P.cpu_sum = P.gpu_sum = P.gpu_max = P.tot_max = 0.0f;
+	P.upd_sum = P.upd_max = P.ren_sum = P.ren_max = P.cpu_sum = P.tot_max = 0.0f;
 }
 
 const char* perf_status(void) { return P.status[0] ? P.status : "perf -"; }
@@ -196,7 +182,7 @@ const char* perf_status(void) { return P.status[0] ? P.status : "perf -"; }
 int perf_pace(int cap)
 {
 	int want = cap == 30 || cap == 60 ? cap : 0;
-	bool cap_changed = cap != P.pace_cap;   // the Options page (profile.c) may have set a rate meanwhile
+	bool cap_changed = cap != P.pace_cap;   // the Options page may have set a rate meanwhile
 	P.pace_cap = cap;
 	if (!P.pace_fps)
 		P.pace_fps = 60;
@@ -216,7 +202,7 @@ int perf_pace(int cap)
 	if (want != P.pace_fps || cap_changed) {
 		P.pace_fps = want;
 		P.pace_over = P.pace_fit = 0;
-		C3D_FrameRate((float)want);
+		gfx_fps((float)want);
 	}
 	return P.pace_fps;
 }
@@ -257,27 +243,20 @@ void perf_event(const char* where, const char* fmt, ...)
 const char* mem_log(const char* what)
 {
 	struct mallinfo mi = mallinfo();
-	// heap free = never handed to malloc + free inside what malloc took from sbrk
-	u32 heap_free = (__ctru_heap_size > (u32)mi.arena ? __ctru_heap_size - (u32)mi.arena : 0) + (u32)mi.fordblks;
-	snprintf(P.mem, sizeof P.mem, "mem lin %lu vram %lu heap %lu KB", (unsigned long)(linearSpaceFree() >> 10),
-	         (unsigned long)(vramSpaceFree() >> 10), (unsigned long)(heap_free >> 10));
+	u32 lf = sys_mem_free(), used = (u32)mi.uordblks;
+	snprintf(P.mem, sizeof P.mem, "mem gpu %lu KB free, malloc %lu KB", (unsigned long)(lf >> 10), (unsigned long)(used >> 10));
 	if (P.log_mem && what) {
 		char path[128];
 		snprintf(path, sizeof path, "%s/mem.txt", P.pack);
-		FILE* f = fopen(path, "a");
+		FILE* f = sys_open(path, "a");
 		if (f) {
-			u32 lf = linearSpaceFree();
 			if (!P.lin_min || lf < P.lin_min)
 				P.lin_min = lf;
-			if ((u32)mi.uordblks > P.heap_used_max)
-				P.heap_used_max = (u32)mi.uordblks;
-			fprintf(f, "%-16s linear %6lu KB of %lu  vram %5lu KB  heap %6lu KB of %lu (malloc arena %lu, in use %lu)"
-			        "  since last: linear min %lu, malloc max %lu\n",
-			        what, (unsigned long)(lf >> 10), (unsigned long)(__ctru_linear_heap_size >> 10),
-			        (unsigned long)(vramSpaceFree() >> 10), (unsigned long)(heap_free >> 10),
-			        (unsigned long)(__ctru_heap_size >> 10), (unsigned long)(mi.arena >> 10),
-			        (unsigned long)(mi.uordblks >> 10), (unsigned long)(P.lin_min >> 10),
-			        (unsigned long)(P.heap_used_max >> 10));
+			if (used > P.heap_used_max)
+				P.heap_used_max = used;
+			fprintf(f, "%-16s gpu memory %6lu KB free  malloc %6lu KB in use of %lu taken  since last: gpu min %lu, malloc max %lu\n",
+			        what, (unsigned long)(lf >> 10), (unsigned long)(used >> 10), (unsigned long)(mi.arena >> 10),
+			        (unsigned long)(P.lin_min >> 10), (unsigned long)(P.heap_used_max >> 10));
 			P.lin_min = P.heap_used_max = 0;
 			fclose(f);
 		}
@@ -291,10 +270,10 @@ static struct {
 	const char* volatile step[CRUMBS];
 	volatile u32 frame[CRUMBS], ms[CRUMBS];
 	volatile u32 n;                  // steps so far: the newest is n - 1
-	Thread thread;
+	SysThread* thread;
 } C;
 
-static u32 now_ms(void) { return (u32)(svcGetSystemTick() / (SYSCLOCK_ARM11 / 1000)); }
+static u32 now_ms(void) { return (u32)(sys_time() / (SYS_SECOND / 1000)); }
 
 void perf_crumb(const char* step)
 {
@@ -312,7 +291,7 @@ static void watchdog(void* arg)
 	(void)arg;
 	u32 seen = 0, since = now_ms(), written = 0;
 	for (;;) {
-		svcSleepThread(500 * 1000 * 1000LL);
+		sys_sleep(500 * 1000);
 		u32 n = C.n;
 		if (n != seen) {
 			seen = n, since = now_ms();
@@ -323,7 +302,7 @@ static void watchdog(void* arg)
 		written = n;                     // once per stop
 		char path[128];
 		snprintf(path, sizeof path, "%s/stall.txt", P.pack);
-		FILE* f = fopen(path, "a");
+		FILE* f = sys_open(path, "a");
 		if (!f)
 			continue;
 		fprintf(f, "main loop stopped %lu ms at frame %lu (%s; %s); its last steps, ms before the last:\n",
@@ -353,10 +332,6 @@ void perf_watchdog_start(void)
 	// of random freezes that could not be reproduced, 2026-11-13).
 	if (C.thread || !s_watch_on)
 		return;
-	s32 prio = 0x30;
-	svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-	// above the main thread, so a main thread spinning on its core does not keep it from writing;
-	// it sleeps nearly all the time
-	C.thread = threadCreate(watchdog, NULL, 16 * 1024, prio - 1, -2, true);
+	C.thread = sys_thread(watchdog, NULL, 32 * 1024);
 	perf_event("watchdog", "%s", C.thread ? "on" : "could not start");
 }

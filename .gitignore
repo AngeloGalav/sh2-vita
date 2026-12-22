@@ -64,7 +64,6 @@ port/*.3ds
 port/*.cia
 port/*.elf
 port/*.smdh
-tools/lr3ds/lr3ds
 
 # Local tooling, logs and merge leftovers
 .claude/
@@ -95,10 +94,6 @@ reference/
 node_modules/
 site/packer/sh2conv.zip
 tools/texenc/build/
-
-# HOME Menu banner: the still made for console tests
-port/meta/banner/still.cgfx
-port/meta/banner/__pycache__/
 
 # Issue triage: reports gathered from players (local only)
 .triage/

@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 #include "collide.h"
 #include "enemy.h"
 
@@ -16,7 +15,7 @@ void maria_reset(void);                       // new game or loaded save: full h
 void maria_room_enter(const Collision* col);  // a room was loaded (MariaInitOnConnect)
 void maria_update(const EnPlayer* p, float dt);
 void maria_event_tick(float dt);                // a stage program has James: she stands and waits
-void maria_draw(const C3D_Mtx* view, int uModelView, int uBones);
+void maria_draw(const Mat4* view);
 
 // An enemy blow from (x, z) facing yaw, reaching `reach` within `arc` radians to either side:
 // true if it caught her (she takes `ap`).

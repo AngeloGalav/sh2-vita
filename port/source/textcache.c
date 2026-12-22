@@ -1,5 +1,6 @@
 #include "textcache.h"
 #include "sdio.h"
+#include "vita/sys.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,7 @@ const char* text_cached(const char* path)
 		if (!s_files[i].text && slot < 0)
 			slot = i;
 	}
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return NULL;
 	fseek(f, 0, SEEK_END);

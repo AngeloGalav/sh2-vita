@@ -285,7 +285,7 @@ static void frame_sounds(int stage, int room, const float* me, float yaw, float 
 		break;
 	case 15:                             // 0x591f20, room 0xa: the voice through the wall
 		if (room == 0xa && !p_flag(161)) {
-			demo_voice_free("sdmc:/3ds/sh23ds", "voice_591f20");   // 0x49fe30: 60136, 0x8ddbbc
+			demo_voice_free(DATA_DIR, "voice_591f20");   // 0x49fe30: 60136, 0x8ddbbc
 			p_set(161);
 		}
 		break;
@@ -784,7 +784,7 @@ static void hall_voice_tick(int room, float dt)
 		if (s_hall_t > 3.5f) {
 			p_set(623);                 // FLAGW_608 |= 0x8000
 			s_hall_voice = 0.0f;
-			bool on = demo_voice_free("sdmc:/3ds/sh23ds", "voice_5769b0");   // 0x49fe30: 60120, table 0x8cb100
+			bool on = demo_voice_free(DATA_DIR, "voice_5769b0");   // 0x49fe30: 60120, table 0x8cb100
 			if (playtest_active())
 				playtest_log("corridor voice %s", on ? "started" : "could not start");
 		}

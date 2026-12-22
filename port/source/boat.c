@@ -31,7 +31,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 #define PI 3.14159265f
 #define UNIT 500.0f                     // world units a metre (0x62d230)
 #define FRAMES 150.0f                   // each rowing motion (table 0x6e2298)
@@ -357,13 +357,13 @@ static void joint_world(int b, float out[3])
 	float m[3];
 	for (int i = 0; i < 3; i++)
 		m[i] = s->m[i][0] * bt[0] + s->m[i][1] * bt[1] + s->m[i][2] * bt[2] + s->m[i][3];
-	C3D_Mtx w;
-	Mtx_Identity(&w);
-	Mtx_Translate(&w, s_pos[0], s_pos[1], s_pos[2], true);
-	Mtx_RotateZ(&w, s_rot[2], true);
-	Mtx_RotateY(&w, s_rot[1], true);
-	Mtx_RotateX(&w, s_rot[0], true);
-	C3D_FVec v = Mtx_MultiplyFVec3(&w, FVec3_New(m[0], m[1], m[2]));
+	Mat4 w;
+	mat4_identity(&w);
+	mat4_translate(&w, s_pos[0], s_pos[1], s_pos[2]);
+	mat4_rotate_z(&w, s_rot[2]);
+	mat4_rotate_y(&w, s_rot[1]);
+	mat4_rotate_x(&w, s_rot[0]);
+	Vec4 v = mat4_apply3(&w, vec3(m[0], m[1], m[2]));
 	out[0] = v.x + w.r[0].w, out[1] = v.y + w.r[1].w, out[2] = v.z + w.r[2].w;
 }
 
@@ -495,23 +495,23 @@ void boat_update(const BoatInput* in, const Collision* col, float dt, float pos[
 	*turn_speed = s_rotv;
 }
 
-static void model_matrix(C3D_Mtx* m)
+static void model_matrix(Mat4* m)
 {
-	Mtx_Identity(m);
-	Mtx_Translate(m, s_pos[0], s_pos[1], s_pos[2], true);
-	Mtx_RotateZ(m, s_rot[2], true);
-	Mtx_RotateY(m, s_rot[1], true);
-	Mtx_RotateX(m, s_rot[0], true);
+	mat4_identity(m);
+	mat4_translate(m, s_pos[0], s_pos[1], s_pos[2]);
+	mat4_rotate_z(m, s_rot[2]);
+	mat4_rotate_y(m, s_rot[1]);
+	mat4_rotate_x(m, s_rot[0]);
 }
 
-void boat_draw(const C3D_Mtx* view, int uModelView, int uBones)
+void boat_draw(const Mat4* view)
 {
 	if (s_mode == B_NONE || !s_loaded)
 		return;
-	C3D_Mtx model, mv;
+	Mat4 model, mv;
 	model_matrix(&model);
-	Mtx_Multiply(&mv, view, &model);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
+	mat4_mul(&mv, view, &model);
+	gfx_modelview(&mv);
 	s_bblend.look_head = s_bblend.look_neck = -1;
 	s_bblend.loop_start = (int)(s_cur * FRAMES);           // the rowing motions loop (s_frame wraps)
 	s_bblend.loop_end = (int)(s_cur * FRAMES + FRAMES) - 1;
@@ -521,10 +521,10 @@ void boat_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		chr_pose(&s_chr, &s_anim, DOCK_START + s_dock_frame);
 	s_dt = 0.0f;
 	chrlight_at(s_pos, false);
-	chr_draw(&s_chr, uBones);
+	chr_draw(&s_chr);
 }
 
-bool boat_james_model(C3D_Mtx* model)
+bool boat_james_model(Mat4* model)
 {
 	if (s_mode != B_ROW)
 		return false;

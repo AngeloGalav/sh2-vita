@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 // Text tables read once and kept in memory. lighting.txt and chrlight.txt are looked up every time
-// James walks onto another town tile, and scanning them line by line from the SD card cost over
+// James walks onto another town tile, and scanning them line by line from the memory card cost over
 // 100 ms of the main loop each time (port/PERFORMANCE.md).
 
 // The whole file as a string (cached by path, a few files at most); NULL when it is missing.

@@ -1,7 +1,7 @@
-# Sound in sh23ds
+# Sound in the port
 
 How the PC Director's Cut plays sound effects and picks its music, what the converter extracts, and
-how the 3DS side (`sfx.c`, `bgm.c`, the layered `audio.c`) reproduces it. Everything comes from static
+how the game side (`sfx.c`, `bgm.c`, the layered `audio.c`) reproduces it. Everything comes from static
 analysis of `sh2pc.exe` (MD5 f3f5360298b6d0f6f2e09cf24a0925d1), the PS2 beta debug info
 (`src/sound/sh_sound.c`, `sh_sd_call.c`, `snd_select.c`) and the Enhanced Edition source, which
 patches several of these functions and confirms the addresses.
@@ -9,9 +9,9 @@ patches several of these functions and confirms the addresses.
 Confidence: **high** means the decompiled code was read and the result was checked against the
 data or in Azahar, **medium** means read in the decompiler but not exercised, **low** means inferred.
 
-## Files on the SD card
+## Files on the memory card
 
-`tools/sh2conv/sound.py` writes everything below into `pack/sound/` (copy to `sdmc:/3ds/sh23ds/sound/`).
+`tools/sh2conv/sound.py` writes everything below into `pack/sound/` (on the Vita `ux0:data/sh2-vita/sound/`).
 It takes about 3 seconds and needs only `sh2pc.exe` and `data/`.
 
 | File | What |

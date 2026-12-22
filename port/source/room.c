@@ -2,24 +2,21 @@
 #include "t3xcap.h"
 #include "stream.h"
 #include "perf.h"
-#include "sdsim.h"
 #include "sdio.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <tex3ds.h>
-#include "profile.h"
 
 #define TEXCACHE_MAX 512
-// bytes of texture kept from rooms visited earlier: 12 MB, 6 MB with less memory (profile.c)
-#define TEXCACHE_BUDGET profile_texcache_budget()
+// bytes of texture kept from rooms visited earlier: 12 MB
+#define TEXCACHE_BUDGET (24u << 20)
 
 typedef struct {
 	u32 id;                 // 0: free slot
 	u32 last_use;           // room load generation that last used it
 	u32 bytes;
-	C3D_Tex tex;
+	Texture tex;
 	bool ok;
 	bool draft;             // from its 256 level (RoomTexBlob.draft), the rest still to read
 } TexEntry;
@@ -33,7 +30,7 @@ void texcache_clear(void)
 {
 	for (u32 i = 0; i < s_cached; i++)
 		if (s_cache[i].ok)
-			C3D_TexDelete(&s_cache[i].tex);
+			tex_free(&s_cache[i].tex);
 	s_cached = 0;
 	s_cache_area[0] = 0;
 }
@@ -67,7 +64,7 @@ static void texcache_trim(void)
 		if (total <= TEXCACHE_BUDGET || !victim)
 			return;
 		if (victim->ok)
-			C3D_TexDelete(&victim->tex);
+			tex_free(&victim->tex);
 		memset(victim, 0, sizeof *victim);
 	}
 }
@@ -79,7 +76,7 @@ void texcache_keep(const Room* const* rooms, int n)
 	s_generation++;
 	for (int r = 0; r < n; r++)
 		for (u32 i = 0; i < rooms[r]->n_materials; i++) {
-			const C3D_Tex* t = rooms[r]->materials[i].tex;
+			const Texture* t = rooms[r]->materials[i].tex;
 			if (!t)
 				continue;
 			TexEntry* e = (TexEntry*)((u8*)t - offsetof(TexEntry, tex));
@@ -100,35 +97,14 @@ int texcache_ids(const char* area, u32* out, int max)
 	return n;
 }
 
-// With little memory (profile_tex_half) room textures are kept from their second mip level: the
-// .t3x files carry the whole chain, so the copy of levels 1.. is the same texture at half the width
-// and height in a quarter of the memory, with no second texture pack. Textures under 16 pixels stay
-// as they are.
-static void tex_halve(C3D_Tex* t)
-{
-	if (t->maxLevel < 1 || t->width < 16 || t->height < 16)
-		return;
-	C3D_Tex h;
-	C3D_TexInitParams p = { t->width / 2, t->height / 2, t->maxLevel - 1, t->fmt, GPU_TEX_2D, false };
-	if (!C3D_TexInitWithParams(&h, NULL, p))
-		return;
-	u32 size = 0;
-	const void* level1 = C3D_TexGetImagePtr(t, t->data, 1, &size);
-	memcpy(h.data, level1, h.size);       // levels 1.. are contiguous and as long as h's whole chain
-	C3D_TexFlush(&h);
-	C3D_TexDelete(t);
-	*t = h;
-}
-
 static bool s_map_mips;
 void room_set_map_mipmaps(bool on) { s_map_mips = on; }
 
 // Sampling for a map texture just made (texcache_get, room_tex_refine)
 static void tex_setup(TexEntry* e)
 {
-	e->bytes = e->tex.size * 4 / 3;      // level 0 plus the mipmap chain
-	C3D_TexSetFilter(&e->tex, GPU_LINEAR, GPU_LINEAR);
-	C3D_TexSetFilterMipmap(&e->tex, GPU_LINEAR);
+	e->bytes = e->tex.bytes * 4 / 3;      // level 0 plus the mipmap chain
+	tex_blend_levels(&e->tex, true);
 	// 0x459320 makes the map textures with one level (0x457460 passes the header's byte 0x15, 0 in
 	// every map), so the PC never samples a smaller one. The pack's mipmaps of these atlases blend
 	// each cell with its neighbours, which drew a line along every quad edge of the ground on a
@@ -138,26 +114,22 @@ static void tex_setup(TexEntry* e)
 	// blends wider than it did then (debug.txt "mapmips 1" puts the whole chain back)
 	if (!s_map_mips) {
 		int top = e->tex.width > e->tex.height ? e->tex.width : e->tex.height, lv = 0;
-#ifdef SH2_VITA
 		// The Vita, from a console test: at 960 x 544 the corridors' walls, seen far off and at a slant, are
 		// drawn many texels to the pixel, and with 256 as the smallest level they shimmered all over as the
 		// camera turned (the hospital, the labyrinth). Two more levels, down to 64; the port's own, with the
 		// cells' blending that comes with them (the lines on the ground showed with the whole chain, to 8).
 		const int smallest = 64;
-#else
-		const int smallest = 256;
-#endif
-		while (lv < e->tex.maxLevel && top >> (lv + 1) >= smallest)
+		while (lv < e->tex.max_level && top >> (lv + 1) >= smallest)
 			lv++;
-		e->tex.maxLevel = lv;
+		e->tex.max_level = lv;
 	}
 	// 0x5b4f10 sets D3DTSS_ADDRESSU and ADDRESSV to D3DTADDRESS_CLAMP on stage 0 for the whole map,
 	// and the material setup (0x5b2f90) never changes them: a quad on a cell at the atlas' border
 	// must not filter in the far side of the atlas, and the few UVs past 0..1 stop at the edge
-	C3D_TexSetWrap(&e->tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+	// (texture.c's way at the start)
 }
 
-static C3D_Tex* texcache_get(const char* pack, const char* area, u32 id, const RoomTexBlob* tex, int ntex)
+static Texture* texcache_get(const char* pack, const char* area, u32 id, const RoomTexBlob* tex, int ntex)
 {
 	if (strcmp(area, s_cache_area) != 0) {
 		texcache_clear();
@@ -180,33 +152,27 @@ static C3D_Tex* texcache_get(const char* pack, const char* area, u32 id, const R
 	memset(e, 0, sizeof *e);
 	e->id = id;
 	e->last_use = s_generation;
-	Tex3DS_Texture t3x = NULL;
+	bool loaded = false;
 	for (int i = 0; i < ntex; i++)
 		if (tex[i].id == id && tex[i].data) {
-			t3x = Tex3DS_TextureImport(tex[i].data, tex[i].size, &e->tex, NULL, false);
+			loaded = tex_load(&e->tex, tex[i].data, tex[i].size);
 			e->draft = tex[i].draft;
 			break;
 		}
-	if (!t3x) {
+	if (!loaded) {
 		char path[256];
 		snprintf(path, sizeof path, "%s/bg/%s/tex/%08lx.t3x", pack, area, (unsigned long)id);
-		FILE* f = fopen(path, "rb");
+		FILE* f = sys_open(path, "rb");
 		if (!f)
 			return NULL;
-		sdsim_open();
 		long size = 0;
-		u8* blob = t3x_read_capped(f, profile_tex_max_map(), &size, NULL);
+		u8* blob = t3x_read_capped(f, TEX_MAX_MAP, &size, NULL);
 		fclose(f);
-		if (blob) {
-			t3x = Tex3DS_TextureImport(blob, size, &e->tex, NULL, false);
-			free(blob);
-		}
+		loaded = blob && tex_load(&e->tex, blob, (size_t)size);
+		free(blob);
 	}
-	if (!t3x)
+	if (!loaded)
 		return NULL;
-	Tex3DS_TextureFree(t3x);
-	if (profile_tex_half())
-		tex_halve(&e->tex);
 	tex_setup(e);
 	e->ok = true;
 	return &e->tex;
@@ -217,7 +183,7 @@ static C3D_Tex* texcache_get(const char* pack, const char* area, u32 id, const R
 #define REFINE_ASKED 8               // whole files asked of the reader thread at once
 static struct { u32 slot, id; char path[160]; } s_asked[REFINE_ASKED];
 static int s_nasked;
-static C3D_Tex s_retired[REFINE_ASKED];
+static Texture s_retired[REFINE_ASKED];
 static int s_nretired;
 static u64 s_refine_t0;              // the first ask of a run (perf.txt "refine" line)
 static int s_refined;
@@ -233,7 +199,7 @@ int room_tex_drafts(void)
 void room_tex_reap(void)
 {
 	for (int i = 0; i < s_nretired; i++)
-		C3D_TexDelete(&s_retired[i]);
+		tex_free(&s_retired[i]);
 	s_nretired = 0;
 }
 
@@ -251,11 +217,10 @@ static bool refine_take(int k)
 	bool same = s_asked[k].slot < s_cached && e->id == s_asked[k].id && e->ok && e->draft;
 	if (same)
 		e->draft = false;                // read once, whatever came of it
-	C3D_Tex t;
-	Tex3DS_Texture t3x = d && same && s_nretired < REFINE_ASKED ? Tex3DS_TextureImport(d, n, &t, NULL, false) : NULL;
+	Texture t;
+	bool ok = d && same && s_nretired < REFINE_ASKED && tex_load(&t, d, (size_t)n);
 	free(d);
-	if (t3x) {
-		Tex3DS_TextureFree(t3x);
+	if (ok) {
 		s_retired[s_nretired++] = e->tex;    // the frame in flight may still sample it
 		e->tex = t;
 		tex_setup(e);
@@ -270,7 +235,7 @@ void room_tex_refine(const char* pack)
 		if (refine_take(k)) {            // one swap a frame
 			s_asked[k] = s_asked[--s_nasked];
 			if (!s_nasked && s_refine_t0 && !room_tex_drafts()) {
-				perf_event("refine", "%d textures whole after %.2f s", s_refined, perf_ms(svcGetSystemTick() - s_refine_t0) / 1000.0f);
+				perf_event("refine", "%d textures whole after %.2f s", s_refined, perf_ms(sys_time() - s_refine_t0) / 1000.0f);
 				s_refine_t0 = 0;
 				s_refined = 0;
 			}
@@ -293,7 +258,7 @@ void room_tex_refine(const char* pack)
 		}
 		stream_want_file(s_asked[s_nasked].path);
 		if (!s_refine_t0)
-			s_refine_t0 = svcGetSystemTick();
+			s_refine_t0 = sys_time();
 		s_asked[s_nasked].slot = i;
 		s_asked[s_nasked].id = e->id;
 		s_nasked++;
@@ -313,7 +278,7 @@ bool room_load(Room* room, const char* pack, const char* area, const char* name,
 	memset(room, 0, sizeof *room);
 	char path[256];
 	snprintf(path, sizeof path, "%s/bg/%s/%s.s3m", pack, area, name);
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f) {
 		snprintf(err, errlen, "cannot open %s", path);
 		return false;
@@ -568,7 +533,7 @@ bool room_tex_warm(const char* pack, const char* area, const RoomTexBlob* tex, i
 				have = s_cache[k].id == tex[i].id;
 		if (have)
 			continue;
-		if (!first && svcGetSystemTick() >= deadline)
+		if (!first && sys_time() >= deadline)
 			return false;
 		first = false;
 		texcache_get(pack, area, tex[i].id, tex, ntex);
@@ -603,7 +568,7 @@ bool room_load_mem(Room* room, const char* pack, const char* area, const char* n
 	// indices can't be room-global in 16 bits: each batch keeps its own, counted from its first
 	// vertex (vbase), and its draw points the vertex buffer there (main.c draw_room_group)
 	bool big = h->n_vertices > 65536;
-	room->vertices = linearAlloc(h->n_vertices * ROOM_VERTEX_SIZE);
+	room->vertices = gfx_alloc(h->n_vertices * ROOM_VERTEX_SIZE);
 	if (!room->materials || !room->batches || !room->vertices) {
 		unsigned long verts = h->n_vertices;
 		free(data);
@@ -636,7 +601,7 @@ bool room_load_mem(Room* room, const char* pack, const char* area, const char* n
 		b->first_vertex = fb[i].first_vertex;
 		b->vertex_count = fb[i].vertex_count;
 		b->index_count = fb[i].index_count;
-		b->indices = linearAlloc(b->index_count * sizeof(u16));
+		b->indices = gfx_alloc(b->index_count * sizeof(u16));
 		if (!b->indices) {
 			free(data);
 			room_free(room);
@@ -708,10 +673,10 @@ void room_free(Room* room)
 	if (room->batches)
 		for (u32 i = 0; i < room->n_batches; i++)
 			if (room->batches[i].indices)
-				linearFree(room->batches[i].indices);
+				gfx_free(room->batches[i].indices);
 	free(room->chunk_mem);
 	free(room->batches);
 	if (room->vertices)
-		linearFree(room->vertices);
+		gfx_free(room->vertices);
 	memset(room, 0, sizeof *room);
 }

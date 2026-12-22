@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 
 // Stage events (doors, warps, messages, flags, item pickups) from the SD pack (S3E, see
 // tools/sh2conv/events_pack.py). The checks follow the PC game's EventCheckLookLine (0x48e520): events
@@ -81,8 +81,6 @@ bool ev_have_item(int item);
 // (Enhanced Edition MapMeshToggle: room 312).
 void ev_set_flag_lo(int index, u16 lo);
 int ev_item_count(int item);
-// Where the stage's items still lying about are (for James' head turning to them), up to max.
-int ev_items_lying(float (*out)[3], int max);
 // Pickup i of the stage, whose model the room loader places (0x490080): the item it gives, its place
 // and turn; and whether it lies there now (not taken, and EventItemConditionCheck's model test).
 bool ev_pickup_place(int i, int* item, float pos[3], float* rot_y);
@@ -99,7 +97,6 @@ void ev_give_item(int item, int n);
 // ItemGet's amount for one pickup of the item (ammo boxes times the Bullet Adjust option, 1..3)
 int ev_item_get_amount(int item);
 void ev_set_bullet_adjust(int times);
-int ev_bullet_adjust(void);
 const char* ev_item_name(int item);      // NULL if unknown
 // Playtest driver: the current stage's item pickups (available: not taken and offered).
 int ev_pickup_count(void);

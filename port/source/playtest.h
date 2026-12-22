@@ -1,11 +1,11 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include "collide.h"
 
 // Playtest driver: runs a script of "pt ..." lines from debug.txt that plays the game the way a
 // player would (stands at an event's trigger, presses A, uses items, answers questions, skips
 // scenes, saves and loads), checks flags, items, stages and rooms, and logs everything that changes
-// to sdmc:/3ds/sh23ds/ptlog.txt. The playthrough suite in tests/playtest/ is built on it. Off unless
+// to ux0:data/sh2-vita/ptlog.txt. The playthrough suite in tests/playtest/ is built on it. Off unless
 // debug.txt has "pt" lines.
 
 enum { PT_TITLE, PT_GAME, PT_OTHER, PT_RESULTS };
@@ -32,7 +32,7 @@ typedef struct {
 	void (*new_game)(int wish);
 	void (*shot)(void);                                                     // dumpframe of this frame
 	void (*quit)(void);
-	int (*inv_index)(int item);   // the item's row in the item list (-1 if James does not have it)
+	bool (*combine)(const int it[3], int n);   // the item screen's Combine
 	const Collision* (*collision)(void);   // the loaded collision James walks on, NULL if none
 	bool (*can_see)(void);                 // the room is lit or the flashlight is on (item pickups)
 } PtHost;
@@ -43,8 +43,8 @@ bool playtest_active(void);
 bool playtest_fast(void);                 // "pt fast 1": the game draws nothing (faster emulation)
 // Every frame before the game reads its input: replaces the buttons while the script runs.
 void playtest_frame(const PtState* st, u32* down, u32* held, float dt);
-// The circle pad, read later in the frame.
-void playtest_pad(circlePosition* cp);
+// The left stick, read later in the frame.
+void playtest_pad(Stick* cp);
 // The walker is steering James: it turns him tank fashion, so play takes Rotational Style meanwhile.
 bool playtest_steering(void);
 void playtest_message(const char* text);  // a message went up (logged)

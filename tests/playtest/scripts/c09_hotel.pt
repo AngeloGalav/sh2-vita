@@ -66,7 +66,7 @@ pt ev 53
 pt expect flag 399 1
 pt ev 55
 pt evgo 12
-pt until panel 20
+pt until picture 20
 pt press B
 pt idle
 pt expect flag 415 1
@@ -92,10 +92,8 @@ pt press B
 pt idle
 pt expect flag 400 1
 pt evgo 12
-pt until panel 20
-pt press RIGHT
-pt press RIGHT
-pt press A
+pt until picture 20
+pt cursor 107 26.7
 pt idle
 pt until stage 40 30
 pt idle

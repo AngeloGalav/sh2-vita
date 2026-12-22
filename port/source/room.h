@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 
 // One converted room (S3M v2, see tools/sh2conv/convert.py).
 
@@ -11,7 +10,7 @@ typedef struct {
 	u32 mode;
 	u32 color;
 	u32 flags;          // bit0: texture has alpha
-	C3D_Tex* tex;       // NULL if untextured or missing
+	Texture* tex;       // NULL if untextured or missing
 } RoomMaterial;
 
 typedef struct {
@@ -24,14 +23,14 @@ typedef struct { float c[3], e[3]; } RoomBox;
 
 // Each batch is culled in runs of ROOM_CHUNK_TRIS triangles in its own order, so a run of visible
 // chunks is still one draw and the triangles go out in the same order. A multiple of 8, so that a
-// chunk's indices start 16 bytes into the batch's (the alignment the PICA's index address takes).
+// chunk's indices start 16 bytes into the batch's (what the pack was made for).
 // ROOM_GROUP_CHUNKS of them share a box too, so that most chunks need no test of their own.
 #define ROOM_CHUNK_TRIS 32
 #define ROOM_GROUP_CHUNKS 8
 
 typedef struct {
 	u32 group, material, first_vertex, vertex_count, index_count;
-	u16* indices;       // own linear allocation: the PICA index buffer address must be aligned
+	u16* indices;       // from gfx_alloc, for gfx_draw_indexed
 	u32 vbase;          // the vertex its indices count from: 0 (room-global indices), or first_vertex
 	                    // in a room of more than 65536 vertices, whose batches keep their own (room.c)
 	u16 part;           // the map geometry's id: variant (low byte) and part group (high byte)
@@ -47,7 +46,7 @@ typedef struct {
 	u32 n_materials, n_batches, n_vertices, n_indices;
 	RoomMaterial* materials;
 	RoomBatch* batches;
-	void* vertices;     // linear memory, 28-byte vertices (pos, uv, color, normal)
+	void* vertices;     // from gfx_alloc, 28-byte vertices (pos, uv, color, normal)
 	RoomBox* chunk_mem; // the batches' chunk and group boxes (heap)
 	u32 missing_textures;
 	u32 map_id;         // the PC's map file id, glb_crd << 16 | the map's number (ap22: 0x90016)
@@ -71,10 +70,10 @@ typedef struct {
 } RoomTexBlob;
 
 // The same from an .s3m already in memory (takes ownership of data). Textures come from the blobs
-// when given, otherwise from the cache or the SD card. Main thread only (linear memory, C3D).
+// when given, otherwise from the cache or the memory card. Main thread only (gfx.h).
 bool room_load_mem(Room* room, const char* pack, const char* area, const char* name, u8* data, long size,
                    const RoomTexBlob* tex, int ntex, char* err, size_t errlen);
-// Puts a tile's read-ahead textures into the cache until svcGetSystemTick() passes deadline (at
+// Puts a tile's read-ahead textures into the cache until sys_time() passes deadline (at
 // least one), so that room_load_mem finds them there and a tile's uploads spread over a few frames.
 // True when every blob is in the cache. Main thread only.
 bool room_tex_warm(const char* pack, const char* area, const RoomTexBlob* tex, int ntex, u64 deadline);
@@ -99,7 +98,7 @@ void texcache_clear(void);
 // black screen lasts no longer than it did; once the room shows, this asks the reader thread for the
 // whole files and swaps each one in as it comes, at the same address the materials point to (a few
 // frames per texture, main thread, between frames). room_tex_reap frees what was swapped out, after
-// C3D_FrameBegin has waited for the frame that may still have drawn it.
+// gfx_begin has waited for the frame that may still have drawn it.
 void room_tex_refine(const char* pack);
 void room_tex_reap(void);
 int room_tex_drafts(void);          // drafts in the cache (debug page)

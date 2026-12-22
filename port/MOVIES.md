@@ -1,5 +1,8 @@
 # Movies (FMV)
 
+*The format, the names and the timing hold on the Vita, where `movie.c` converts and uploads the frames through
+vitaGL and plays the sound through `vita/snd.c`. Y2R, ndsp and the 3DS timings below are sh23ds's.*
+
 The PC game plays 21 Bink movies from `data/movie/*.bik`. The 3DS has no Bink decoder, so
 `tools/sh2conv/movies.py` re-encodes the player's own copies on the computer and `source/movie.c`
 plays them back with pl_mpeg, the Y2R colour converter and ndsp.
@@ -11,7 +14,6 @@ plays them back with pl_mpeg, the Y2R colour converter and ndsp.
 | `tools/sh2conv/movies.py` | ffmpeg wrapper: Bink to MPEG-1 program stream (`<pack>/movie/<name>.mpg`) plus `movies.txt` |
 | `tools/sh2conv/levels.py` | the loudness of each movie's audio tracks (`<pack>/movie/levels.txt`), which `movie.c` brings to one level (`SOUND.md`, "Levels") |
 | `source/movie.c`, `movie.h` | player: decoder threads, Y2R, ndsp, frame pacing, the blocking `movie_play()` |
-| `source/movie.v.pica` | the quad shader (position and texcoord only) |
 | `source/third_party/pl_mpeg.h` | PL_MPEG by Dominic Szablewski (MIT, `pl_mpeg.LICENSE`), with three marked speed patches |
 
 ## Format

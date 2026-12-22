@@ -1,35 +1,30 @@
 #include "movie.h"
+#include "vita/snd.h"
 #include "perf.h"
-#include "supersample.h"
-#include "gpusync.h"
 #include "noise.h"
-#include "touchui.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "movie_shbin.h"
 #include "sfx.h"
 #include "levels.h"
-#include "profile.h"
 
 // pl_mpeg is plain C without SIMD; -O3 lets GCC unroll its IDCT and motion compensation loops.
 #pragma GCC push_options
 #pragma GCC optimize("O3")
 #define PL_MPEG_IMPLEMENTATION
-// File reads happen in chunks of this size. When the audio instance still read on the main thread,
-// one 128 KB SD read (the default) took long enough to miss two vblanks; short reads also keep the
-// two decoder threads from waiting long on each other's file access.
+// File reads happen in chunks of this size: short ones keep the two decoder threads from waiting long
+// on each other's file access.
 #define PLM_BUFFER_DEFAULT_SIZE (16 * 1024)
 #include "third_party/pl_mpeg.h"
 #pragma GCC pop_options
 
-#define MOVIE_DIR "sdmc:/3ds/sh23ds/movie"
-#define LOG_PATH "sdmc:/3ds/sh23ds/movie_log.txt"
+#define MOVIE_DIR DATA_DIR "/movie"
+#define LOG_PATH DATA_DIR "/movie_log.txt"
 #define TEX_W 512                   // smallest power-of-two texture holding a 400x240 picture
 #define TEX_H 256
 #define NSLOT 8                     // decoded frames waiting for display (absorbs runs of slow frames)
-#define MIN_SLOTS 3                 // fewer when linear memory is short, down to this
-#define NABUF 6                     // ndsp wave buffers
+#define MIN_SLOTS 3                 // fewer when memory is short, down to this
+#define NABUF 6                     // sound buffers
 #define ABUF_SAMPLES (2 * PLM_AUDIO_SAMPLES_PER_FRAME)      // per buffer, 72 ms at 32 kHz
 #define LOG_FRAMES 16384
 #define DISPLAY_LAG (1.0 / 60.0)    // a frame drawn now is on screen from the next vblank
@@ -41,20 +36,12 @@ static const struct { const char* name; const char* file; int track; } s_alias[]
 };
 
 typedef struct {
-	u8 *y, *cb, *cr;            // linear memory, read by Y2R's DMA
+	u8 *y, *cb, *cr;            // one block
 	double time;
 } Slot;
 
-typedef struct { float x, y, u, v; } QuadVertex;
-
-static C3D_RenderTarget* s_top;
-static DVLB_s* s_dvlb;
-static shaderProgram_s s_prog;
-static int s_uProjection;
-static QuadVertex* s_quad;          // linear memory, 4 vertices (triangle strip)
-static bool s_ready, s_y2r, s_ndsp;
-static Handle s_y2r_event;
-static bool s_log, s_cpu_convert;
+static bool s_ready, s_sound;
+static bool s_log;
 static char s_status[64] = "no movie";
 
 // Current movie
@@ -64,38 +51,36 @@ static plm_t* s_vplm;               // video, owned by the decoder thread while 
 static plm_t* s_aplm;               // audio, owned by the audio thread while it runs
 static int s_w, s_h, s_tracks;
 static double s_fps, s_duration;
-static C3D_Tex s_tex[2];
-static int s_front;                 // texture shown; Y2R writes the other one
+static Texture s_tex[2];
+static int s_front;                 // texture shown; the next frame goes into the other one
 static u32 s_front_idx;             // its frame number
 static bool s_have_frame;
 static Slot s_slot[NSLOT];
 static u32 s_nslot;                 // slots allocated for this movie
 static u32 s_wr, s_rd;              // frames produced / consumed (decoder writes s_wr, main s_rd)
 static volatile bool s_quit, s_vdone, s_go;   // s_go: both threads exist, start working
-static Thread s_vthread, s_athread;
-static int s_core = -1;             // svcGetProcessorID in the thread (Azahar does not implement it)
-static int s_core_req;              // core the thread was created on (-2: the default, core 0)
+static SysThread *s_vthread, *s_athread;
 
 // Audio
-static ndspWaveBuf s_wbuf[NABUF];
+static SndBuf s_wbuf[NABUF];
 static s16* s_pcm;
-// Written by the audio thread before ndspChnWaveBufAdd (whose lock orders the stores), read by
-// clock_now on the main thread once ndsp reports the buffer queued or playing.
+// Written by the audio thread before snd_queue (whose lock orders the stores), read by clock_now on
+// the main thread once the mixer has the buffer queued or playing.
 static u64 s_buf_start[NABUF];      // first sample of each queued buffer within the stream
 static bool s_buf_used[NABUF];
-static u64 s_queued;                // samples handed to ndsp so far
+static u64 s_queued;                // samples handed to the mixer so far
 static u32 s_rate;
 static float s_again = 1.0f;      // the track's gain to the movies' loudness (levels.h)
 static LevelLimiter s_alim;
 static bool s_has_audio, s_audio_over, s_started;
 static volatile bool s_audio_eof;   // set by the audio thread
-static volatile u32 s_abufs;        // wave buffers queued so far
+static volatile u32 s_abufs;        // buffers queued so far
 static double s_clock;              // seconds of movie shown so far (monotonic)
 static u64 s_tick_base;             // tick clock (no audio, or after the audio ended)
 static double s_tick_from;
 static u64 s_start_tick;
 
-// Timing (svcGetSystemTick, 268 MHz)
+// Timing (sys_time)
 static u64 s_dec_sum, s_dec_max, s_copy_sum;
 static u32 s_dec_n, s_dec_over;     // frames decoded, of those slower than one frame period
 static u64 s_conv_sum, s_conv_max, s_aud_sum;
@@ -107,52 +92,27 @@ static u32 s_updates, s_depth_sum, s_starved;   // queue depth seen by movie_upd
 
 static inline u32 load_acq(u32* p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
 static inline void store_rel(u32* p, u32 v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
-static double ms(u64 ticks) { return ticks / CPU_TICKS_PER_MSEC; }
+static double ms(u64 us) { return us / 1000.0; }
 
-bool movie_init(C3D_RenderTarget* top)
+bool movie_init(void)
 {
-	s_top = top;
-	s_dvlb = DVLB_ParseFile((u32*)movie_shbin, movie_shbin_size);
-	shaderProgramInit(&s_prog);
-	shaderProgramSetVsh(&s_prog, &s_dvlb->DVLE[0]);
-	s_uProjection = shaderInstanceGetUniformLocation(s_prog.vertexShader, "projection");
-	s_quad = linearAlloc(4 * sizeof(QuadVertex));
-	s_pcm = linearAlloc(NABUF * ABUF_SAMPLES * 2 * sizeof(s16));
-	// ndspInit only counts a reference when audio.c already started it, and fails the same way
-	// without dspfirm.cdc; movies then run on the tick clock.
-	s_ndsp = R_SUCCEEDED(ndspInit());
-	s_y2r = R_SUCCEEDED(y2rInit());
-	if (s_y2r) {
-		Y2RU_SetTransferEndInterrupt(true);
-		if (R_FAILED(Y2RU_GetTransferEndEvent(&s_y2r_event)))
-			s_y2r = false;
-	}
-	s_ready = s_quad && s_pcm;
-	snprintf(s_status, sizeof s_status, "ready (y2r %s, ndsp %s)", s_y2r ? "ok" : "off", s_ndsp ? "ok" : "off");
+	s_pcm = malloc(NABUF * ABUF_SAMPLES * 2 * sizeof(s16));
+	s_sound = snd_init();                // without it movies run on the tick clock
+	s_ready = s_pcm != NULL;
+	snprintf(s_status, sizeof s_status, "ready (sound %s)", s_sound ? "ok" : "off");
 	return s_ready;
 }
 
 void movie_exit(void)
 {
 	movie_stop();
-	if (s_y2r)
-		y2rExit();
-	if (s_ndsp)
-		ndspExit();
-	shaderProgramFree(&s_prog);
-	DVLB_Free(s_dvlb);
-	linearFree(s_quad);
-	linearFree(s_pcm);
-	s_ready = s_y2r = s_ndsp = false;
+	free(s_pcm);
+	s_pcm = NULL;
+	s_ready = s_sound = false;
 }
 
-void movie_debug(bool log, bool cpu_convert)
-{
-	s_log = log;
-	s_cpu_convert = cpu_convert;
-}
+void movie_debug(bool log) { s_log = log; }
 
-const char* movie_status(void) { return s_status; }
 bool movie_active(void) { return s_active; }
 static u32 s_plays;
 u32 movie_plays(void) { return s_plays; }
@@ -162,20 +122,18 @@ u32 movie_plays(void) { return s_plays; }
 static void decode_thread(void* arg)
 {
 	(void)arg;
-	s_core = svcGetProcessorID();
-	u32 ysize = s_w * s_h, csize = ysize / 4;
 	while (!s_go && !s_quit)
-		svcSleepThread(1000000);
+		sys_sleep(1000);
 	while (!s_quit) {
 		if (s_wr - load_acq(&s_rd) >= s_nslot) {
-			svcSleepThread(2000000);
+			sys_sleep(2000);
 			continue;
 		}
-		u64 t0 = svcGetSystemTick();
+		u64 t0 = sys_time();
 		plm_frame_t* f = plm_decode_video(s_vplm);
 		if (!f)
 			break;
-		u64 t1 = svcGetSystemTick();
+		u64 t1 = sys_time();
 		Slot* s = &s_slot[s_wr % s_nslot];
 		// planes are padded to whole macroblocks; movies.py encodes multiples of 16, but be safe
 		for (int r = 0; r < s_h; r++)
@@ -184,10 +142,8 @@ static void decode_thread(void* arg)
 			memcpy(s->cb + r * s_w / 2, f->cb.data + r * f->cb.width, s_w / 2);
 			memcpy(s->cr + r * s_w / 2, f->cr.data + r * f->cr.width, s_w / 2);
 		}
-		// cleaned on this core so Y2R's DMA sees the planes
-		svcFlushProcessDataCache(CUR_PROCESS_HANDLE, (u32)s->y, ysize + 2 * csize);
 		s->time = f->time;
-		u64 t2 = svcGetSystemTick();
+		u64 t2 = sys_time();
 		u64 d = t1 - t0;
 		if (s_frame_ticks && s_dec_n < LOG_FRAMES)
 			s_frame_ticks[s_dec_n] = (u32)d;
@@ -195,7 +151,7 @@ static void decode_thread(void* arg)
 		s_copy_sum += t2 - t1;
 		if (d > s_dec_max)
 			s_dec_max = d;
-		if (d > SYSCLOCK_ARM11 / s_fps)
+		if (d > SYS_SECOND / s_fps)
 			s_dec_over++;
 		s_dec_n++;
 		store_rel(&s_wr, s_wr + 1);
@@ -203,15 +159,15 @@ static void decode_thread(void* arg)
 	s_vdone = true;
 }
 
-// Refills every free wave buffer with decoded MP2.
+// Refills every free sound buffer with decoded MP2.
 static void audio_feed(void)
 {
 	for (int i = 0; i < NABUF && !s_audio_eof; i++) {
-		ndspWaveBuf* w = &s_wbuf[i];
-		if (w->status != NDSP_WBUF_FREE && w->status != NDSP_WBUF_DONE)
+		SndBuf* w = &s_wbuf[i];
+		if (w->status != SND_FREE && w->status != SND_DONE)
 			continue;
-		u64 t0 = svcGetSystemTick();
-		s16* out = (s16*)w->data_vaddr;
+		u64 t0 = sys_time();
+		s16* out = s_pcm + i * ABUF_SAMPLES * 2;
 		u32 n = 0;
 		while (n + PLM_AUDIO_SAMPLES_PER_FRAME <= ABUF_SAMPLES) {
 			plm_samples_t* smp = plm_decode_audio(s_aplm);
@@ -231,29 +187,28 @@ static void audio_feed(void)
 		}
 		if (!n)
 			break;
-		w->nsamples = n;
-		DSP_FlushDataCache(out, n * 2 * sizeof(s16));
+		w->pcm = out, w->frames = n;
 		s_buf_start[i] = s_queued;
 		s_buf_used[i] = true;
 		s_queued += n;
-		ndspChnWaveBufAdd(MOVIE_CH, w);
+		snd_queue(MOVIE_CH, w);
 		s_abufs++;
-		s_aud_sum += svcGetSystemTick() - t0;
+		s_aud_sum += sys_time() - t0;
 		s_aud_n++;
 	}
 }
 
-// Audio thread: keeps the wave buffers full. The audio instance reads through the whole file to
-// find its packets; those SD reads and the MP2 decoding stay off the main thread, where a slow read
-// would make the display miss vblanks.
+// Audio thread: keeps the sound buffers full. The audio instance reads through the whole file to
+// find its packets; those card reads and the MP2 decoding stay off the main thread, where a slow read
+// would make the display miss refreshes.
 static void audio_thread(void* arg)
 {
 	(void)arg;
 	while (!s_go && !s_quit)
-		svcSleepThread(1000000);
+		sys_sleep(1000);
 	while (!s_quit && !s_audio_eof) {
 		audio_feed();
-		svcSleepThread(8000000);
+		sys_sleep(8000);
 	}
 }
 
@@ -266,12 +221,11 @@ static void free_movie(void)
 	s_vplm = s_aplm = NULL;
 	for (int i = 0; i < NSLOT; i++) {
 		if (s_slot[i].y)
-			linearFree(s_slot[i].y);   // one block per slot: y, then cb, then cr
+			free(s_slot[i].y);   // one block per slot: y, then cb, then cr
 		s_slot[i].y = NULL;
 	}
 	for (int i = 0; i < 2; i++)
-		if (s_tex[i].data)
-			C3D_TexDelete(&s_tex[i]);
+		tex_free(&s_tex[i]);
 	memset(s_tex, 0, sizeof s_tex);
 	free(s_frame_ticks);
 	s_frame_ticks = NULL;
@@ -305,7 +259,7 @@ bool movie_exists(const char* name)
 	int track;
 	resolve(name, file, sizeof file, &track);
 	snprintf(path, sizeof path, MOVIE_DIR "/%s.mpg", file);
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (f)
 		fclose(f);
 	return f != NULL;
@@ -320,17 +274,6 @@ bool movie_start(const char* name)
 	int track;
 	resolve(name, file, sizeof file, &track);
 	snprintf(path, sizeof path, MOVIE_DIR "/%s.mpg", file);
-	if (profile_movie_scale() > 1) {
-		// the low quality level plays the half-size set when the pack has it (movies.py --half):
-		// a quarter of the pixels to decode, drawn at twice the size
-		char lo[96];
-		snprintf(lo, sizeof lo, MOVIE_DIR "/half/%s.mpg", file);
-		FILE* f = fopen(lo, "rb");
-		if (f) {
-			fclose(f);
-			snprintf(path, sizeof path, "%s", lo);
-		}
-	}
 
 	s_vplm = plm_create_with_filename(path);
 	s_aplm = s_vplm ? plm_create_with_filename(path) : NULL;
@@ -351,7 +294,7 @@ bool movie_start(const char* name)
 		return false;
 	}
 	s_duration = plm_get_duration(s_aplm);
-	s_has_audio = s_ndsp && s_tracks > 0;
+	s_has_audio = s_sound && s_tracks > 0;
 	if (s_has_audio) {
 		// The audio decoder read its first frames from stream 0 when it was created; starting over
 		// keeps them out of another track (open_voc began with 108 ms of open_bgm).
@@ -367,24 +310,11 @@ bool movie_start(const char* name)
 	}
 
 	bool ok = true;
-	for (int i = 0; i < 2 && ok; i++) {
-		ok = C3D_TexInit(&s_tex[i], TEX_W, TEX_H, GPU_RGB565);
-		if (ok) {
-			memset(s_tex[i].data, 0, s_tex[i].size);         // black outside the picture
-			GSPGPU_FlushDataCache(s_tex[i].data, s_tex[i].size);
-#ifdef SH2_VITA
-			bool scaled = true;                                       // zoomed to the display
-#else
-			bool scaled = s_w * 2 <= 400 && s_h * 2 <= 240;          // a half-size movie
-#endif
-			C3D_TexSetFilter(&s_tex[i], scaled ? GPU_LINEAR : GPU_NEAREST, scaled ? GPU_LINEAR : GPU_NEAREST);
-			C3D_TexSetWrap(&s_tex[i], GPU_CLAMP_TO_BORDER, GPU_CLAMP_TO_BORDER);
-			s_tex[i].border = 0;
-		}
-	}
+	for (int i = 0; i < 2 && ok; i++)
+		ok = tex_new(&s_tex[i], TEX_W, TEX_H, TEX_RGB565);       // black outside the picture
 	u32 frame_bytes = s_w * s_h * 3 / 2;
 	for (s_nslot = 0; ok && s_nslot < NSLOT; s_nslot++) {
-		u8* m = linearAlloc(frame_bytes);
+		u8* m = malloc(frame_bytes);
 		if (!m)
 			break;
 		s_slot[s_nslot].y = m;
@@ -393,7 +323,7 @@ bool movie_start(const char* name)
 	}
 	ok = ok && s_nslot >= MIN_SLOTS;
 	if (!ok) {
-		snprintf(s_status, sizeof s_status, "out of linear memory");
+		snprintf(s_status, sizeof s_status, "out of memory");
 		free_movie();
 		return false;
 	}
@@ -407,7 +337,6 @@ bool movie_start(const char* name)
 	s_front_idx = 0;
 	s_dec_sum = s_dec_max = s_copy_sum = s_conv_sum = s_conv_max = s_aud_sum = 0;
 	s_dec_n = s_dec_over = s_conv_n = s_aud_n = s_shown = s_dropped = 0;
-	s_core = -1;
 	s_updates = s_depth_sum = s_starved = 0;
 	s_queued = 0;
 	s_audio_eof = s_audio_over = s_started = false;
@@ -415,76 +344,49 @@ bool movie_start(const char* name)
 	memset(s_buf_used, 0, sizeof s_buf_used);
 
 	if (s_has_audio) {
-		ndspChnReset(MOVIE_CH);
-		ndspChnSetInterp(MOVIE_CH, NDSP_INTERP_LINEAR);
-		ndspChnSetRate(MOVIE_CH, (float)s_rate);
-		ndspChnSetFormat(MOVIE_CH, NDSP_FORMAT_STEREO_PCM16);
-		float mix[12] = { 1.0f, 1.0f };
-		ndspChnSetMix(MOVIE_CH, mix);
-		ndspChnSetPaused(MOVIE_CH, true);        // starts once the first frames are decoded
-		for (int i = 0; i < NABUF; i++) {
-			memset(&s_wbuf[i], 0, sizeof s_wbuf[i]);
-			s_wbuf[i].data_vaddr = s_pcm + i * ABUF_SAMPLES * 2;
-			s_wbuf[i].status = NDSP_WBUF_FREE;
-		}
+		snd_reset(MOVIE_CH);
+		snd_format(MOVIE_CH, (float)s_rate, true);
+		snd_pause(MOVIE_CH, true);               // starts once the first frames are decoded
+		memset(s_wbuf, 0, sizeof s_wbuf);
 	}
 
-	// Core 2 is free for applications on the New 3DS. Both threads sit below the main thread's
-	// priority so that the display loop wins wherever they end up sharing a core (core 0 when core 2
-	// is refused), and audio comes before video.
-	s32 prio = 0x30;
-	svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
 	s_abufs = 0;
 	s_audio_eof = !s_has_audio;
 	s_go = false;
-	// On an Old 3DS the picture decodes on core 0, where the main thread only waits for the vertical
-	// blank during a movie, and the sound on core 1 (the share profile.c asked for), whose 30 % would
-	// be tight for the picture (port/OLD3DS.md).
-	for (int pass = 0; pass < 2 && !s_vthread; pass++) {
-		int core = pass ? -2 : profile_console_new() ? 2 : -2;
-		int acore = pass ? -2 : profile_console_new() ? 2 : profile_helper_core();
-		s_core_req = core;
-		s_vthread = threadCreate(decode_thread, NULL, 64 * 1024, prio + 2, core, false);
-		if (s_vthread && s_has_audio) {
-			s_athread = threadCreate(audio_thread, NULL, 32 * 1024, prio + 1, acore, false);
-			if (!s_athread) {
-				s_quit = true;               // both or neither on this core
-				threadJoin(s_vthread, U64_MAX);
-				threadFree(s_vthread);
-				s_vthread = NULL;
-				s_quit = false;
-			}
-		}
+	s_vthread = sys_thread(decode_thread, NULL, 128 * 1024);
+	if (s_vthread && s_has_audio && !(s_athread = sys_thread(audio_thread, NULL, 64 * 1024))) {
+		s_quit = true;                   // both or neither
+		sys_thread_join(s_vthread);
+		s_vthread = NULL;
 	}
 	s_go = true;
 	if (!s_vthread) {
 		snprintf(s_status, sizeof s_status, "no decoder thread");
 		if (s_has_audio)
-			ndspChnReset(MOVIE_CH);
+			snd_reset(MOVIE_CH);
 		free_movie();
 		return false;
 	}
 	s_active = true;
-	s_start_tick = svcGetSystemTick();
+	s_start_tick = sys_time();
 	snprintf(s_status, sizeof s_status, "%s %dx%d %s", s_name, s_w, s_h, s_has_audio ? "" : "(no audio)");
 	return true;
 }
 
 static void write_log(void)
 {
-	FILE* f = fopen(LOG_PATH, "a");
+	FILE* f = sys_open(LOG_PATH, "a");
 	if (!f)
 		return;
-	fprintf(f, "movie %s %dx%d %.3f fps thread core %d (id %d) convert %s\n", s_name, s_w, s_h, s_fps, s_core_req, s_core,
-	        s_y2r && !s_cpu_convert ? "y2r" : "cpu");
+	fprintf(f, "movie %s %dx%d %.3f fps\n", s_name, s_w, s_h, s_fps);
 	fprintf(f, "decoded %lu avg %.2f ms max %.2f ms over %lu copy %.2f ms convert avg %.2f ms max %.2f ms "
 	        "audio %.2f ms/buffer shown %lu dropped %lu\n",
 	        (unsigned long)s_dec_n, s_dec_n ? ms(s_dec_sum) / s_dec_n : 0.0, ms(s_dec_max), (unsigned long)s_dec_over,
 	        s_dec_n ? ms(s_copy_sum) / s_dec_n : 0.0, s_conv_n ? ms(s_conv_sum) / s_conv_n : 0.0, ms(s_conv_max),
 	        s_aud_n ? ms(s_aud_sum) / s_aud_n : 0.0, (unsigned long)s_shown, (unsigned long)s_dropped);
-	fprintf(f, "updates %lu, average queue %.2f of %lu frames, empty %lu times, linear free %lu KB\n",
+	fprintf(f, "updates %lu, average queue %.2f of %lu frames, empty %lu times, memory free %lu KB\n",
 	        (unsigned long)s_updates, s_updates ? (double)s_depth_sum / s_updates : 0.0, (unsigned long)s_nslot,
-	        (unsigned long)s_starved, (unsigned long)(linearSpaceFree() / 1024));
+	        (unsigned long)s_starved, (unsigned long)(sys_mem_free() / 1024));
 	if (s_dropped) {
 		fprintf(f, "dropped:");
 		for (u32 i = 0; i < s_dropped && i < 64; i++)
@@ -504,66 +406,56 @@ void movie_stop(void)
 	if (!s_active)
 		return;
 	s_quit = true;
-	threadJoin(s_vthread, U64_MAX);
-	threadFree(s_vthread);
-	s_vthread = NULL;
-	if (s_athread) {
-		threadJoin(s_athread, U64_MAX);
-		threadFree(s_athread);
-		s_athread = NULL;
-	}
+	sys_thread_join(s_vthread);
+	sys_thread_join(s_athread);
+	s_vthread = s_athread = NULL;
 	if (s_has_audio)
-		ndspChnReset(MOVIE_CH);
+		snd_reset(MOVIE_CH);
 	if (s_log)
 		write_log();
-	gpu_sync();             // the GPU may still be reading the last frame's texture
+	gfx_finish();           // the GPU may still be reading the last frame's texture
 	free_movie();
 	s_active = false;
 	snprintf(s_status, sizeof s_status, "%s: %lu shown, %lu dropped", s_name, (unsigned long)s_shown,
 	         (unsigned long)s_dropped);
 }
 
-// Seconds of movie that should be on screen now: the sample ndsp is playing, or the tick clock when
+// Seconds of movie that should be on screen now: the sample the mixer is playing, or the tick clock when
 // there is no audio (or it ended before the picture).
 static double clock_now(void)
 {
 	double t = s_clock;
 	if (s_has_audio && !s_audio_over) {
-		u16 seq = ndspChnGetWaveBufSeq(MOVIE_CH);
-		u32 pos = ndspChnGetSamplePos(MOVIE_CH);
+		u16 seq = snd_seq(MOVIE_CH);
+		u32 pos = snd_pos(MOVIE_CH);
 		for (int i = 0; i < NABUF; i++)
-			if (s_buf_used[i] && s_wbuf[i].sequence_id == seq &&
-			    (s_wbuf[i].status == NDSP_WBUF_PLAYING || s_wbuf[i].status == NDSP_WBUF_QUEUED)) {
+			if (s_buf_used[i] && s_wbuf[i].seq == seq &&
+			    (s_wbuf[i].status == SND_PLAYING || s_wbuf[i].status == SND_QUEUED)) {
 				t = (double)(s_buf_start[i] + pos) / s_rate;
 				break;
 			}
 		bool idle = s_audio_eof;
 		for (int i = 0; i < NABUF; i++)
-			if (s_wbuf[i].status == NDSP_WBUF_PLAYING || s_wbuf[i].status == NDSP_WBUF_QUEUED)
+			if (s_wbuf[i].status == SND_PLAYING || s_wbuf[i].status == SND_QUEUED)
 				idle = false;
 		if (idle) {
 			s_audio_over = true;
 			t = (double)s_queued / s_rate;
 			s_tick_from = t > s_clock ? t : s_clock;
-			s_tick_base = svcGetSystemTick();
+			s_tick_base = sys_time();
 		}
 	} else {
-		t = s_tick_from + (double)(svcGetSystemTick() - s_tick_base) / SYSCLOCK_ARM11;
+		t = s_tick_from + (double)(sys_time() - s_tick_base) / SYS_SECOND;
 	}
 	if (t > s_clock)
 		s_clock = t;
 	return s_clock;
 }
 
-static inline u32 morton(u32 x, u32 y)
+// The frame into a texture: BT.601 with the video (16..235) range
+static void convert(const Slot* s, Texture* t)
 {
-	return (x & 1) | (y & 1) << 1 | (x & 2) << 1 | (y & 2) << 2 | (x & 4) << 2 | (y & 4) << 3;
-}
-
-// CPU fallback with the layout Y2R's 8x8 block mode produces: tiles of 8x8 pixels in Z-order,
-// rows of TEX_W / 8 tiles, the picture's top row first. BT.601 with the video (16..235) range.
-static void cpu_convert(const Slot* s, u16* dst)
-{
+	u16* dst = (u16*)t->pixels;
 	for (int y = 0; y < s_h; y += 2)
 		for (int x = 0; x < s_w; x += 2) {
 			int cb = s->cb[(y / 2) * (s_w / 2) + x / 2] - 128;
@@ -577,40 +469,10 @@ static void cpu_convert(const Slot* s, u16* dst)
 					r = r < 0 ? 0 : r > 255 ? 255 : r;
 					g = g < 0 ? 0 : g > 255 ? 255 : g;
 					b = b < 0 ? 0 : b > 255 ? 255 : b;
-					u32 o = ((py >> 3) * (TEX_W >> 3) + (px >> 3)) * 64 + morton(px & 7, py & 7);
-					dst[o] = (u16)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3);
+					dst[py * TEX_W + px] = (u16)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3);
 				}
 		}
-	GSPGPU_FlushDataCache(dst, TEX_W * TEX_H * sizeof(u16));
-}
-
-static bool y2r_convert(const Slot* s, void* dst)
-{
-	Y2RU_ConversionParams p = {
-		.input_format = INPUT_YUV420_INDIV_8,
-		.output_format = OUTPUT_RGB_16_565,
-		.rotation = ROTATION_NONE,
-		.block_alignment = BLOCK_8_BY_8,
-		.input_line_width = s_w,
-		.input_lines = s_h,
-		.standard_coefficient = COEFFICIENT_ITU_R_BT_601_SCALING,   // MPEG-1 luma is 16..235
-		.alpha = 0xFF,
-	};
-	if (R_FAILED(Y2RU_SetConversionParams(&p)))
-		return false;
-	Y2RU_SetSendingY(s->y, s_w * s_h, s_w, 0);
-	Y2RU_SetSendingU(s->cb, s_w * s_h / 4, s_w / 2, 0);
-	Y2RU_SetSendingV(s->cr, s_w * s_h / 4, s_w / 2, 0);
-	// one unit is a row of 8x8 tiles; the gap skips the texture's columns right of the picture
-	Y2RU_SetReceiving(dst, s_w * s_h * 2, s_w * 8 * 2, (TEX_W - s_w) * 8 * 2);
-	svcClearEvent(s_y2r_event);
-	if (R_FAILED(Y2RU_StartConversion()))
-		return false;
-	if (svcWaitSynchronization(s_y2r_event, 100000000LL) != 0) {
-		Y2RU_StopConversion();
-		return false;
-	}
-	return true;
+	tex_changed(t);
 }
 
 // The next decoded frame into the texture not on screen, which then is.
@@ -618,13 +480,9 @@ static void show_next(void)
 {
 	const Slot* s = &s_slot[s_rd % s_nslot];
 	int back = s_front ^ 1;
-	u64 t0 = svcGetSystemTick();
-	bool ok = false;
-	if (s_y2r && !s_cpu_convert)
-		ok = y2r_convert(s, s_tex[back].data);
-	if (!ok)
-		cpu_convert(s, s_tex[back].data);
-	u64 d = svcGetSystemTick() - t0;
+	u64 t0 = sys_time();
+	convert(s, &s_tex[back]);
+	u64 d = sys_time() - t0;
 	s_conv_sum += d;
 	s_conv_n++;
 	if (d > s_conv_max)
@@ -640,21 +498,21 @@ bool movie_update(u32 down)
 {
 	if (!s_active)
 		return false;
-	if (down & (KEY_A | KEY_START)) {
+	if (down & (PAD_CROSS | PAD_START)) {
 		movie_stop();
 		return false;
 	}
 	if (!s_started) {
 		// a short head start for the decoders, so the first frames are not dropped
 		bool ready = (load_acq(&s_wr) >= 2 || s_vdone) && (s_abufs >= 2 || s_audio_eof);
-		ready = ready || svcGetSystemTick() - s_start_tick > SYSCLOCK_ARM11 / 2;
+		ready = ready || sys_time() - s_start_tick > SYS_SECOND / 2;
 		if (!ready)
 			return true;
 		s_started = true;
 		if (s_has_audio)
-			ndspChnSetPaused(MOVIE_CH, false);
+			snd_pause(MOVIE_CH, false);
 		else
-			s_tick_base = svcGetSystemTick(), s_tick_from = 0.0;
+			s_tick_base = sys_time(), s_tick_from = 0.0;
 	}
 	// the frame nearest to what the speaker plays when this one reaches the screen
 	double t = clock_now() + DISPLAY_LAG + 0.5 / s_fps;
@@ -684,58 +542,24 @@ bool movie_update(u32 down)
 	return true;
 }
 
-// The screen-filling quad's program and vertex state (movie_draw and the fades).
-static void bind_quad(void)
-{
-	C3D_Mtx ortho;
-	Mtx_OrthoTilt(&ortho, 0.0f, 400.0f, 0.0f, 240.0f, 0.0f, 1.0f, true);
-	C3D_BindProgram(&s_prog);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, &ortho);
-	C3D_AttrInfo* ai = C3D_GetAttrInfo();
-	AttrInfo_Init(ai);
-	AttrInfo_AddLoader(ai, 0, GPU_FLOAT, 2);     // position
-	AttrInfo_AddLoader(ai, 1, GPU_FLOAT, 2);     // texcoord
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, s_quad, sizeof(QuadVertex), 2, 0x10);
-	C3D_LightEnvBind(NULL);
-	C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
-	C3D_CullFace(GPU_CULL_NONE);
-	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-}
-
-// Black at alpha a over whatever the top screen's target holds (the fade out after a movie).
+// Black at alpha a over what the screen shows (the fade out after a movie).
 static void draw_black(float a)
 {
-	QuadVertex q[4] = { { 0, 240, 0, 0 }, { 0, 0, 0, 0 }, { 400, 240, 0, 0 }, { 400, 0, 0, 0 } };
-	memcpy(s_quad, q, sizeof q);
-	GSPGPU_FlushDataCache(s_quad, sizeof q);
-	bind_quad();
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvColor(env, (u32)(a * 255.0f) << 24);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_DrawArrays(GPU_TRIANGLE_STRIP, 0, 4);
+	gfx_2d();
+	gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, (u32)(a * 255.0f) << 24);
+	gfx_rect(0.0f, 0.0f, 400.0f, 240.0f, NULL);
 }
 
 static void draw_frame(float alpha);
 
 void movie_draw(void) { draw_frame(1.0f); }
 
-// The current frame; alpha below 1 lays it over what the target already holds (the fade in from
-// the game's last picture), without the noise.
+// The current frame; alpha below 1 lays it over what the screen shows (the fade in from the game's
+// last picture), without the noise.
 static void draw_frame(float alpha)
 {
 	if (!s_active || !s_have_frame)
 		return;
-	// one quad over the whole screen; outside the picture the texture is black (cleared texels on
-	// the right and bottom, the black border colour on the left and top)
-	// a half-size movie (Old 3DS profile) is drawn at twice its size, filtered
-#ifdef SH2_VITA
 	// The Enhanced Edition's FullscreenVideos (Auto, which plays as Fill): the picture at its own shape
 	// zoomed to fill the 16:9 display, what is past it cut off. movies.py's frames have square pixels;
 	// the 400 x 240 layout is 2.4 x 2.27 display pixels a unit.
@@ -746,65 +570,17 @@ static void draw_frame(float alpha)
 		H = 240.0f, W = 544.0f * s_w / s_h * (400.0f / 960.0f);
 	float x0 = (400.0f - W) * 0.5f, y0 = (240.0f - H) * 0.5f;
 	float u0 = (0.0f - x0) / W * s_w / TEX_W, u1 = (400.0f - x0) / W * s_w / TEX_W;
-	float v0 = 1.0f - (0.0f - y0) / H * s_h / TEX_H, v1 = 1.0f - (240.0f - y0) / H * s_h / TEX_H;
+	float v0 = (0.0f - y0) / H * s_h / TEX_H, v1 = (240.0f - y0) / H * s_h / TEX_H;
 	x0 = x0 > 0.0f ? x0 : 0.0f, y0 = y0 > 0.0f ? y0 : 0.0f;
-#else
-	int k = 1;
-	while ((k + 1) * s_w <= 400 && (k + 1) * s_h <= 240)
-		k++;
-	float x0 = (400 - k * s_w) / 2, y0 = (240 - k * s_h) / 2;
-	float u0 = -x0 / k / TEX_W, u1 = (400.0f - x0) / k / TEX_W;
-	// The start of texture memory (the picture's first row) is the top, near t = 1. A test pattern in
-	// Azahar showed screen line k sampling memory row k - 1 with the plain mapping, so it is nudged by
-	// one texel: lines 1..239 now show rows 1..239 exactly and line 0 samples a cleared (black) row.
-	float v0 = 1.0f + (y0 - 1.0f) / k / TEX_H, v1 = 1.0f - (241.0f - y0) / k / TEX_H;
-#endif
-	QuadVertex q[4] = {
-		{ 0.0f, 240.0f, u0, v0 }, { 0.0f, 0.0f, u0, v1 },
-		{ 400.0f, 240.0f, u1, v0 }, { 400.0f, 0.0f, u1, v1 },
-	};
-	memcpy(s_quad, q, sizeof q);
-	GSPGPU_FlushDataCache(s_quad, sizeof q);
-
-	bind_quad();
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	if (alpha < 1.0f) {
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
-		C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, 0, 0);
-		C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, 0, 0);
-		C3D_TexEnvColor(env, (u32)(alpha * 255.0f) << 24);
-	} else {
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-		C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, 0, 0);
-	}
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexBind(0, &s_tex[s_front]);
-	C3D_DrawArrays(GPU_TRIANGLE_STRIP, 0, 4);
-	// the Noise Effect over the picture (noise.c), y up as the quad above
+	gfx_2d();
+	gfx_blend(alpha < 1.0f ? GFX_ALPHA : GFX_OPAQUE);
+	gfx_material(GFX_RGB_TEX, GFX_A_COLOUR, (u32)(alpha * 255.0f) << 24);
+	gfx_texture(&s_tex[s_front]);
+	const float uv[4] = { u0, v0, u1, v1 };
+	gfx_rect(0.0f, 0.0f, 400.0f, 240.0f, uv);
+	// the Noise Effect over the picture (noise.c)
 	if (alpha >= 1.0f)
 		noise_draw_movie(x0, y0, 400.0f - x0, 240.0f - y0);
-}
-
-static void print_stats(void)
-{
-	// 40 columns on the bottom screen
-	printf("\x1b[2;2HMovie   %-10s %dx%d %d track%s  ", s_name, s_w, s_h, s_tracks, s_tracks == 1 ? "" : "s");
-	printf("\x1b[4;2Htime    %6.1f / %6.1f s      ", s_clock, s_duration);
-	printf("\x1b[6;2Hdecode  avg %5.2f  max %5.2f ms  ", s_dec_n ? ms(s_dec_sum) / s_dec_n : 0.0, ms(s_dec_max));
-	printf("\x1b[7;2H        over %.1f ms: %lu of %lu    ", 1000.0 / s_fps, (unsigned long)s_dec_over,
-	       (unsigned long)s_dec_n);
-	printf("\x1b[8;2H        core %d (id %d), copy %4.2f ms  ", s_core_req, s_core,
-	       s_dec_n ? ms(s_copy_sum) / s_dec_n : 0.0);
-	printf("\x1b[10;2H%-6s  avg %5.2f  max %5.2f ms  ", s_y2r && !s_cpu_convert ? "y2r" : "cpu",
-	       s_conv_n ? ms(s_conv_sum) / s_conv_n : 0.0, ms(s_conv_max));
-	printf("\x1b[11;2Haudio   %5.2f ms per %d samples%s  ", s_aud_n ? ms(s_aud_sum) / s_aud_n : 0.0, ABUF_SAMPLES,
-	       s_has_audio ? "" : " (off)");
-	printf("\x1b[13;2Hshown %-5lu dropped %-4lu queue %.1f/%lu  ", (unsigned long)s_shown, (unsigned long)s_dropped,
-	       s_updates ? (double)s_depth_sum / s_updates : 0.0, (unsigned long)s_nslot);
-	printf("\x1b[17;2Hlinear memory free %lu KB   ", (unsigned long)(linearSpaceFree() / 1024));
-	printf("\x1b[28;2HA / START: skip");
 }
 
 static bool s_skip_all;
@@ -828,14 +604,14 @@ static void music_step(void)
 {
 	if (!s_music || !s_hooks.tick)
 		return;
-	u64 now = svcGetSystemTick();
-	float dt = s_music_tick ? (float)(now - s_music_tick) / SYSCLOCK_ARM11 : 0.0f;
+	u64 now = sys_time();
+	float dt = s_music_tick ? (float)(now - s_music_tick) / SYS_SECOND : 0.0f;
 	s_music_tick = now;
 	s_hooks.tick(dt > 0.1f ? 0.1f : dt);
 }
 
 // Transitions (port/MOVIES.md, "Fades"): a movie no longer cuts in over the game. The game's last
-// picture stays in the top target (nothing clears it), and the movie's first frame is laid over it
+// picture stays on the view (nothing clears it), and the movie's first frame is laid over it
 // at a growing alpha, so the room fades into the movie's first picture (white for the Laura scenes,
 // black for most) before the movie's clock and sound start. After the movie, or when it is skipped,
 // its last picture fades to black the same way. Each frame blends over the last one, so the alpha
@@ -845,63 +621,52 @@ static void music_step(void)
 
 typedef void (*FadeDraw)(float a);
 
-// Runs one fade of `secs` drawing `draw` at each step's alpha; false when the app is closing. A
-// skip key during it ends it at once (skip true: the caller's movie stops too).
-static bool fade(float secs, FadeDraw draw, bool* skip)
+// Runs one fade of `secs` drawing `draw` at each step's alpha. A skip key during it ends it at once
+// (skip true: the caller's movie stops too).
+static void fade(float secs, FadeDraw draw, bool* skip)
 {
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	float prev = 0.0f;
 	while (prev < 1.0f) {
-		if (!aptMainLoop())
-			return false;
-		hidScanInput();
-		u32 kd = hidKeysDown(), kh = 0;
-		touchui_input(&kd, &kh);
-		if (skip && (kd & (KEY_A | KEY_START))) {
+		pad_read();
+		u32 kd = pad_down();
+		if (skip && (kd & (PAD_CROSS | PAD_START))) {
 			*skip = true;
-			return true;
+			return;
 		}
 		music_step();
-		float f = (float)(svcGetSystemTick() - t0) / SYSCLOCK_ARM11 / secs;
+		float f = (float)(sys_time() - t0) / SYS_SECOND / secs;
 		f = f > 1.0f ? 1.0f : f;
 		f = f * f * (3.0f - 2.0f * f);          // eased at both ends
 		float a = prev >= 1.0f ? 1.0f : (f - prev) / (1.0f - prev);
 		perf_crumb("movie frame");
-		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-		u32 transfer;
-		C3D_FrameDrawOn(supersample_shown(&transfer));   // no clear: blend over the last picture, where it is
+		gfx_begin();                     // no clear: blend over the last picture, where it is
 		draw(a > 1.0f ? 1.0f : a);
-		touchui_frame();
-		C3D_FrameEnd(0);
+		gfx_end();
 		prev = f;
 	}
-	return true;
 }
 
 static void fade_in_step(float a) { draw_frame(a); }
 
 // Waits (up to a second) for the first frame, shows it into the game's picture, then lets the movie
 // run from it: the clock starts on the first movie_update after this.
-static bool fade_in(void)
+static void fade_in(void)
 {
-	u64 t0 = svcGetSystemTick();
-	while (load_acq(&s_wr) < 1 && !s_vdone && svcGetSystemTick() - t0 < SYSCLOCK_ARM11) {
+	u64 t0 = sys_time();
+	while (load_acq(&s_wr) < 1 && !s_vdone && sys_time() - t0 < SYS_SECOND) {
 		music_step();
-		svcSleepThread(2000000);
+		sys_sleep(2000);
 	}
 	if (load_acq(&s_wr) < 1)
-		return aptMainLoop();
+		return;
 	show_next();                             // frame 0, on screen from the start
 	bool skip = false;
-	if (!fade(FADE_IN, fade_in_step, &skip))
-		return false;
+	fade(FADE_IN, fade_in_step, &skip);
 	if (skip)
 		movie_stop();                        // the loop then ends at once, into the fade out
-	s_start_tick = svcGetSystemTick();       // the decoders' head start counts from here
-	return true;
+	s_start_tick = sys_time();       // the decoders' head start counts from here
 }
-
-static bool fade_out(void) { return fade(FADE_OUT, draw_black, NULL); }
 
 bool movie_play(const char* name)
 {
@@ -910,92 +675,58 @@ bool movie_play(const char* name)
 	if (!movie_start(name))
 		return false;
 	s_plays++;
-#ifdef SH2_VITA
 	// The game start sound plays out over the movie's start: 0x4a2b30 and what it calls touch no other
 	// sound (see below), so it stays out of the channels held here.
 	int keep_ch = sfx_channel(SFX_GAME_START);
-#else
-	// The title's game start sound (main.c) belongs to the title: when New Game goes straight into
-	// the opening movie it ends there instead of resuming mid-sound a minute later.
-	sfx_stop(SFX_GAME_START);
-	int keep_ch = -1;
-#endif
 	// The game decides whether its music goes on (the PC: every movie but gero.sfd, in the game).
 	s_music = s_hooks.begin && s_hooks.begin(name);
 	s_music_tick = 0;
 	// Music and effects stop for the movie: their channels are paused (nothing refills them while
 	// this loop runs) and continue afterwards from where they were.
-	bool paused[24] = { false };
-#ifdef SH2_VITA
+	bool paused[SND_CHANNELS] = { false };
 	// The PC doesn't stop the music for a movie: its caller (0x4a2b30, from the stage programs
 	// such as EvProgPrologueInToilet) and what it calls (0x43ddb0, 0x43dd30 Movie_BinkPlay,
 	// 0x43dde0) touch no other sound. Music and voices keep playing (their reader threads refill
-	// them on their own). The effects channels (sfx.c, 8..23) are still held as the 3DS port holds
-	// them, which is the port's, not checked against the PC's per-frame movie code.
-	if (s_ndsp)
-		for (int ch = 8; ch < 24; ch++)
-#else
-	if (s_ndsp)
-		for (int ch = 0; ch < 24; ch++)
-#endif
-			if (ch != MOVIE_CH && ch != keep_ch && !(s_music && ch == 0) && !ndspChnIsPaused(ch)) {
-				ndspChnSetPaused(ch, true);
+	// them on their own). The effects channels (sfx.c, 8..23) are still held, which is
+	// the port's own, not checked against the PC's per-frame movie code.
+	if (s_sound)
+		for (int ch = 8; ch < SND_CHANNELS; ch++)
+			if (ch != MOVIE_CH && ch != keep_ch && !(s_music && ch == 0) && !snd_paused(ch)) {
+				snd_pause(ch, true);
 				paused[ch] = true;
 			}
-	consoleClear();
-	touchui_movie(true);
-#ifdef SH2_VITA
-	// The picture is chosen by the audio clock, which steps every 21 ms (ndsp.c's grain). At the game's
+	// The picture is chosen by the audio clock, which steps every 21 ms (snd.c's grain). At the game's
 	// 30 fps beat a 29.97 fps movie then finds no new frame on one beat and two on the next, and drops
 	// one: about 19 new frames a second in vita_log.txt. Checking at every refresh keeps them all.
-	float fps_was = C3D_FrameRate(60.0f);
-#endif
-	bool alive = fade_in();
-	u32 frame = 0;
-	while (alive && (alive = aptMainLoop())) {
-		hidScanInput();
-		u32 kd = hidKeysDown(), kh = 0;
-		touchui_input(&kd, &kh);        // the touch screen's Skip button
+	float fps_was = gfx_fps(60.0f);
+	fade_in();
+	for (;;) {
+		pad_read();
+		u32 kd = pad_down();
 		music_step();
 		if (!movie_update(kd))
 			break;
 		perf_crumb("movie frame");
-		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-		supersample_target(false);         // movies go to the screen's own target
-		C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, 0x000000FF, 0);
-		C3D_FrameDrawOn(s_top);
+		gfx_begin();
+		gfx_clear(0xff000000);
 		movie_draw();
 		if (s_hooks.overlay)
 			s_hooks.overlay(name, s_front_idx);      // the subtitles
-		touchui_frame();
-		C3D_FrameEnd(0);
-		if ((frame++ % 15) == 0)
-			print_stats();
-		// every frame: lets a screenshot tell which frame the player thinks is up, and when
-		printf("\x1b[15;2Hframe %5lu at %8.3f s  ", (unsigned long)s_front_idx, s_clock);
+		gfx_end();
 	}
 	movie_stop();
-	if (alive)
-		alive = fade_out();
-#ifdef SH2_VITA
-	C3D_FrameRate(fps_was);
-#endif
-	touchui_movie(false);
-	for (int ch = 0; ch < 24; ch++)
+	fade(FADE_OUT, draw_black, NULL);
+	gfx_fps(fps_was);
+	for (int ch = 0; ch < SND_CHANNELS; ch++)
 		if (paused[ch])
-			ndspChnSetPaused(ch, false);
+			snd_pause(ch, false);
 	s_music = false;
 	if (s_hooks.end)
 		s_hooks.end(name);
-	consoleClear();
-	if (alive) {
-		// black while the caller loads what comes next, instead of the last movie frame
-		perf_crumb("movie frame");
-		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-		supersample_target(false);         // movies go to the screen's own target
-		C3D_RenderTargetClear(s_top, C3D_CLEAR_ALL, 0x000000FF, 0);
-		C3D_FrameDrawOn(s_top);
-		C3D_FrameEnd(0);
-	}
-	return alive;
+	// black while the caller loads what comes next, instead of the last movie frame
+	perf_crumb("movie frame");
+	gfx_begin();
+	gfx_clear(0xff000000);
+	gfx_end();
+	return true;
 }

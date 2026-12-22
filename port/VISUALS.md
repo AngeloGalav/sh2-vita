@@ -1,5 +1,8 @@
 # Visuals
 
+*sh23ds's notes on the 3DS's picture. The Vita has no supersampling and no Picture filter: it draws at its own
+960 x 544 (`vita/README.md`). The Enhanced Edition packs and the PC's renderer are described here for both.*
+
 What the top screen shows next to the PC game, what was changed to bring it closer, and what comes
 next, each with its cost on the GPU. The rule from `PERFORMANCE.md` holds here too: nothing may cost
 frames. A change either costs nothing measurable or runs only while the frame has the time for it.

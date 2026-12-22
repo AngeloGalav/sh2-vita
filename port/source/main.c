@@ -1,20 +1,16 @@
-// sh23ds: Silent Hill 2 (PC Director's Cut) on the New 3DS, from the user's own converted data.
+// sh2-vita: Silent Hill 2 (PC Director's Cut) on the PS Vita, from the user's own converted data.
 //
-// Title: D-pad choose, A select, START exit.
-// Game: circle pad walk/turn, B run, A check / open / next message, X flashlight, START title,
-// R (hold) ready the weapon and A attack (stomps a downed enemy at James' feet), L next weapon.
-// Room viewer (debug): D-pad left/right room, up/down area, SELECT camera mode (orbit / fly /
-// player), circle pad move, C-stick or Y/A/X/B look, L/R down/up, START title.
-#include <3ds.h>
-#include "gpusync.h"
-#include <citro3d.h>
+// The buttons in play are the player's (controls.c). Room viewer (debug): left / right room, up / down
+// area, SELECT camera mode (orbit / fly / player), the left stick moves, the right one looks, START title.
+#include "vita/gfx.h"
+#include "vita/snd.h"
 #include <dirent.h>
 #include <math.h>
 #include <stddef.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <tex3ds.h>
 #include <malloc.h>
 #include "audio.h"
 #include "sfx.h"
@@ -34,7 +30,6 @@
 #include "savescreen.h"
 #include "nodata.h"
 #include "noise.h"
-#include "picture.h"
 #include "blood.h"
 #include "boat.h"
 #include "mist.h"
@@ -42,28 +37,21 @@
 #include "lensflare.h"
 #include "water.h"
 #include "gameover.h"
-#include "itemview.h"
 #include "titlemenu.h"
 #include "pausemenu.h"
 #include "optmenu.h"
 #include "setup.h"
 #include "stagemdl.h"
 #include "stagewalls.h"
-#include "touchui.h"
+#include "lists.h"
 #include "itemmenu.h"
 #include "controls.h"
 #include "move.h"
 #include "chrlight.h"
 #include "shadow.h"
-#include "stereo.h"
-#include "supersample.h"
-#include "gpucost.h"
-#include "quality.h"
-#include "sdsim.h"
 #include "areaidx.h"
 #include "stream.h"
 #include "perf.h"
-#include "profile.h"
 #include "gamecam.h"
 #include "tpcam.h"
 #include "camray.h"
@@ -75,25 +63,11 @@ extern u32 camray_stat[4];   // camray.c: the rays' work, for debug.txt "tpcam"
 #include "prog.h"
 #include "room.h"
 #include "movsubs.h"
-#include "skin_shbin.h"
-#include "world_shbin.h"
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
-#define CLEAR_COLOR 0x202428FF
+#define PACK_DIR DATA_DIR
+#define CLEAR_COLOR 0xFF282420         // ABGR, the viewer's
 #define MAX_AREAS 32
 #define MAX_ROOMS 128
-
-#define DISPLAY_TRANSFER_FLAGS \
-	(GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) | \
-	GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) | \
-	GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO))
-
-static DVLB_s* s_dvlb;
-static shaderProgram_s s_prog;
-static int s_uProjection, s_uModelView;
-static DVLB_s* s_skin_dvlb;
-static shaderProgram_s s_skin_prog;
-static int s_uSkinProjection, s_uSkinModelView, s_uBones;
 
 // Player (James)
 static Character s_james;
@@ -116,33 +90,28 @@ static bool s_have_col;
 static int s_autotest;                // debug.txt "autotest" (autotest_frame)
 static int s_debug_itemget[8], s_debug_nitemget;   // debug.txt "itemget <id>": ItemGet before "results"
 static int s_debug_results;           // debug.txt "results 1": the results screen right after start (2: Born From a Wish)
-static bool s_msg_top;                // options.txt "messagestop": messages and subtitles on the top screen
 static Options s_opt;                 // options.txt, edited by the options screens (optmenu.c)
 static char s_status[160];
-static int s_render_mode;
-// The console test of the map's drawing (SELECT + L in play): each mode takes one part away, so a
-// console shows which one draws the lines along the ground's triangle edges (Azahar shows none)
+static int s_render_mode;             // 0 textured, 1 flat colour per group, 2 vertex colour only
+// The console test of the map's drawing (Options, Debug): each mode takes one part away, so a
+// console shows which one draws what is wrong
 #define MAP_TESTS 7
 static int s_map_test;
 static const char* const MAP_TEST_NAME[MAP_TESTS] = {
 	"normal", "nearest filtering", "no texture", "no flashlight stage", "no fog", "flat colour, no fog",
 	"this room only",
-};   // 0 textured, 1 flat color per group, 2 vertex color only, 3 texture test
+};
 static int s_only_batch = -1;   // debug: draw just this batch
 static bool s_opaque_only;      // debug (X in orbit mode)
 static float s_orbit_speed = 0.01f;
-static int s_depth_variant;     // debug (Y in orbit mode): 0 GREATER/clear 0, 1 LESS/clear max, 2 ALWAYS
-static void* s_testquad;    // linear memory, 6 ROOM_VERTEX_SIZE vertices
 
 enum { CAM_ORBIT, CAM_FLY, CAM_PLAYER, CAM_MODES };
 enum { ST_TITLE, ST_GAME, ST_VIEWER };
 static int s_state = ST_TITLE;
 static int s_spawn_stage;        // debug.txt "stage": overrides the spawn map's stage
-static bool s_is_new3ds;
 static float s_title_t;          // seconds on the title screen
-static C3D_Tex s_title_tex;
+static Texture s_title_tex;
 static bool s_have_title;
-static void* s_titlequad;        // linear memory, 6 ROOM_VERTEX_SIZE vertices
 typedef struct {
 	int mode;
 	float eye[3], yaw, pitch, orbit;
@@ -169,9 +138,7 @@ static bool s_debug_hud;
 static bool s_dbg_txt_hud;       // debug.txt's debughud (the Debug tab's row is the other way on)
 static int s_dbg_txt_shadow;      // debug.txt's shadowdebug
 #define SAVE_PATH PACK_DIR "/save.dat"
-static void* s_fadequad;         // linear memory, 6 ROOM_VERTEX_SIZE vertices
 static char s_panel[512];        // stage program panel (choices, puzzles), empty when none
-bool app_closing;                    // gpusync.h
 static bool s_pt_shot, s_pt_quit;   // playtest driver: dump this frame, leave the main loop
 static bool s_free_voice;        // demo_voice_free's track is playing (its subtitles show)
 static int s_use_item;           // item chosen with "use" in the inventory, for the next event check
@@ -225,7 +192,7 @@ static void list_rooms(void)
 		}
 		free(text);
 	} else {
-		FILE* f = fopen(path, "r");
+		FILE* f = sys_open(path, "r");
 		if (!f)
 			return;
 		char line[64];
@@ -247,7 +214,7 @@ static void list_rooms(void)
 // room (s_cur) is the one James stands in; it gives the light record and footstep materials.
 
 #define MAX_NB 4
-// how near a touching tile has to be to load, and how many stay resident: profile.c (quality level)
+#define TILE_DISTANCE 7000.0f    // how near a touching tile has to be to load
 
 // The blocks of the open areas' grids, and the indoor maps the PC loads. 0x494ef0 finds the block of a cell in one table per area
 // (0x88e568 ca, 0x88e5c8 cb, 0x88e6a8 cc, 0x88e7d8 and 0x88e7f0 cd) and the PC loads only those
@@ -299,7 +266,7 @@ static void room_bounds_load(void)
 		char path[192];
 		snprintf(path, sizeof path, PACK_DIR "/bg/%.7s/%.15s.s3m", s_areas[s_area], s_rooms[i]);
 		memset(s_room_bb[i], 0, sizeof s_room_bb[i]);
-		FILE* f = fopen(path, "rb");
+		FILE* f = sys_open(path, "rb");
 		if (!f)
 			continue;
 		if (fseek(f, 8, SEEK_SET) || fread(s_room_bb[i], sizeof s_room_bb[i], 1, f) != 1)
@@ -362,9 +329,9 @@ static void neighbour_free(int k)
 	s_nnb--;
 }
 
-// Tiles dropped while walking wait here until the next C3D_FrameBegin has waited for the GPU,
-// which may still be drawing the last frame with them. Freeing them at once meant a C3D_FrameSync
-// in the middle of the update, 13 ms of waiting and a dropped frame (port/PERFORMANCE.md). The
+// Tiles dropped while walking wait here until the next gfx_begin has waited for the GPU,
+// which may still be drawing the last frame with them. Freeing them at once meant a wait
+// in the middle of the update, 13 ms of it and a dropped frame (port/PERFORMANCE.md). The
 // texture cache trim waits with them, since it would delete their textures too.
 static Room s_dead[MAX_NB];
 static Collision s_dead_col[MAX_NB];
@@ -374,7 +341,7 @@ static bool s_keep_due;
 static void neighbour_retire(int k)
 {
 	if (s_ndead == MAX_NB) {             // cannot happen with MAX_NB tiles, but stay safe
-		gpu_sync();
+		gfx_finish();
 		neighbour_free(k);
 		return;
 	}
@@ -386,7 +353,7 @@ static void neighbour_retire(int k)
 	s_nnb--;
 }
 
-// Right after the game's C3D_FrameBegin (SYNCDRAW: the previous frame is done).
+// Right after the game's gfx_begin (the previous frame is done).
 static void neighbours_reap(void)
 {
 	while (s_ndead) {
@@ -412,7 +379,7 @@ static void neighbours_clear(void)
 		s_join_warm = false;
 	}
 	if (s_nnb || s_ndead)
-		gpu_sync();     // the GPU may still be reading them
+		gfx_finish();     // the GPU may still be reading them
 	while (s_nnb)
 		neighbour_free(s_nnb - 1);
 	neighbours_reap();
@@ -436,7 +403,7 @@ static bool neighbour_add_job(StreamJob* j, const int* want, int nwant)
 	bool wanted = neighbour_job_wanted(j, want, nwant), listed = wanted;
 	char err[128];
 	int k = s_nnb;
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	if (!wanted || !listed || !j->s3m ||
 	    !room_load_mem(&s_nb[k], PACK_DIR, j->area, j->name, j->s3m, j->s3m_size, j->tex, j->ntex, err, sizeof err)) {
 		if (wanted && listed)
@@ -451,7 +418,7 @@ static bool neighbour_add_job(StreamJob* j, const int* want, int nwant)
 	s_nb_idx[k] = j->key;
 	s_nnb++;
 	perf_event(j->name, "tile joined: read %.1f ms on the reader thread, %d textures; %.1f ms on the main loop, %.0f away",
-	           perf_ms(j->read_ticks), j->ntex, perf_ms(svcGetSystemTick() - t0), room_dist(j->key, s_px, s_pz));
+	           perf_ms(j->read_ticks), j->ntex, perf_ms(sys_time() - t0), room_dist(j->key, s_px, s_pz));
 	stream_release(j);
 	return true;
 }
@@ -464,12 +431,12 @@ static bool s_async_arrival;         // set by apply_warp around its room load
 static bool s_arrival;               // tiles of the last warp still on their way
 static float s_arrival_t;
 static int s_tiles_missing;          // wanted touching tiles that are not resident yet
-#define ARRIVAL_MAX 6.0f             // 3 s was too short for a slow card (PERFORMANCE.md, Slow SD cards)
+#define ARRIVAL_MAX 6.0f             // 3 s was too short for a slow card (PERFORMANCE.md, Slow memory card)
 #define READ_AHEAD_MAX 6.0f
 
 // Loads the touching tiles near James and drops the far ones. Returns true when the set changed.
 // sync: read the files now (room loads); otherwise the reader thread fetches them and they join a
-// few frames later, so walking never waits for the SD card.
+// few frames later, so walking never waits for the memory card.
 static bool stream_update_ex(bool sync)
 {
 	if (s_state != ST_GAME || !s_loaded)
@@ -482,10 +449,10 @@ static bool stream_update_ex(bool sync)
 		if (!room_is_block(j))
 			continue;                    // not a block of the grid (ca02, cb90, cb99)
 		float d = room_dist(j, s_px, s_pz);
-		if (d > quality()->tile_distance)   // quality.h (profile.c sets it)
+		if (d > TILE_DISTANCE)
 			continue;
-		int k = nwant < profile_max_neighbours() ? nwant++ : -1;
-		if (k < 0) {              // keep the nearest few (4 on the high quality level, profile.c)
+		int k = nwant < MAX_NB ? nwant++ : -1;
+		if (k < 0) {              // keep the nearest few
 			int far = 0;
 			for (int i = 1; i < nwant; i++)
 				if (wdist[i] > wdist[far]) far = i;
@@ -501,14 +468,14 @@ static bool stream_update_ex(bool sync)
 		for (int i = 0; i < nwant; i++)
 			keep |= want[i] == s_nb_idx[k];
 		if (!keep) {
-			neighbour_retire(k);         // freed after the next C3D_FrameBegin
+			neighbour_retire(k);         // freed after the next gfx_begin
 			changed = true;
 		}
 	}
 	if (!sync) {
 		// A tile's textures go into the cache first, about 2 ms of them a frame, and its geometry
 		// joins in the frame after the last one, so no single frame takes all of a tile.
-		u64 t0 = svcGetSystemTick();
+		u64 t0 = sys_time();
 		while (s_join || (s_join = stream_take()) != NULL) {
 			if (!neighbour_job_wanted(s_join, want, nwant) || !s_join->s3m) {
 				neighbour_add_job(s_join, want, nwant);   // hands it back
@@ -517,7 +484,7 @@ static bool stream_update_ex(bool sync)
 			}
 			if (!s_join_warm) {
 				s_join_warm = room_tex_warm(PACK_DIR, s_join->area, s_join->tex, s_join->ntex,
-				                            t0 + SYSCLOCK_ARM11 / 500);
+				                            t0 + SYS_SECOND / 500);
 				break;                   // the geometry in a frame of its own
 			}
 			changed |= neighbour_add_job(s_join, want, nwant);
@@ -540,21 +507,21 @@ static bool stream_update_ex(bool sync)
 		}
 		char err[128], cpath[192];
 		int k = s_nnb;
-		u64 t0 = svcGetSystemTick();
+		u64 t0 = sys_time();
 		if (!room_load(&s_nb[k], PACK_DIR, s_areas[s_area], s_rooms[want[i]], err, sizeof err))
 			continue;
 		snprintf(cpath, sizeof cpath, PACK_DIR "/bg/%.7s/%.15s.s3l", s_areas[s_area], s_rooms[want[i]]);
 		col_load(&s_nb_col[k], cpath);
-		perf_event(s_rooms[want[i]], "tile loaded on the main loop: %.1f ms", perf_ms(svcGetSystemTick() - t0));
+		perf_event(s_rooms[want[i]], "tile loaded on the main loop: %.1f ms", perf_ms(sys_time() - t0));
 		s_nb_idx[k] = want[i];
 		s_nnb++;
 		changed = true;
 	}
 	if (changed) {
-		u64 t0 = svcGetSystemTick();
+		u64 t0 = sys_time();
 		collision_rebuild();
 		perf_part("col", t0);
-		t0 = svcGetSystemTick();
+		t0 = sys_time();
 		if (s_ndead)
 			s_keep_due = true;           // with the dropped tiles, after the GPU is done
 		else
@@ -582,10 +549,10 @@ static void primary_update(void)
 		int idx = s_room;
 		s_room = s_nb_idx[k], s_nb_idx[k] = idx;
 		snprintf(s_status, sizeof s_status, "%s/%s", s_areas[s_area], s_rooms[s_room]);
-		u64 t0 = svcGetSystemTick();
+		u64 t0 = sys_time();
 		sfx_floor_load(s_rooms[s_room]);
 		perf_part("floor", t0);
-		t0 = svcGetSystemTick();
+		t0 = sys_time();
 		env_room_changed();
 		perf_part("env", t0);
 		stream_update_ex(s_stream_sync);   // the new far side comes in through the reader thread
@@ -629,7 +596,7 @@ static void load_current(void)
 	neighbours_clear();
 	stream_flush(s_nareas ? s_areas[s_area] : "");
 	if (s_loaded) {
-		gpu_sync();     // the GPU may still be reading the old buffers
+		gfx_finish();     // the GPU may still be reading the old buffers
 		room_free(&s_cur);
 		s_loaded = false;
 	}
@@ -644,12 +611,12 @@ static void load_current(void)
 	}
 	char cpath[160];
 	snprintf(cpath, sizeof cpath, PACK_DIR "/bg/%s/%s.s3l", s_areas[s_area], s_rooms[s_room]);
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	// the files the reader thread fetched while the door faded out (warp_prefetch), if any
 	StreamJob* pre = stream_take_named(s_areas[s_area], s_rooms[s_room]);
 	stream_drop_prefetch();
 	perf_part("ld_wait", t0);
-	t0 = svcGetSystemTick();
+	t0 = sys_time();
 	col_free(&s_col_room);
 	if (pre && pre->s3l)
 		col_load_mem(&s_col_room, pre->s3l, pre->s3l_size);
@@ -662,7 +629,7 @@ static void load_current(void)
 	}
 	sfx_floor_load(s_rooms[s_room]);
 	perf_part("ld_col", t0);
-	t0 = svcGetSystemTick();
+	t0 = sys_time();
 	if (pre && pre->s3m) {
 		s_loaded = room_load_mem(&s_cur, PACK_DIR, s_areas[s_area], s_rooms[s_room], pre->s3m, pre->s3m_size,
 		                         pre->tex, pre->ntex, err, sizeof err);
@@ -676,7 +643,7 @@ static void load_current(void)
 	if (s_loaded) {
 		snprintf(s_status, sizeof s_status, "%s/%s", s_areas[s_area], s_rooms[s_room]);
 		camera_reset();
-		t0 = svcGetSystemTick();
+		t0 = sys_time();
 		// touching tiles of open areas, before enemies are placed on them; after a door warp they
 		// come in behind the black screen instead (s_arrival)
 		bool async = s_async_arrival && !s_stream_sync;
@@ -687,7 +654,7 @@ static void load_current(void)
 			s_arrival_t = 0.0f;
 		}
 		perf_part("ld_tiles", t0);
-		t0 = svcGetSystemTick();
+		t0 = sys_time();
 		enemy_james_at(s_px, s_pz);
 		enemy_room_enter(ev_stage(), s_have_col ? &s_col : NULL);
 		blood_clear();
@@ -695,10 +662,10 @@ static void load_current(void)
 		roomfx_room_loaded();     // 0x401480 -> 0x4c71b0: the room's effects start again
 		water_reset();            // and the room's water (water.c)
 		perf_part("ld_enemy", t0);
-		t0 = svcGetSystemTick();
+		t0 = sys_time();
 		gamecam_load_area(PACK_DIR, s_areas[s_area], (const char (*)[16])s_rooms, s_nrooms);
 		perf_part("ld_cam", t0);
-		t0 = svcGetSystemTick();
+		t0 = sys_time();
 		env_room_changed();
 		perf_part("ld_env", t0);
 		mem_log(s_status);
@@ -711,9 +678,7 @@ static void load_current(void)
 		}
 	} else {
 		snprintf(s_status, sizeof s_status, "%s", err);
-#ifdef SH2_VITA
-		vita_log("room %s/%s not loaded: %s", s_areas[s_area], s_rooms[s_room], err);
-#endif
+		sys_log("room %s/%s not loaded: %s", s_areas[s_area], s_rooms[s_room], err);
 	}
 }
 
@@ -728,7 +693,7 @@ static bool goto_map(const char* map, bool keep_player)
 		return false;
 	if (area != s_area) {
 		s_area = area;
-		u64 t0 = svcGetSystemTick();
+		u64 t0 = sys_time();
 		list_rooms();
 		perf_part("ld_list", t0);
 	}
@@ -768,7 +733,7 @@ static bool message_update(u32 down)
 {
 	if (!s_msg_page)
 		return false;
-	if (down & KEY_A) {
+	if (down & PAD_CROSS) {
 		const char* next = strchr(s_msg_page, '\f');
 		show_message(next ? next + 1 : NULL);
 		if (!s_msg_page && s_save_after_msg) {
@@ -862,7 +827,7 @@ static void warp_area_tile(void)
 	char path[96], line[32];
 	bool found = false;
 	snprintf(path, sizeof path, PACK_DIR "/bg/%s/rooms.txt", f);
-	FILE* rf = fopen(path, "r");
+	FILE* rf = sys_open(path, "r");
 	if (!rf)
 		return;
 	while (fgets(line, sizeof line, rf)) {
@@ -870,7 +835,7 @@ static void warp_area_tile(void)
 		if (!block_in_grid(f, line))
 			continue;
 		snprintf(path, sizeof path, PACK_DIR "/bg/%s/%.15s.s3m", f, line);
-		FILE* mf = fopen(path, "rb");
+		FILE* mf = sys_open(path, "rb");
 		float bb[6];
 		bool ok = mf && fseek(mf, 8, SEEK_SET) == 0 && fread(bb, sizeof bb, 1, mf) == 1;
 		if (mf)
@@ -902,7 +867,7 @@ static void apply_warp(void)
 {
 	s_gamecam_reset = true;
 	s_async_arrival = true;
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	if (s_warp.stage != ev_stage())
 		ev_load_stage(s_warp.stage);
 	perf_crumb("door: stage loaded");
@@ -942,7 +907,7 @@ static void apply_warp(void)
 		for (int i = 0; i < s_nnb; i++)
 			camray_warm(&s_nb[i]);
 	}
-	u64 ts = svcGetSystemTick();
+	u64 ts = sys_time();
 	stagemdl_preload(ev_stage(), s_px, s_pz);   // the placed models in range, behind the fade
 	perf_part("ld_stagemdl", ts);
 	stream_drop_files();                 // read ahead for enemies that did not come after all
@@ -964,7 +929,7 @@ static void memtest_step(u32 frame)
 		{ 40, "rr49", -130000, 59250, 0 },
 	};
 	// one step 150 frames after the last door is through (fade, read ahead and arrival), so a slow
-	// SD card (debug.txt "sdthrottle") does not stack the warps
+	// memory card (debug.txt "sdthrottle") does not stack the warps
 	static u32 s_next = 120;
 	if (s_memtest <= 0 || s_state != ST_GAME)
 		return;
@@ -989,15 +954,9 @@ static void memtest_step(u32 frame)
 	s_warp_pending = true;
 }
 
-// ---------------------------------------------------------------- inventory (bottom screen)
+// ---------------------------------------------------------------- the item screen (itemmenu.c)
 
 static bool s_inv_open;
-static int s_inv_sel;
-static int s_inv_mark[2];        // items marked with R to combine with the next one (0 = none)
-static bool s_inv_dirty;
-static int s_inv_examined;       // the item whose text shows on the top screen (X), 0 none
-static C3D_Tex* s_inv_tex;       // this frame's item model (itemview_render), NULL none
-static u64 s_inv_tick;           // when the chosen item came up: its model turns from there
 
 static int inv_list(int* items, int max)
 {
@@ -1028,15 +987,13 @@ static void heal_item(int item)
 }
 
 // Y opens and closes the item list; D-pad picks, A examines (the game's own description).
-// The item list's "Use" (the touch menu calls it too): item alone, or with up to two marked items
+// The item screen's Use: item alone, or with up to two marked items
 // (0 = none) as the PC's "Combine" (0x46a790 / 0x49ea00): the combination's result id is used like
 // an item by the next event check (trigger kinds 5, 6, 10), or "There's no use for just this." when
 // the items do not combine. Closes the list.
 static void inventory_use(int item, int mark0, int mark1)
 {
 	s_inv_open = false;
-	s_inv_dirty = true;
-	s_inv_mark[0] = s_inv_mark[1] = 0;
 	if (mark0 || mark1) {
 		int combo = ev_combine(item, mark0, mark1);
 		if (combo)
@@ -1050,12 +1007,11 @@ static void inventory_use(int item, int mark0, int mark1)
 	}
 }
 
-#ifdef SH2_VITA
 // The PC's item screen (itemmenu.c): what it asks of the rest of the game
 static void open_map(void);
 static void open_memos(void);
 static void options_open(void);
-static bool s_paused, s_pause_dirty, s_flash_on;
+static bool s_paused, s_flash_on;
 static int s_inv_last;
 
 static void ui_fade_in(float sec);
@@ -1065,7 +1021,6 @@ static void (*s_im_then)(void);
 static void im_closed(void)
 {
 	s_inv_open = false;
-	s_inv_dirty = true;
 	if (s_im_then)
 		s_im_then();
 	s_im_then = NULL;
@@ -1114,7 +1069,6 @@ static void im_reload(int it) { combat_reload_item(it); }
 static void im_options(void)         // comes back to the pause menu, as its Options row does
 {
 	s_paused = true;
-	s_pause_dirty = true;
 	options_open();
 }
 static void im_memos(void)
@@ -1123,185 +1077,44 @@ static void im_memos(void)
 		open_memos();
 }
 static const ItemMenuHost s_im_host = { im_use, im_power, im_power_on, im_reload, im_leave, im_options, im_memos, open_map, im_read };
-#endif
 
 static bool inventory_update(u32 down)
 {
-#ifdef SH2_VITA
 	if (s_inv_open) {
 		if (!ui_fading_out())
-			itemmenu_update(down, hidKeysHeld());
+			itemmenu_update(down, pad_held());
 		return true;
 	}
-#endif
 	if (s_reading) {                     // back to the item screen once the text is closed
 		if (s_msg_page)
 			return false;
 		s_reading = false;
 		host_picture(NULL);
-		down |= KEY_Y;
+		down |= PAD_SQUARE;
 	}
-	if (!s_inv_open) {
-		if (down & KEY_Y) {
-			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
-			s_inv_open = true;
-			s_inv_sel = 0;
-			s_inv_examined = 0;
-			s_inv_mark[0] = s_inv_mark[1] = 0;
-			s_inv_dirty = true;
-#ifdef SH2_VITA
-			// a file saved before the two were given (0x49e980) gets them here
-			if (prog_chapter() == 0) {
-				if (ev_item_count(20) <= 0)
-					ev_give_item(20, 1);
-				if (ev_item_count(21) <= 0)
-					ev_give_item(21, 1);
-			}
-			itemmenu_init(PACK_DIR, prog_chapter());
-			itemmenu_open(&s_im_host, s_inv_last);
-			ui_fade_in(0.5f);            // 0x475b80: black, then in over half a second, 0x4ee620(4, 0.5)
-#endif
-		}
-		return false;
-	}
-	int items[64];
-	int n = inv_list(items, 64);
-	if (down & (KEY_Y | KEY_B)) {
-		sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
-		s_inv_open = false;
-		s_inv_dirty = true;
-		return true;
-	}
-	if (n && (down & (KEY_DUP | KEY_DDOWN))) {
-		s_inv_sel = (s_inv_sel + (down & KEY_DDOWN ? 1 : n - 1)) % n;
-		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-		s_inv_dirty = true;
-	}
-	if (n && s_inv_sel >= n)
-		s_inv_sel = n - 1;
-	static int shown;
-	if (n && items[s_inv_sel] != shown) {
-		shown = items[s_inv_sel];        // another item chosen (on either screen): its own turn, no text
-		s_inv_tick = svcGetSystemTick();
-		if (s_inv_examined != shown)
-			s_inv_examined = 0;
-	}
-	if (n && (down & KEY_X)) {
-		// the item's text under its model on the top screen (port/UI.md); the item screen stays
-		prog_score_examine(items[s_inv_sel]);
-		s_inv_examined = items[s_inv_sel];
+	if (down & PAD_SQUARE) {
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
-	}
-	if (n && (down & KEY_R)) {
-		// "Combine" (PC item screen 0x46a790): R marks up to two items, A then uses them together
-		int it = items[s_inv_sel];
-		if (s_inv_mark[0] == it || s_inv_mark[1] == it)
-			s_inv_mark[s_inv_mark[0] == it ? 0 : 1] = 0;
-		else if (!s_inv_mark[0] || !s_inv_mark[1])
-			s_inv_mark[s_inv_mark[0] ? 1 : 0] = it;
-		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-		s_inv_dirty = true;
-	}
-	if (n && (down & KEY_A)) {
-		int it = items[s_inv_sel];
-		inventory_use(it, s_inv_mark[0] == it ? 0 : s_inv_mark[0], s_inv_mark[1] == it ? 0 : s_inv_mark[1]);
-	}
-	return true;
-}
-
-static void inventory_draw(void)
-{
-	if (!s_inv_dirty)
-		return;
-	s_inv_dirty = false;
-	if (!s_inv_open) {
-		s_msg_dirty = true;      // give the message box its rows back
-		touchui_menu_close(TOUI_ITEMS);
-		return;
-	}
-#ifdef SH2_VITA
-	return;                      // drawn on the game screen (inventory_draw_top)
-#endif
-	int items[64];
-	int n = inv_list(items, 64);
-	{
-		static char rowtext[64][48];
-		const char* rows[64];
-		int k = n < 64 ? n : 64;
-		for (int i = 0; i < k; i++) {
-			const char* name = ev_item_name(items[i]);
-			snprintf(rowtext[i], sizeof rowtext[i], "%s", name ? name : "?");
-			char* nl = strchr(rowtext[i], '\n');
-			if (nl)
-				*nl = 0;
-			if (ev_item_count(items[i]) > 1)
-				snprintf(rowtext[i] + strlen(rowtext[i]), sizeof rowtext[i] - strlen(rowtext[i]), "   x%d",
-				         ev_item_count(items[i]));
-			if (s_inv_mark[0] == items[i] || s_inv_mark[1] == items[i]) {    // marked to combine
-				memmove(rowtext[i] + 2, rowtext[i], sizeof rowtext[i] - 2);
-				rowtext[i][0] = '+', rowtext[i][1] = ' ';
-				rowtext[i][sizeof rowtext[i] - 1] = 0;
-			}
-			rows[i] = rowtext[i];
+		s_inv_open = true;
+		// a file saved before the two were given (0x49e980) gets them here
+		if (prog_chapter() == 0) {
+			if (ev_item_count(20) <= 0)
+				ev_give_item(20, 1);
+			if (ev_item_count(21) <= 0)
+				ev_give_item(21, 1);
 		}
-		// Mark is R (up to two items); with items marked A uses them together with the chosen one
-		static const TouiButton use[4] = { { "Use", KEY_A }, { "Examine", KEY_X }, { "Mark", KEY_R }, { "Back", KEY_B } };
-		static const TouiButton join[4] = { { "Combine", KEY_A }, { "Examine", KEY_X }, { "Mark", KEY_R }, { "Back", KEY_B } };
-		touchui_menu(TOUI_ITEMS, "Items", rows, k, &s_inv_sel, s_inv_mark[0] || s_inv_mark[1] ? join : use, 4);
+		itemmenu_init(PACK_DIR, prog_chapter());
+		itemmenu_open(&s_im_host, s_inv_last);
+		ui_fade_in(0.5f);            // 0x475b80: black, then in over half a second, 0x4ee620(4, 0.5)
 	}
+	return false;
 }
 
-static void ui_draw(C3D_Tex* tex, const MapVert* v, int n, u32 rgba);
+static void ui_draw(Texture* tex, const MapVert* v, int n, u32 rgba);
 
-// The item chosen on the item screen, 0 when it is empty.
-static int inv_current(void)
-{
-	int items[64], n = inv_list(items, 64);
-	return n ? items[s_inv_sel < n ? s_inv_sel : n - 1] : 0;
-}
-
-// The item screen's top half (port/UI.md): the chosen item's model turning over the dimmed room
-// (drawn into its own texture before the frame, s_inv_tex), its name and count, and its text once
-// examined.
 static void inventory_draw_top(void)
 {
-	if (!s_inv_open || !font_ready())
-		return;
-	int it = inv_current();
-#ifdef SH2_VITA
-	itemmenu_draw();
-	return;
-#endif
-	if (!it) {
-		font_text(FONT_BIG, 256, 256, "No items", FONT_CENTER, 0x808080ff, 0x808080ff);
-		return;
-	}
-	if (s_inv_tex) {
-		MapVert v[6] = { { 120, 4, 0, 0 }, { 280, 4, 1, 0 }, { 280, 164, 1, 1 },
-		                 { 120, 4, 0, 0 }, { 280, 164, 1, 1 }, { 120, 164, 0, 1 } };
-		ui_draw(s_inv_tex, v, 6, 0xffffffff);
-	}
-	u32 white, yellow, dummy;
-	font_pc_color(0, &white, &dummy);
-	font_pc_color(4, &yellow, &dummy);
-	char name[64];
-	const char* nm = ev_item_name(it);
-	int k = snprintf(name, sizeof name, "%.*s", nm ? (int)strcspn(nm, "\n") : 1, nm ? nm : "?");
-	if (ev_item_count(it) > 1 && k < (int)sizeof name)
-		snprintf(name + k, sizeof name - k, "   x%d", ev_item_count(it));
-	font_text(FONT_BIG, 257.6f, 376.1f, name, FONT_CENTER, 0x000000c0, 0x000000c0);
-	u32 nc = s_inv_mark[0] == it || s_inv_mark[1] == it ? yellow : white;     // marked to combine: yellow
-	font_text(FONT_BIG, 256, 374, name, FONT_CENTER, nc, nc);
-	if (s_inv_examined == it) {
-		char text[400];
-		const char* d = ev_item_desc(it);
-		snprintf(text, sizeof text, "%s", d ? d : "");
-		for (char* c = text; *c; c++)
-			if (*c == '\f')
-				*c = '\n';
-		font_text(FONT_BIG, 257.6f, 410.1f, text, FONT_CENTER, 0x000000c0, 0x000000c0);
-		font_text(FONT_BIG, 256, 408, text, FONT_CENTER, 0xc8c8c8ff, 0xc8c8c8ff);
-	}
+	if (s_inv_open && font_ready())
+		itemmenu_draw();
 }
 
 
@@ -1320,7 +1133,7 @@ static void events_update(u32 down)
 {
 	if (s_warp_pending || s_autotest)
 		return;
-	EvPlayer p = { s_px, s_py, s_pz, s_yaw, (down & KEY_A) != 0, s_use_item, james_can_see(), chrlight_lit, james_clear_to };
+	EvPlayer p = { s_px, s_py, s_pz, s_yaw, (down & PAD_CROSS) != 0, s_use_item, james_can_see(), chrlight_lit, james_clear_to };
 	EvAction a;
 	int used = s_use_item;
 	s_use_item = 0;
@@ -1405,7 +1218,7 @@ static FILE* slot_open(int slot, const char* mode)
 {
 	char path[64];
 	slot_path(slot, path, sizeof path);
-	return fopen(path, mode);
+	return sys_open(path, mode);
 }
 static bool save_game(void)
 {
@@ -1461,6 +1274,9 @@ static bool save_clear_data(void)
 	memcpy(sv.magic, "SH3S", 4);
 	sv.version = 7;
 	sv.clear_save = 1;
+	ProgResults r;
+	prog_results(&r);
+	sv.stage = r.ending;             // continue_game
 	sv.place = 0xff;
 	prog_state_get(sv.prog);
 	prog_boat_get(sv.boat);
@@ -1485,7 +1301,7 @@ static bool files_info(int slot, SaveSlotInfo* out)
 		return false;
 	out->clear = sv.clear_save != 0;
 	out->place = sv.place == 0xff ? -1 : sv.place;
-	out->stage = (int)sv.stage;
+	out->stage = sv.clear_save ? 0 : (int)sv.stage;
 	out->clears = sv.clear[2];
 	memcpy(out->map, sv.map, sizeof out->map);
 	out->map[7] = 0;
@@ -1609,9 +1425,9 @@ static void fade_update(float dt)
 	}
 }
 
-static C3D_FVec up_vec(void) { return FVec3_New(0.0f, -1.0f, 0.0f); }
+static Vec4 up_vec(void) { return vec3(0.0f, -1.0f, 0.0f); }
 
-static void view_matrix(C3D_Mtx* mv)
+static void view_matrix(Mat4* mv)
 {
 	float cx = (s_cur.bbox_min[0] + s_cur.bbox_max[0]) * 0.5f;
 	float cy = (s_cur.bbox_min[1] + s_cur.bbox_max[1]) * 0.5f;
@@ -1619,11 +1435,11 @@ static void view_matrix(C3D_Mtx* mv)
 	float ex = s_cur.bbox_max[0] - s_cur.bbox_min[0];
 	float ez = s_cur.bbox_max[2] - s_cur.bbox_min[2];
 	float r = sqrtf(ex * ex + ez * ez) * 0.55f;
-	C3D_FVec up = FVec3_New(0.0f, -1.0f, 0.0f);   // SH2 world: Y down
+	Vec4 up = vec3(0.0f, -1.0f, 0.0f);   // SH2 world: Y down
 	if (s_cam.mode == CAM_ORBIT) {
 		float a = s_cam.orbit;
-		C3D_FVec eye = FVec3_New(cx + r * cosf(a), cy - r * 0.9f, cz + r * sinf(a));
-		Mtx_LookAt(mv, eye, FVec3_New(cx, cy, cz), up, false);
+		Vec4 eye = vec3(cx + r * cosf(a), cy - r * 0.9f, cz + r * sinf(a));
+		mat4_look_at(mv, eye, vec3(cx, cy, cz), up);
 	} else if (s_cam.mode == CAM_PLAYER) {
 		// behind and above James, looking at his chest (Y down: smaller y is higher)
 		// 1 unit ~ 2 mm: ceilings ~1260 units, James ~910 units tall
@@ -1631,41 +1447,26 @@ static void view_matrix(C3D_Mtx* mv)
 		float ex = s_px - sinf(s_yaw) * back, ez = s_pz - cosf(s_yaw) * back;
 		if (s_have_col)
 			col_clamp_ray(&s_col, s_px, s_pz, &ex, &ez, s_py - 1080.0f);
-		C3D_FVec eye = FVec3_New(ex, s_py - 1080.0f, ez);
-		Mtx_LookAt(mv, eye, FVec3_New(s_px, s_py - 620.0f, s_pz), up_vec(), false);
+		Vec4 eye = vec3(ex, s_py - 1080.0f, ez);
+		mat4_look_at(mv, eye, vec3(s_px, s_py - 620.0f, s_pz), up_vec());
 	} else {
 		float dx = cosf(s_cam.pitch) * sinf(s_cam.yaw), dy = sinf(s_cam.pitch), dz = cosf(s_cam.pitch) * cosf(s_cam.yaw);
-		C3D_FVec eye = FVec3_New(s_cam.eye[0], s_cam.eye[1], s_cam.eye[2]);
-		Mtx_LookAt(mv, eye, FVec3_New(s_cam.eye[0] + dx, s_cam.eye[1] + dy, s_cam.eye[2] + dz), up, false);
+		Vec4 eye = vec3(s_cam.eye[0], s_cam.eye[1], s_cam.eye[2]);
+		mat4_look_at(mv, eye, vec3(s_cam.eye[0] + dx, s_cam.eye[1] + dy, s_cam.eye[2] + dz), up);
 	}
-}
-
-static void use_world_program(void)
-{
-	C3D_BindProgram(&s_prog);
-	C3D_AttrInfo* ai = C3D_GetAttrInfo();
-	AttrInfo_Init(ai);
-	AttrInfo_AddLoader(ai, 0, GPU_FLOAT, 3);          // position
-	AttrInfo_AddLoader(ai, 1, GPU_FLOAT, 2);          // texcoord
-	AttrInfo_AddLoader(ai, 2, GPU_UNSIGNED_BYTE, 4);  // color
-	AttrInfo_AddLoader(ai, 3, GPU_BYTE, 4);           // normal
 }
 
 // ---------------------------------------------------------------- lighting and fog
 
-static C3D_LightEnv s_lenv;
-static C3D_Light s_flash;
-static C3D_LightLut s_spot_lut;
-static C3D_LightLutDA s_flash_da;
-static C3D_FogLut s_fog_lut;
-static u32 s_fog_color;            // the colour lighting_frame bound with it
+static GfxLights s_beam;             // the flashlight on the map, none when it is off
+static GfxFog s_fog;                 // the room's (lighting_frame)
 static bool s_flash_on = true;
 static float s_ambient = -1.0f;      // debug.txt "ambient" (percent): overrides the record Ambient
 static int s_controls;              // move.h MOVE_*: 0 Rotational (3D, tank, PC default), 1 Directional (2D)
 static int s_place;                 // 0x1fba8d8: 0 out of doors, 1 indoors, 2 a room 0x8bcce0 marks (james_place)
 static bool s_tp_live;              // the port's behind camera is the one shown (tpcam.c, options "camera")
 static bool behind_camera(void) { return s_tp_live; }
-static float s_orbit[2];            // the behind camera's turn this frame, -1..1 (the C-Stick)
+static float s_orbit[2];            // the behind camera's turn this frame, -1..1 (the right stick)
 static float s_demo_eye[3];              // a scene's camera
 static const float* view_eye(void) { return demo_scene_shown() ? s_demo_eye : s_tp_live ? tpcam_eye() : gamecam_eye(); }
 static const float* view_watch(bool tp) { return tp ? tpcam_watch() : gamecam_watch(); }
@@ -1723,14 +1524,13 @@ static bool room_spot(float pos[3], float dir[3])
 }
 static bool james_can_see(void) { return !s_env.dark || flash_lit(); }
 static RoomEnvConst s_envc;
-static bool s_env_dirty = true;      // fog and flashlight LUTs need rebuilding
+static bool s_env_dirty = true;      // the fog and the beam need setting up again
 static float s_flash_level = 1.0f;   // 0x8a2ba8: feeds c19 / c21; only dark rooms change it
 static float s_slot_dir[3][3], s_slot_col[3][3];   // the three light slots of this frame (record + overrides)
 static ChrFlash s_chrflash;          // the flashlight for chrlight.c (characters)
 static bool s_chr_begun;             // draw_demo has set up chrlight for the scene
 static int s_level_room = -1;        // PC room id the Enhanced Edition room levels were checked for
 static bool s_chr_nofog;             // characters drawn without fog (final boss room, see below)
-static int s_uLightDir, s_uLightCol, s_uAmb, s_uGain, s_uVgain, s_uBase;
 
 // Record variant for the current state (LIGHTING.md): the town at night (game flag 251), the
 // toilet after that flag, Born From a Wish stages.
@@ -1777,66 +1577,33 @@ static void env_room_changed(void)
 }
 
 // PC fog (0x458de0): factor = A + B / w, the near factor (/255) at fog start and the far factor
-// at fog end; 1 means no fog. citro3d's LUT is indexed by depth, so sample w per entry.
-static void fog_setup(const RoomEnv* e, float near, float far)
+// at fog end; 1 means no fog. Nearer than 1 it is the near factor's (gfx.h holds it to 0..1).
+static void fog_setup(const RoomEnv* e)
 {
 	float fs = e->fog_near_f / 255.0f, fe = e->fog_far_f / 255.0f;
 	float den = 1.0f / e->fog_start - 1.0f / e->fog_end;
-	float b = den != 0.0f ? (fs - fe) / den : 0.0f;
-	float a = fs - b / e->fog_start;
-	float data[256];
-	for (int i = 0; i <= 128; i++) {
-		float z = FogLut_CalcZ(i / 128.0f, near, far);
-		float v = z > 1.0f ? a + b / z : fs;
-		v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
-		if (i < 128)
-			data[i] = v;
-		if (i > 0)
-			data[i + 127] = v - data[i - 1];
-	}
-	FogLut_FromArray(&s_fog_lut, data);
-}
-
-// Flashlight profile: full in the centre, smooth falloff to zero at the cone edge (x = cos angle).
-static float spot_soft(float x, float half_angle)
-{
-	float c_out = cosf(half_angle), c_in = cosf(half_angle * 0.3f);
-	float t = (x - c_out) / (c_in - c_out);
-	t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-	return t * t * (3.0f - 2.0f * t);
-}
-
-// Beam attenuation: full up to start, linear to zero at end (the PC's c18 ramp).
-static float flash_atten(float d, float start, float end)
-{
-	if (d <= start)
-		return 1.0f;
-	return d >= end ? 0.0f : (end - d) / (end - start);
-}
-
-static float lut_one(float x, float unused)
-{
-	(void)x, (void)unused;
-	return 1.0f;
+	s_fog.inverse = true;
+	s_fog.b = den != 0.0f ? (fs - fe) / den : 0.0f;
+	s_fog.a = fs - s_fog.b / e->fog_start;
 }
 
 // The PC's beam (port/VISUALS.md, "The flashlight"; the map shaders VS5 0x8f1f00, VS6 0x8f2160 and
 // PS1 0x8f2b78): out = t0 * light + 2 * t0 * beam * cookie * ramp * N.L. The cookie 0x5b6360 fills
 // is 255 * (1 - r^2 / h^2) with the flashlight's inner radius 0 (0x5b3d50), projected over the cone's
-// tangent (0x5b2790): 1 - tan^2(angle) / tan^2(cone). debug.txt "flashpc 0" draws the port's first
-// guess (a smoothstep cone, no N.L, not doubled, the 1.2 brightness on it) for comparing.
-static bool s_flash_pc = true;
-static float spot_cookie(float x, float half_angle)
+// tangent (0x5b2790): 1 - tan^2(angle) / tan^2(cone). The ramp is c18: full up to start, linear to zero
+// at end.
+static void beam_setup(const RoomEnv* e)
 {
-	if (x <= 0.0f)
-		return 0.0f;
-	float tc = tanf(half_angle), t2 = (1.0f / (x * x) - 1.0f) / (tc * tc);
-	return t2 >= 1.0f ? 0.0f : 1.0f - t2;
-}
-static float lut_nl(float x, float unused)
-{
-	(void)unused;
-	return x > 0.0f ? x : 0.0f;
+	GfxLight* l = &s_beam.light[0];
+	float cone = e->fl_cone > 0.1f ? e->fl_cone : 0.785f;          // the record's: the half angle
+	float st = e->fl_start > 0.0f ? e->fl_start : 1500.0f, en = e->fl_end > st ? e->fl_end : 6000.0f;
+	l->point = true;
+	// the beam's colour is the record's, as PS1 takes it; the brightness level's ramp is the same
+	// at the default level (0x47cb30), so no 1.2 on it. The PC's pixel shader clamps it.
+	l->col[0] = l->col[1] = l->col[2] = fminf(e->fl_col[0], 1.0f);
+	gfx_fall_linear(l, st, en);
+	l->spot = GFX_SPOT_COOKIE;
+	l->sa = tanf(cone);
 }
 
 // The flashlight's lamp (0x536190): hung on James' bone 3 at (60.98, -78.37, 94.97) in its space and
@@ -1897,28 +1664,6 @@ static bool flash_from_bone(float pos[3], float dir[3])
 	return true;
 }
 
-// On the PICA the specular-0 path carries the beam: specular0 * D0 (N.L) * spot (the cookie) *
-// distance (the ramp), with the diffuse term zeroed. It comes out as the fragment secondary colour,
-// which the map texenv doubles and adds as texture * secondary. The ambient term (fragment primary)
-// lights characters.
-static void lighting_setup(void)
-{
-	static const C3D_Material mat = {
-		{ 1.0f, 1.0f, 1.0f },   // ambient
-		{ 0.0f, 0.0f, 0.0f },   // diffuse
-		{ 1.0f, 1.0f, 1.0f },   // specular0
-		{ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f },
-	};
-	static C3D_LightLut d0;
-	C3D_LightEnvInit(&s_lenv);
-	C3D_LightEnvMaterial(&s_lenv, &mat);
-	LightLut_FromFunc(&d0, lut_one, 0.0f, false);
-	C3D_LightEnvLut(&s_lenv, GPU_LUT_D0, GPU_LUTINPUT_NH, false, &d0);
-	C3D_LightInit(&s_flash, &s_lenv);
-	C3D_LightSpotEnable(&s_flash, true);
-	C3D_LightDistAttnEnable(&s_flash, true);
-}
-
 // Projection clip planes of the room record (fog is only used with them, in player mode).
 static void env_clip(float* near, float* far)
 {
@@ -1926,45 +1671,18 @@ static void env_clip(float* near, float* far)
 	*far = s_env.clip_far > *near + 100.0f ? s_env.clip_far : 100000.0f;
 }
 
-static void env_luts(void)
-{
-	float near, far;
-	env_clip(&near, &far);
-	// the beam's colour is the record's, as PS1 takes it; the brightness level's ramp is the same
-	// at the default level (0x47cb30), so no 1.2 on it
-	float c = s_env.fl_col[0] * (s_flash_pc ? 1.0f : bright_scale());
-	c = c > 1.0f ? 1.0f : c;                                     // the PC pixel shader clamps
-	C3D_LightColor(&s_flash, 0.0f, 0.0f, 0.0f);      // no diffuse term: see lighting_setup
-	C3D_LightSpecular0(&s_flash, c, c, c);
-	float cone = s_env.fl_cone > 0.1f ? s_env.fl_cone : 0.785f;
-	LightLut_FromFunc(&s_spot_lut, s_flash_pc ? spot_cookie : spot_soft, cone, true);   // record cone: the half angle
-	{
-		static C3D_LightLut d0;
-		bool nl = s_flash_pc;
-		LightLut_FromFunc(&d0, nl ? lut_nl : lut_one, 0.0f, nl);
-		// signed input, as the table was made (C3D_LightEnvLut's flag is "negative": false reads |N.L|,
-		// whose upper half then fell in the table's negative half and blacked out the floor under him)
-		C3D_LightEnvLut(&s_lenv, GPU_LUT_D0, nl ? GPU_LUTINPUT_LN : GPU_LUTINPUT_NH, nl, &d0);
-	}
-	C3D_LightSpotLut(&s_flash, &s_spot_lut);
-	float st = s_env.fl_start > 0.0f ? s_env.fl_start : 1500.0f, en = s_env.fl_end > st ? s_env.fl_end : 6000.0f;
-	LightLutDA_Create(&s_flash_da, flash_atten, 0.0f, en, st, en);
-	C3D_LightDistAttn(&s_flash, &s_flash_da);
-	fog_setup(&s_env, near, far);
-}
-
 // Per frame: map light uniforms (world space), the flashlight from James' chest along his facing
 // (view space, only in dark rooms as on the PC), fog. Unlit viewer modes draw full bright.
-static void stage_env_frame(const C3D_Mtx* view)
+static void stage_env_frame(const Mat4* view)
 {
 	static bool fogp_was;
 	RoomEnv was = s_env;
 	s_env = s_env_base;
 	StageEnvIn in = { ev_stage(), bgm_room_id(ev_glb_crd(), s_px, s_pz), demo_number(), demo_timer(), demo_cuts(),
 	                  { 0 }, { -view->r[2].x, -view->r[2].y, -view->r[2].z }, { s_px, s_py, s_pz },
-	                  s_paused || stereo_eye() ? 0.0f : s_anim_dt };
+	                  s_paused ? 0.0f : s_anim_dt };
 	for (int k = 0; k < 3; k++)               // the eye this view has, a scene's too
-		in.eye[k] = -(view->r[0].c[3 - k] * view->r[0].w + view->r[1].c[3 - k] * view->r[1].w + view->r[2].c[3 - k] * view->r[2].w);
+		in.eye[k] = -(view->r[0].c[k] * view->r[0].w + view->r[1].c[k] * view->r[1].w + view->r[2].c[k] * view->r[2].w);
 	stageenv_frame(&s_env, &s_stage_lights, &in);
 	if (s_env.fog_end != was.fog_end || s_env.fog_start != was.fog_start || s_env.fog_near_f != was.fog_near_f ||
 	    s_env.fog_far_f != was.fog_far_f || s_env.clip_near != was.clip_near || s_env.clip_far != was.clip_far)
@@ -1977,7 +1695,10 @@ static void stage_env_frame(const C3D_Mtx* view)
 	chrlight_stage(&s_stage_lights);
 }
 
-static void lighting_frame(const C3D_Mtx* view, bool player)
+// The room's fog, for what is drawn in it; none in the viewer's other cameras
+static const GfxFog* scene_fog(void) { return s_cam.mode == CAM_PLAYER ? &s_fog : NULL; }
+
+static void lighting_frame(const Mat4* view, bool player)
 {
 	if (player && s_state == ST_GAME) {
 		stage_env_frame(view);
@@ -1986,7 +1707,8 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 		chrlight_stage(NULL);
 	}
 	if (s_env_dirty) {
-		env_luts();
+		beam_setup(&s_env);
+		fog_setup(&s_env);
 		s_env_dirty = false;
 	}
 	// Enhanced Edition "LightingTransitionFix" (Patches/LightingTransition.cpp, zlib licence): no
@@ -2031,61 +1753,58 @@ static void lighting_frame(const C3D_Mtx* view, bool player)
 		s_slot_dir[0][0] = -view->r[2].x, s_slot_dir[0][1] = -view->r[2].y, s_slot_dir[0][2] = -view->r[2].z;
 		s_slot_col[0][0] = s_slot_col[0][1] = s_slot_col[0][2] = k;
 	}
-	for (int i = 0; i < 3; i++) {
-		C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLightDir + i, -s_slot_dir[i][0], -s_slot_dir[i][1], -s_slot_dir[i][2], 0.0f);
-		C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uLightCol + i, s_slot_col[i][0], s_slot_col[i][1], s_slot_col[i][2], 0.0f);
-	}
-	C3D_LightEnvAmbient(&s_lenv, 0.0f, 0.0f, 0.0f);
-	C3D_LightEnable(&s_flash, flash || room);
+	float to[3][3];                      // towards the lights
+	for (int i = 0; i < 3; i++)
+		for (int k = 0; k < 3; k++)
+			to[i][k] = -s_slot_dir[i][k];
+	gfx_world_lights(to, s_slot_col);
+	s_beam.n = flash || room;
 	s_chrflash.on = flash || room;
 	s_chrflash.room = room;
 	if (room) {
 		// the room's spot in place of James' beam (0x47b100), with the flashlight's colour and decay
 		// (0x47b870 keeps 0x9456b0): only where the beam starts and points changes
-		C3D_FVec wp = FVec4_New(rp[0], rp[1], rp[2], 1.0f), wd = FVec4_New(rd[0], rd[1], rd[2], 0.0f);
+		Vec4 wp = vec4(rp[0], rp[1], rp[2], 1.0f), wd = vec4(rd[0], rd[1], rd[2], 0.0f);
 		memcpy(s_chrflash.pos, rp, sizeof rp);
 		memcpy(s_chrflash.dir, rd, sizeof rd);
 		s_chrflash.start = s_env.fl_start > 0.0f ? s_env.fl_start : 1500.0f;
 		s_chrflash.end = s_env.fl_end > s_chrflash.start ? s_env.fl_end : 6000.0f;
 		s_chrflash.cone = s_env.fl_cone > 0.1f ? s_env.fl_cone : 0.785f;
-		C3D_FVec vp = Mtx_MultiplyFVec4(view, wp);
-		C3D_FVec vd = Mtx_MultiplyFVec4(view, wd);
-		C3D_LightPosition(&s_flash, &vp);
-		C3D_LightSpotDir(&s_flash, vd.x, vd.y, vd.z);
+		Vec4 vp = mat4_apply(view, wp);
+		Vec4 vd = mat4_apply(view, wd);
+		memcpy(s_beam.light[0].pos, vp.c, sizeof s_beam.light[0].pos);
+		memcpy(s_beam.light[0].dir, vd.c, sizeof s_beam.light[0].dir);
 	}
 	if (flash) {
 		float fx = sinf(s_yaw), fz = cosf(s_yaw);
-		C3D_FVec wp = FVec4_New(s_px + fx * 80.0f, s_py - 780.0f, s_pz + fz * 80.0f, 1.0f);
-		C3D_FVec wd = FVec4_New(fx, 0.3f, fz, 0.0f);        // aimed at the floor ahead (Y down)
+		Vec4 wp = vec4(s_px + fx * 80.0f, s_py - 780.0f, s_pz + fz * 80.0f, 1.0f);
+		Vec4 wd = vec4(fx, 0.3f, fz, 0.0f);        // aimed at the floor ahead (Y down)
 		float bp[3], bd[3];
-		if (s_flash_pc && flash_from_bone(bp, bd))            // where his hand holds it (0x536190)
-			wp = FVec4_New(bp[0], bp[1], bp[2], 1.0f), wd = FVec4_New(bd[0], bd[1], bd[2], 0.0f);
+		if (flash_from_bone(bp, bd))            // where his hand holds it (0x536190)
+			wp = vec4(bp[0], bp[1], bp[2], 1.0f), wd = vec4(bd[0], bd[1], bd[2], 0.0f);
 		s_chrflash.pos[0] = wp.x, s_chrflash.pos[1] = wp.y, s_chrflash.pos[2] = wp.z;
 		s_chrflash.dir[0] = wd.x, s_chrflash.dir[1] = wd.y, s_chrflash.dir[2] = wd.z;
 		s_chrflash.start = s_env.fl_start > 0.0f ? s_env.fl_start : 1500.0f;
 		s_chrflash.end = s_env.fl_end > s_chrflash.start ? s_env.fl_end : 6000.0f;
 		s_chrflash.cone = s_env.fl_cone > 0.1f ? s_env.fl_cone : 0.785f;
-		C3D_FVec vp = Mtx_MultiplyFVec4(view, wp);
-		C3D_FVec vd = Mtx_MultiplyFVec4(view, wd);
-		C3D_LightPosition(&s_flash, &vp);
-		C3D_LightSpotDir(&s_flash, vd.x, vd.y, vd.z);
+		Vec4 vp = mat4_apply(view, wp);
+		Vec4 vd = mat4_apply(view, wd);
+		memcpy(s_beam.light[0].pos, vp.c, sizeof s_beam.light[0].pos);
+		memcpy(s_beam.light[0].dir, vd.c, sizeof s_beam.light[0].dir);
 	}
 	// the lens flare's lamp (lensflare.c): the room's spot, else James' (not in scenes)
 	lensflare_light(!s_opt.lens_flare || demo_active() ? LF_NONE : room ? LF_ROOM : flash ? LF_JAMES : LF_NONE,
 	                s_chrflash.pos, s_chrflash.dir, 7.0f);
 	if (player) {
-		C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
 		u32 fog = (u32)s_env.fog_rgb[2] << 16 | (u32)s_env.fog_rgb[1] << 8 | (u32)s_env.fog_rgb[0];
 		// Enhanced Edition "LightingFix" (Patches/TreeLighting.cpp, RunTreeColor, zlib licence): the
 		// horizon of the Maria ending's letter scene (demo 0x5d) fades into blue grey, not the record's fog
 		if (dn == 0x5d)
 			fog = 150u << 16 | 135u << 8 | 125u;
-		s_fog_color = fog;
-		C3D_FogColor(fog);
-		C3D_FogLutBind(&s_fog_lut);
-	} else {
-		C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
+		s_fog.abgr = fog;
 	}
+	gfx_lights(&s_beam);
+	gfx_fog(scene_fog());
 }
 
 // Enhanced Edition "FogParameterFix" (Patches/FogAdjustments.cpp, FinalAreaBoss1/2ASM, zlib
@@ -2104,25 +1823,19 @@ static int s_fog_stage = -1;
 // 0x476ff0: the layer runs (0x489d20, 0x489b90) in the open areas (0x494d80: glb 1..4 and 0x11) while the
 // room is light (0x47b1f0, gFlashlightAvailable - 1: the record's dark flag), and on the maps 0x476870
 // lists, light or dark. Dark open areas (the town at night, flag 251) have no fog layer.
-// PS Vita: the sprites go without the depth test (port/vita/compat/c3d_gl.c), so on the listed maps, all
+// PS Vita: the sprites go without the depth test (gfx_fog_layer_begin), so on the listed maps, all
 // inside but the observation deck (ob01), the fog lay over the walls and came through them. By default
 // (Indoor Fog Off, the owner's choice, port/STATUS.md) there is no fog layer inside; the deck keeps it.
-// Indoor Fog Complex runs it on all the listed maps with the PC's depth test (c3d_fog_depth_test).
+// Indoor Fog Complex runs it on all the listed maps with the PC's depth test (gfx_fog_layer_depth).
 static bool fog_here(void)
 {
 	int glb = ev_glb_crd();
 	bool open = !s_env.dark && ((glb >= 1 && glb <= 4) || glb == 0x11);
-#ifdef SH2_VITA
-	extern void c3d_fog_depth_test(bool on);
-	c3d_fog_depth_test(!open && s_env.map_id != 0x50001);
+	gfx_fog_layer_depth(!open && s_env.map_id != 0x50001);
 	if (open || s_env.map_id == 0x50001)
 		return true;
 	if (!s_opt.fog_indoor)
 		return false;
-#else
-	if (open)
-		return true;
-#endif
 	static const int MAPS[] = { 0x50001, 0x90048, 0xb00b9, 0xb00bd, 0xb00c1, 0xc0029, 0xc0047, 0xc005b, 0xd0035,
 	                            0xd0049, 0xe0005, 0x10000d, 0x100015, 0x10001d, 0x100031, 0x100035, 0x10003d,
 	                            0x100051, 0x100055 };
@@ -2132,13 +1845,8 @@ static bool fog_here(void)
 	return false;
 }
 
-static void fog_frame(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* ortho, float dt)
+static void fog_frame(const Mat4* proj, const Mat4* view, float dt)
 {
-	if (stereo_eye()) {                     // the second eye: the first one's sprites, its projection
-		if (fog_here() && (fog_debug_mode() < 7 || fog_debug_mode() > 8))
-			fog_draw(proj, view, ortho);
-		return;
-	}
 	if (ev_stage() != s_fog_stage) {        // 0x489af0 runs on every stage connect
 		s_fog_stage = ev_stage();
 		fog_reset();
@@ -2161,19 +1869,19 @@ static void fog_frame(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* o
 	// with neither, the drawing without the simulation
 	int test = fog_debug_mode();
 	if (test == 8) {
-		u64 until = svcGetSystemTick() + SYSCLOCK_ARM11 / 300;    // about 3.3 ms
-		while (svcGetSystemTick() < until)
+		u64 until = sys_time() + SYS_SECOND / 300;    // about 3.3 ms
+		while (sys_time() < until)
 			;
 		return;
 	}
 	if (test != 9)
 		fog_update(&s_fogf);
 	if (test != 7)
-		fog_draw(proj, view, ortho);
+		fog_draw(proj, view);
 }
 
-// Vertex-shader light terms for one map material (see world.v.pica).
-static void material_uniforms(const RoomMaterial* m, bool lit)
+// The light's terms for one map material (gfx_world_light).
+static void material_light(const RoomMaterial* m, bool lit)
 {
 	float gain[3] = { 0, 0, 0 }, amb[3] = { 0, 0, 0 }, vgain[3] = { 0, 0, 0 }, base = 0.0f;
 	// Mode 3 is the PC's VS2 (0x8f2490): it passes v5 through, but mode-3 vertices have no colour,
@@ -2200,49 +1908,11 @@ static void material_uniforms(const RoomMaterial* m, bool lit)
 		for (int i = 0; i < 3; i++)
 			gain[i] *= k, vgain[i] *= k;
 	}
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, gain[0], gain[1], gain[2], 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, amb[0], amb[1], amb[2], 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, vgain[0], vgain[1], vgain[2], 1.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, base, base, base, 0.0f);
-}
-
-static void use_skin_program(void)
-{
-	C3D_BindProgram(&s_skin_prog);
-	C3D_AttrInfo* ai = C3D_GetAttrInfo();
-	AttrInfo_Init(ai);
-	AttrInfo_AddLoader(ai, 0, GPU_FLOAT, 3);          // position (bind pose, model space)
-	AttrInfo_AddLoader(ai, 1, GPU_FLOAT, 2);          // texcoord
-	AttrInfo_AddLoader(ai, 2, GPU_UNSIGNED_BYTE, 4);  // palette slot * 3
-	AttrInfo_AddLoader(ai, 3, GPU_UNSIGNED_BYTE, 4);  // weights 0..255
-	AttrInfo_AddLoader(ai, 4, GPU_BYTE, 4);           // normal (bind pose)
+	gfx_world_light(gain, amb, vgain, base);
 }
 
 static void setup_pipeline(void)
 {
-	s_dvlb = DVLB_ParseFile((u32*)world_shbin, world_shbin_size);
-	shaderProgramInit(&s_prog);
-	shaderProgramSetVsh(&s_prog, &s_dvlb->DVLE[0]);
-	s_uProjection = shaderInstanceGetUniformLocation(s_prog.vertexShader, "projection");
-	s_uModelView = shaderInstanceGetUniformLocation(s_prog.vertexShader, "modelView");
-	s_uLightDir = shaderInstanceGetUniformLocation(s_prog.vertexShader, "lightDir");
-	s_uLightCol = shaderInstanceGetUniformLocation(s_prog.vertexShader, "lightCol");
-	s_uAmb = shaderInstanceGetUniformLocation(s_prog.vertexShader, "amb");
-	s_uGain = shaderInstanceGetUniformLocation(s_prog.vertexShader, "gain");
-	s_uVgain = shaderInstanceGetUniformLocation(s_prog.vertexShader, "vgain");
-	s_uBase = shaderInstanceGetUniformLocation(s_prog.vertexShader, "base");
-
-	s_skin_dvlb = DVLB_ParseFile((u32*)skin_shbin, skin_shbin_size);
-	shaderProgramInit(&s_skin_prog);
-	shaderProgramSetVsh(&s_skin_prog, &s_skin_dvlb->DVLE[0]);
-	s_uSkinProjection = shaderInstanceGetUniformLocation(s_skin_prog.vertexShader, "projection");
-	s_uSkinModelView = shaderInstanceGetUniformLocation(s_skin_prog.vertexShader, "modelView");
-	s_uBones = shaderInstanceGetUniformLocation(s_skin_prog.vertexShader, "bones");
-
-	use_world_program();
-	C3D_CullFace(GPU_CULL_NONE);
-	lighting_setup();
-	chrlight_init(&s_lenv);
 	shadow_init();
 	fog_init(PACK_DIR);
 	stream_init(PACK_DIR);
@@ -2251,23 +1921,23 @@ static void setup_pipeline(void)
 
 // The Game Options' Weapon Control and Walk/Run Control (0x52e110) as the keys the movement and
 // combat code read: Switch makes R a toggle for the ready stance, Run runs unless B is held,
-// Analog runs on a full tilt of the circle pad.
-static u32 move_keys(u32 held, u32 down, const circlePosition* cp)
+// Analog runs on a full tilt of the left stick.
+static u32 move_keys(u32 held, u32 down, const Stick* cp)
 {
 	static bool ready;
 	if (s_opt.weapon == 1) {
-		if (down & KEY_R)
+		if (down & PAD_R)
 			ready = !ready;
-		held = ready ? held | KEY_R : held & ~KEY_R;
+		held = ready ? held | PAD_R : held & ~PAD_R;
 	} else {
 		ready = false;
 	}
 	if (s_opt.walk_run == 2) {
-		held ^= KEY_B;
+		held ^= PAD_CIRCLE;
 	} else if (s_opt.walk_run == 1 && (cp->dx || cp->dy)) {
 		// Analog: a tilt past 110 of 127 runs
 		float m = hypotf(cp->dx, cp->dy) / 156.0f * 127.0f;
-		held = m > 110.0f ? held | KEY_B : held & ~KEY_B;
+		held = m > 110.0f ? held | PAD_CIRCLE : held & ~PAD_CIRCLE;
 	}
 	return held;
 }
@@ -2279,13 +1949,11 @@ static bool s_look_on;               // the search view is up (with Switch, betw
 static bool search_view(u32 held, u32 down)
 {
 	static bool on;
-#ifdef SH2_VITA
 	// The right stick moves the search camera (0x52e110 reads it, 0x535720's head follows it, as the
 	// Enhanced Edition's RestoreSearchCamMovement restores on the PC). Here pushing it is enough, with
 	// no button to hold first (the port's), and letting go ends it.
 	if ((fabsf(s_orbit[0]) >= 0.15f || fabsf(s_orbit[1]) >= 0.15f) && !(prog_running() && prog_player_locked()))
 		return s_look_on = true;
-#endif
 	if (s_opt.view == 0) {
 		on = false;
 		return s_look_on = (held & GK_LOOK) != 0;
@@ -2298,26 +1966,22 @@ static bool search_view(u32 held, u32 down)
 // The outdoor water (water.c): the PC's Effect2 water classes run while the frame is drawn
 // (HH_Effect_Object_Manager), with the PC room id, James' place and the flags they test. The PC
 // draws them with D3D fog off and fades them itself; water_draw binds its own fog table.
-static void water_frame(const C3D_Mtx* proj, const C3D_Mtx* view, float dt)
+static void water_frame(const Mat4* proj, const Mat4* view, float dt)
 {
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	// the flashlight colour 0x9456b0 is the record's SpotCol0, 7 in every record (s_env.fl_col has
 	// the shader's scale and the Enhanced Edition's on it)
 	WaterInput in = { bgm_room_id(ev_glb_crd(), s_px, s_pz), { s_px, s_py, s_pz }, demo_number() >= 0,
-	                  ev_flag(379), ev_flag(618), ev_flag(621), { 7.0f, 7.0f, 7.0f },
-	                  profile_quality() == QUALITY_LOW };
-	if (!stereo_eye())
-		water_update(&in, dt);
+	                  ev_flag(379), ev_flag(618), ev_flag(621), { 7.0f, 7.0f, 7.0f } };
+	water_update(&in, dt);
 	perf_part("water", t0);
-	water_indoor_draw(proj, view, in.room);   // in the room's own fog, set by lighting_frame
+	water_indoor_draw(proj, view, in.room, scene_fog());
 	if (!water_active())
 		return;
-	t0 = svcGetSystemTick();
+	t0 = sys_time();
 	float near, far;
 	env_clip(&near, &far);
-	water_draw(proj, view, s_env.fog_start, s_env.fog_end, near, far);
-	C3D_FogColor(s_fog_color);           // the room's fog again (lighting_frame)
-	C3D_FogLutBind(&s_fog_lut);
+	water_draw(proj, view, s_env.fog_start, s_env.fog_end);
 	perf_part("r_water", t0);
 }
 
@@ -2430,7 +2094,7 @@ static bool fall_update(float dt)
 	return true;
 }
 
-// James' legs (move.c, the PC's lower-body states): the circle pad walks and turns, the game keys
+// James' legs (move.c, the PC's lower-body states): the left stick walks and turns, the game keys
 // (controls.c) run, strafe and turn round. held is the game keys still free (combat.c took its own).
 // One step of James against the room: pushed out of the walls (0.13 m round him), then onto the
 // highest floor within a step up or down of his feet. False, leaving him where he was, when there is
@@ -2585,13 +2249,13 @@ static void record_lights(void)
 		chrlight_points(ev_flag(69) ? 1 : 0);
 }
 
-static void player_update(const circlePosition* cp, u32 held, float dt)
+static void player_update(const Stick* cp, u32 held, float dt)
 {
 	if (boat_active()) {
 		// the boat (0x53e760): the stick picks the oars, the run key pulls them full
 		float bx = cp->dx / 156.0f, by = cp->dy / 156.0f, pos[3] = { s_px, s_py, s_pz };
 		BoatInput bi = { fabsf(bx) < 0.12f ? 0.0f : bx, fabsf(by) < 0.12f ? 0.0f : by, false, false, false, false,
-		                 (held & KEY_B) != 0 };
+		                 (held & PAD_CIRCLE) != 0 };
 		boat_update(&bi, s_have_col ? &s_col : NULL, dt, pos, &s_yaw, s_vel, &s_turn_speed);
 		s_px = pos[0], s_py = pos[1], s_pz = pos[2];
 		// the lake's tiles do not touch, so no neighbour streams in: twice a second the room within
@@ -2618,9 +2282,9 @@ static void player_update(const circlePosition* cp, u32 held, float dt)
 	}
 	MoveInput in;
 	memset(&in, 0, sizeof in);
-	// The circle pad reads about +-156 at the rim, which move.c takes as the PC's 127 (0x52e110 then
+	// The left stick reads about +-156 at the rim, which move.c takes as the PC's 127 (0x52e110 then
 	// applies the PC's own dead zones). The PC's DirectInput dead zone sits in the encrypted 0x56e3b0;
-	// in its place the pad's rest noise, under 12 % of the rim, reads as centred (3DS-only).
+	// in its place the pad's rest noise, under 12 % of the rim, reads as centred (port-only).
 	float x = cp->dx / 156.0f, y = cp->dy / 156.0f;
 	if (x * x + y * y < 0.12f * 0.12f)
 		x = y = 0.0f;
@@ -2640,7 +2304,7 @@ static void player_update(const circlePosition* cp, u32 held, float dt)
 	}
 	s_run_pressed = false;
 	static u32 s_prev_held;
-	in.run = s_toggle_run ? s_run_latched : (held & KEY_B) != 0;
+	in.run = s_toggle_run ? s_run_latched : (held & PAD_CIRCLE) != 0;
 	in.strafe_l = (held & GK_STRAFE_L) != 0;
 	in.strafe_r = (held & GK_STRAFE_R) != 0;
 	in.strafe_l_down = in.strafe_l && !(s_prev_held & GK_STRAFE_L);
@@ -2723,28 +2387,22 @@ static void player_update(const circlePosition* cp, u32 held, float dt)
 }
 
 // James' head (0x535720): it turns to the locked target or to the nearest enemy, person or item he
-// can see, and with the look key held it follows the circle pad. The angles ease towards their aim
+// can see, and with the look key held it follows the left stick. The angles ease towards their aim
 // at 20 x 0.3235 of the gap a second (0x5343e0) and stop at 0.8 to either side, 0.5 up, 0.4 down.
 static float s_look_yaw, s_look_pitch;
 
-static void head_update(const circlePosition* cp, u32 gheld, float dt, bool on)
+static void head_update(const Stick* cp, u32 gheld, float dt, bool on)
 {
 	float ty = 0.0f, tp = 0.0f;
 	int st = move_last()->state;
-#ifdef SH2_VITA
 	bool stick = fabsf(s_orbit[0]) >= 0.15f || fabsf(s_orbit[1]) >= 0.15f;
 	if (on && (stick || (st != MV_RELAX && st != MV_ALERT))) {
-#else
-	if (on && st != MV_RELAX && st != MV_ALERT) {
-#endif
 		// looking (the key held, or turned on with Switch; the behind camera's Look only recentres
-		// it, so there the key held): the head follows the circle pad
+		// it, so there the key held): the head follows the left stick
 		if (s_tp_live ? (gheld & GK_LOOK) != 0 : s_look_on) {
 			float x = cp->dx / 156.0f, y = cp->dy / 156.0f;
-#ifdef SH2_VITA
 			// 0x535720 with the Enhanced Edition's search camera: the right stick, the left moving James
 			x = fabsf(s_orbit[0]) >= 0.15f ? s_orbit[0] : 0.0f, y = fabsf(s_orbit[1]) >= 0.15f ? s_orbit[1] : 0.0f;
-#endif
 			ty = x * 0.8f;                     // the stick right turns the head right (yaw up)
 			tp = y * (y >= 0.0f ? 0.5f : 0.4f);
 		} else {
@@ -2789,10 +2447,6 @@ static void shadow_frame(bool paused)
 	// ShadowDarkNess get the drop shadows instead
 	if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME && (!s_env.dark || s_env.shadow == 0)) {
 		fade = 0.0f;
-		if (!quality()->drop_shadows) {
-			shadow_begin(s_chrflash.pos, s_chrflash.dir, s_chrflash.cone, 0.0f);
-			return;
-		}
 		const float* eye = view_eye();
 		shadow_begin_drop(s_env.map_id, eye);
 		return;
@@ -2803,8 +2457,7 @@ static void shadow_frame(bool paused)
 	// for a dark room with ShadowDarkNess). The Enhanced Edition never fades room 312's shadows and
 	// fades the others back in at 1 % every other frame after the flashlight goes off
 	// (IDirect3DDevice8.cpp SetShadowFading, zlib licence).
-	bool play = s_cam.mode == CAM_PLAYER && s_state == ST_GAME && s_env.shadow != 0 &&
-	            quality()->stencil_shadows;
+	bool play = s_cam.mode == CAM_PLAYER && s_state == ST_GAME && s_env.shadow != 0;
 	// A room's own spot (room_spot) casts too: the PC's footage of room 205 before the flashlight is
 	// taken shows James and the mannequin throwing their shadows on the wall it lights, and the
 	// Enhanced Edition adds nothing there. (Read from 0x5a8370 alone, 0x5a5860 would clear them while
@@ -2850,22 +2503,20 @@ static void shadow_frame(bool paused)
 	}
 }
 
-static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
+static void draw_james(const Mat4* proj, const Mat4* view)
 {
 	if (!s_have_james)
 		return;
-	C3D_Mtx model, mv;
-	Mtx_Identity(&model);
-	Mtx_Translate(&model, s_px, s_py, s_pz, true);
-	Mtx_RotateY(&model, s_yaw, true);
+	Mat4 model, mv;
+	mat4_identity(&model);
+	mat4_translate(&model, s_px, s_py, s_pz);
+	mat4_rotate_y(&model, s_yaw);
 	boat_james_model(&model);
-	Mtx_Multiply(&mv, view, &model);
-	use_skin_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinProjection, proj);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mv);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
-	C3D_DepthMap(true, -1.0f, 0.0f);
+	mat4_mul(&mv, view, &model);
+	gfx_projection(proj);
+	gfx_modelview(&mv);
+	gfx_depth(GFX_DEPTH_WRITE);
+	gfx_fog(s_chr_nofog ? NULL : scene_fog());
 	// The pose: combat.c's clip while it has James (readied, attacking, hurt), else his legs' (move.c),
 	// crossfaded into at each change of clip the way the PC's anime code does (chr_pose_blend)
 	const MoveOut* mo = move_last();
@@ -2919,7 +2570,7 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 	s_jblend.neck_share = 0.2f;
 	s_jblend.look_yaw = demo_active() ? 0.0f : s_look_yaw;
 	s_jblend.look_pitch = demo_active() ? 0.0f : s_look_pitch;
-	if (!stereo_eye() && !boat_james_pose(&s_james, s_anim_dt))   // the second eye keeps the pose
+	if (!boat_james_pose(&s_james, s_anim_dt))
 		chr_pose_blend(&s_james, anim, frame, &s_jblend, s_anim_dt);
 	// Characters are lit like the PC's (chrlight.c: the room's character lights, the strongest
 	// point and spot lights near each character, ambient 2.1 x Ambient + 0.3 x level). Full bright
@@ -2933,10 +2584,9 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 		float at[3] = { s_px, s_py, s_pz };
 		chrlight_at(at, true);
 	} else {
-		chr_light_ambient(&s_lenv, 1.0f, 1.0f, 1.0f);
+		static const GfxLights full = { .ambient = { 1.0f, 1.0f, 1.0f } };
+		gfx_lights(&full);
 	}
-	if (s_chr_nofog)
-		C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
 	shadow_mark_begin();                  // characters take no shadow (shadow.c)
 	float jat[3] = { s_px, s_py, s_pz };
 	// James' shadow (Draw_Jms_Shadow 0x509870): his drop shadow in lit rooms; in a dark room the
@@ -2945,37 +2595,34 @@ static void draw_james(const C3D_Mtx* proj, const C3D_Mtx* view)
 	// casts under his own flashlight (kinds 1 to 3, 0x5aa4b0) are not ported (port/STATUS.md).
 	shadow_cast_james(&s_james, jat, s_yaw, s_chrflash.room ? s_chrflash.pos : NULL);
 	combat_set_parts(move_last()->state);
-	chr_draw(&s_james, s_uBones);
-	C3D_Mtx reflect, mmv;
+	chr_draw(&s_james);
+	Mat4 reflect, mmv;
 	bool mirror = s_state == ST_GAME && s_cam.mode == CAM_PLAYER && demo_mirror(jat, &reflect);
 	if (mirror) {
-		C3D_Mtx mirrored;
-		Mtx_Multiply(&mirrored, &reflect, &model);
-		Mtx_Multiply(&mmv, view, &mirrored);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mmv);
+		Mat4 mirrored;
+		mat4_mul(&mirrored, &reflect, &model);
+		mat4_mul(&mmv, view, &mirrored);
+		gfx_modelview(&mmv);
 		chr_set_mirrored(true);
-		chr_draw(&s_james, s_uBones);
+		chr_draw(&s_james);
 		chr_set_mirrored(false);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mv);
+		gfx_modelview(&mv);
 	}
-	combat_draw_weapon(s_uBones);
+	combat_draw_weapon();
 	if (mirror) {                          // the weapon's copy (0x48fed0, kind 0x820 + weapon)
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mmv);
-		combat_draw_weapon_mirrored(s_uBones);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinModelView, &mv);
+		gfx_modelview(&mmv);
+		combat_draw_weapon_mirrored();
+		gfx_modelview(&mv);
 	}
 	combat_weapon_shadow(jat, s_yaw, s_chrflash.room ? s_chrflash.pos : NULL);
 	if (s_state == ST_GAME) {
-		enemy_draw(view, s_uSkinModelView, s_uBones, stereo_eye() ? 0.0f : s_anim_dt);
-		stagemdl_draw(view, s_uSkinModelView, s_uBones);   // the stage's own models (stagemdl.c)
-		boat_draw(view, s_uSkinModelView, s_uBones);       // the boat on the lake (boat.c)
+		enemy_draw(view, s_anim_dt);
+		stagemdl_draw(view);   // the stage's own models (stagemdl.c)
+		boat_draw(view);       // the boat on the lake (boat.c)
 	}
 	shadow_mark_end();
-	if (s_chr_nofog)
-		C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
 	if (own)
 		chrlight_end();
-	C3D_LightEnvAmbient(&s_lenv, 0.0f, 0.0f, 0.0f);
 }
 
 // demo.c's per-character light factor (Enhanced Edition "EnemyRevealLighting")
@@ -2991,87 +2638,47 @@ static bool scene_floor(const float pos[3], float* y)
 }
 
 // Cutscene characters (demo.c) with James' lighting; James himself only when the scene has none.
-static void draw_demo(const C3D_Mtx* proj, const C3D_Mtx* view)
+static void draw_demo(const Mat4* proj, const Mat4* view)
 {
-	use_skin_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uSkinProjection, proj);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
-	C3D_DepthMap(true, -1.0f, 0.0f);
+	gfx_projection(proj);
+	gfx_depth(GFX_DEPTH_WRITE);
+	gfx_fog(s_chr_nofog ? NULL : scene_fog());
 	float a[3];
 	for (int i = 0; i < 3; i++) {
 		float lit = s_slot_col[0][i] + s_slot_col[1][i] + s_slot_col[2][i] + s_envc.c19[i];
 		a[i] = 1.4f * lit * bright_scale();
 		s_demo_amb[i] = a[i];
 	}
-	chr_light_ambient(&s_lenv, a[0], a[1], a[2]);
-	if (s_chr_nofog)
-		C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
-	demo_set_lighting(&s_lenv, a, bright_scale());
+	demo_set_lighting(a, bright_scale());
 	demo_light_hook(demo_light_scale);
 	demo_floor_hook(scene_floor);
 	record_lights();
 	chrlight_begin(view, s_env.amb, s_flash_level, bright_scale(), &s_chrflash);
 	s_chr_begun = true;
 	shadow_mark_begin();
-	demo_draw(view, s_uSkinModelView, s_uBones);
+	demo_draw(view);
 	shadow_mark_end();
 	demo_light_hook(NULL);
-	if (s_chr_nofog)
-		C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
 	if (!demo_has_james())
 		draw_james(proj, view);
 	else if (s_state == ST_GAME)
 		// the PC draws the stage's placed models through scenes too: the burnt painting (0x534,
 		// xag.mdl) over the hole in the burning stairs' wall shows all through fire_agl
-		stagemdl_draw(view, s_uSkinModelView, s_uBones);
+		stagemdl_draw(view);
 	s_chr_begun = false;
 	chrlight_end();
-	C3D_LightEnvAmbient(&s_lenv, 0.0f, 0.0f, 0.0f);
 }
 
-static void texenv(bool textured, int group)
+// The map pixel shader PS1: texture x vertex light, plus twice texture x beam
+static void map_material(bool textured, int group)
 {
 	static const u32 group_color[3] = { 0xFFD0A060, 0xFF40C0FF, 0xFF4040FF };   // ABGR
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	if (s_render_mode == 1 || s_map_test == 5) {
-		C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-		C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-		C3D_TexEnvColor(env, s_map_test == 5 ? 0xFF808080 : group_color[group]);
-	} else if (textured) {
-		// PC map pixel shader: texture * vertex light, plus texture * flashlight (fragment light)
-		C3D_TexEnv* e1 = C3D_GetTexEnv(1);
-		if (s_flash_pc && s_map_test != 3) {
-			// PS1's mul_x2: the beam doubled first, then texture * vertex light added
-			C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_FRAGMENT_SECONDARY_COLOR, 0);
-			C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
-			C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-			C3D_TexEnvScale(env, C3D_RGB, GPU_TEVSCALE_2);
-			C3D_TexEnvInit(e1);
-			C3D_TexEnvSrc(e1, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PREVIOUS);
-			C3D_TexEnvSrc(e1, C3D_Alpha, GPU_PREVIOUS, 0, 0);
-			C3D_TexEnvFunc(e1, C3D_RGB, GPU_MULTIPLY_ADD);
-			C3D_TexEnvFunc(e1, C3D_Alpha, GPU_REPLACE);
-			return;
-		}
-		C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
-		C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-		C3D_TexEnvInit(e1);
-		if (s_map_test == 3)
-			return;
-		C3D_TexEnvSrc(e1, C3D_RGB, GPU_TEXTURE0, GPU_FRAGMENT_SECONDARY_COLOR, GPU_PREVIOUS);
-		C3D_TexEnvSrc(e1, C3D_Alpha, GPU_PREVIOUS, 0, 0);
-		C3D_TexEnvFunc(e1, C3D_RGB, GPU_MULTIPLY_ADD);
-		C3D_TexEnvFunc(e1, C3D_Alpha, GPU_REPLACE);
-		return;
-	} else {
-		C3D_TexEnvSrc(env, C3D_RGB, GPU_FRAGMENT_SECONDARY_COLOR, GPU_PRIMARY_COLOR, 0);
-		C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, 0, 0);
-		C3D_TexEnvFunc(env, C3D_RGB, GPU_ADD);
-		C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
-	}
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
+	if (s_render_mode == 1 || s_map_test == 5)
+		gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, s_map_test == 5 ? 0xFF808080 : group_color[group]);
+	else if (textured)
+		gfx_material(s_map_test == 3 ? GFX_RGB_TEX_VERTEX : GFX_RGB_TEX_BEAM, GFX_A_TEX_VERTEX, 0xffffffff);
+	else
+		gfx_material(GFX_RGB_BEAM, GFX_A_VERTEX, 0xffffffff);
 }
 
 // A .map material with no texture (texture id 0): 0x5b0130 sets each draw record's texture on
@@ -3081,137 +2688,27 @@ static void texenv(bool textured, int group)
 // them: the door openings of rooms 104, 209 and 301 in Wood Side (ap14, ap46, ap54), patches on
 // town roofs (cb21, cb28, cc32, cc53) and a few more. Drawn with the vertex light they were white.
 // (The loader's handling of id 0 is not traced; a null texture is assumed.)
-static void texenv_black(void)
-{
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvColor(env, 0xFF000000);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-}
-
-// Texture orientation test: texture 0x746 (door top-left, shadow blobs in alpha) drawn on a
-// 240x240 quad with SH2 UVs (top-left origin) over a grey background.
-static void draw_texture_test(const C3D_Mtx* ortho)
-{
-	typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;
-	static const V quad[6] = {
-		{ 80, 240, 0.5f, 0, 0, {255,255,255,255}, {0,0,127,0} }, { 80, 0, 0.5f, 0, 1, {255,255,255,255}, {0,0,127,0} },
-		{ 320, 0, 0.5f, 1, 1, {255,255,255,255}, {0,0,127,0} },  { 80, 240, 0.5f, 0, 0, {255,255,255,255}, {0,0,127,0} },
-		{ 320, 0, 0.5f, 1, 1, {255,255,255,255}, {0,0,127,0} },  { 320, 240, 0.5f, 1, 0, {255,255,255,255}, {0,0,127,0} },
-	};
-	if (!s_testquad) {
-		s_testquad = linearAlloc(sizeof quad);
-		memcpy(s_testquad, quad, sizeof quad);
-	}
-	C3D_Tex* tex = NULL;
-	for (u32 i = 0; i < s_cur.n_materials; i++)
-		if (s_cur.materials[i].texture_id == 0x746 && s_cur.materials[i].tex)
-			tex = s_cur.materials[i].tex;
-	if (!tex)
-		return;
-	C3D_Mtx id;
-	Mtx_Identity(&id);
-	use_world_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, ortho);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
-	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
-	               GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
-	texenv(true, 0);
-	C3D_TexBind(0, tex);
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, s_testquad, ROOM_VERTEX_SIZE, 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
-}
+static void map_material_black(void) { gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, 0xFF000000); }
 
 // Full-screen black overlay for door transitions.
-static void draw_fade(const C3D_Mtx* ortho, float alpha)
+static void draw_fade(float alpha)
 {
-	typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;
-	static const V quad[6] = {
-		{ 0, 0, 0.5f, 0, 0, {0,0,0,255}, {0,0,127,0} },   { 400, 0, 0.5f, 0, 0, {0,0,0,255}, {0,0,127,0} },
-		{ 400, 240, 0.5f, 0, 0, {0,0,0,255}, {0,0,127,0} }, { 0, 0, 0.5f, 0, 0, {0,0,0,255}, {0,0,127,0} },
-		{ 400, 240, 0.5f, 0, 0, {0,0,0,255}, {0,0,127,0} }, { 0, 240, 0.5f, 0, 0, {0,0,0,255}, {0,0,127,0} },
-	};
-	if (!s_fadequad) {
-		s_fadequad = linearAlloc(sizeof quad);
-		memcpy(s_fadequad, quad, sizeof quad);
-	}
-	C3D_Mtx id;
-	Mtx_Identity(&id);
-	use_world_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, ortho);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
-	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
-	               GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvColor(env, (u32)(alpha * 255.0f) << 24);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, s_fadequad, ROOM_VERTEX_SIZE, 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
-	gpucost_px(GC_FULL, 400.0f * 240.0f, 6);
+	gfx_2d();
+	gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, (u32)(alpha * 255.0f) << 24);
+	gfx_rect(0.0f, 0.0f, 400.0f, 240.0f, NULL);
 }
 
-// One group of one room's batches (the vertex buffer is bound per room: indices are room-local).
 // The PC's low health cross (0x4f6240): a square 0.1 of the screen width wide, right edge at 0.95
 // of the width, bottom at 0.95 of the height, the red cross texture modulated by the alpha. The port
 // draws the cross from three red quads instead of the texture.
-static void* s_crossquad;        // linear memory, 18 ROOM_VERTEX_SIZE vertices
-
-static void draw_low_health(const C3D_Mtx* ortho, float alpha)
+static void draw_low_health(float alpha)
 {
-	typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;
-	if (!s_crossquad) {
-		// 400 x 240: x 340..380, y 12..52 (y up); arms one third of the square thick
-		static const float r[3][4] = { { 353.3f, 12.0f, 366.7f, 52.0f }, { 340.0f, 25.3f, 353.3f, 38.7f },
-		                               { 366.7f, 25.3f, 380.0f, 38.7f } };
-		V q[18];
-		memset(q, 0, sizeof q);
-		for (int i = 0; i < 3; i++) {
-			float x0 = r[i][0], y0 = r[i][1], x1 = r[i][2], y1 = r[i][3];
-			float xy[6][2] = { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y0 }, { x1, y1 }, { x0, y1 } };
-			for (int k = 0; k < 6; k++) {
-				V* v = &q[i * 6 + k];
-				v->x = xy[k][0], v->y = xy[k][1], v->z = 0.5f;
-				v->c[3] = 255;
-				v->n[2] = 127;
-			}
-		}
-		s_crossquad = linearAlloc(sizeof q);
-		if (!s_crossquad)
-			return;
-		memcpy(s_crossquad, q, sizeof q);
-	}
-	C3D_Mtx id;
-	Mtx_Identity(&id);
-	use_world_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, ortho);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
-	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
-	               GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvColor(env, (u32)(alpha * 255.0f) << 24 | 0x1818D0);     // ABGR: red
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, s_crossquad, ROOM_VERTEX_SIZE, 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, 18);
+	// x 340..380, y 188..228 of 400 x 240; arms one third of the square thick
+	gfx_2d();
+	gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, (u32)(alpha * 255.0f) << 24 | 0x1818D0);     // ABGR: red
+	gfx_rect(353.3f, 188.0f, 366.7f, 228.0f, NULL);
+	gfx_rect(340.0f, 201.3f, 353.3f, 214.7f, NULL);
+	gfx_rect(366.7f, 201.3f, 380.0f, 214.7f, NULL);
 }
 
 // The map's batches and their chunks (room.h) are culled per eye: a box wholly outside one side of
@@ -3219,18 +2716,16 @@ static void draw_low_health(const C3D_Mtx* ortho, float alpha)
 // sent. The GPU would clip all of it away, so the picture is the same; what is saved is vertex work.
 // In the town and the forest the resident tiles surround James and only 2 to 8 % of their triangles
 // reach the screen, so each eye sent 80,000 to 200,000 vertices of which most were thrown away
-// (debug.txt gpucost, port/PERFORMANCE.md "3D"). 3DS-only: the PC draws every map part.
+// port-only: the PC draws every map part.
 static bool s_map_cull = true;          // debug.txt "mapcull 0" sends every map triangle, as before
 static float s_clip_far = 100000.0f;    // the camera's far plane (clip w), set with the projection
 static float s_frustum[5][4];           // this eye's half-spaces in world space: inside where >= 0
-static C3D_Mtx s_frustum_clip;          // the projection * view they came from (for gpucost)
 
 // From projection * view: w - x, w + x, w - y, w + y (together they hold w >= 0, in front of the
 // eye) and far - w.
-static void frustum_set(const C3D_Mtx* clip, float far)
+static void frustum_set(const Mat4* clip, float far)
 {
-	s_frustum_clip = *clip;
-	const C3D_FVec* r = clip->r;
+	const Vec4* r = clip->r;
 	for (int k = 0; k < 5; k++) {
 		float* p = s_frustum[k];
 		float sx = k == 0 ? -1.0f : k == 1 ? 1.0f : 0.0f, sy = k == 2 ? -1.0f : k == 3 ? 1.0f : 0.0f;
@@ -3277,15 +2772,13 @@ static void chunks_visible(const RoomBatch* b, u8* vis)
 static u32 draw_room_group(const Room* r, int group)
 {
 	u32 calls = 0;
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, r->vertices, ROOM_VERTEX_SIZE, 4, 0x3210);
+	gfx_vertices(r->vertices);
 	u32 bound_base = 0;          // the vertex the buffer starts at (a batch's vbase, room.h)
-	// consecutive batches often share the texenv, the material constants, the texture and the
-	// alpha test: only what changes is set again (citro3d re-sends whatever is touched)
+	// consecutive batches often share the material, its constants, the texture and the
+	// alpha test: only what changes is set again
 	int env_mode = -1, alpha = -1;
 	const RoomMaterial* last_m = NULL;
-	const C3D_Tex* last_tex = NULL;
+	const Texture* last_tex = NULL;
 	bool lit = s_cam.mode == CAM_PLAYER;
 	for (u32 i = 0; i < r->n_batches; i++) {
 		RoomBatch* b = &r->batches[i];
@@ -3308,18 +2801,17 @@ static u32 draw_room_group(const Room* r, int group)
 		int mode = m->texture_id == 0 && s_render_mode == 0 ? 2 : (int)textured;
 		if (mode != env_mode) {
 			if (mode == 2)
-				texenv_black();
+				map_material_black();
 			else
-				texenv(textured, group);
+				map_material(textured, group);
 			env_mode = mode;
 		}
 		if (!last_m || m->mode != last_m->mode || m->color != last_m->color)
-			material_uniforms(m, lit);
+			material_light(m, lit);
 		last_m = m;
 		if (textured && m->tex != last_tex) {
-			GPU_TEXTURE_FILTER_PARAM f = s_map_test == 1 ? GPU_NEAREST : GPU_LINEAR;
-			C3D_TexSetFilter(m->tex, f, f);
-			C3D_TexBind(0, m->tex);
+			tex_nearest(m->tex, s_map_test == 1);
+			gfx_texture(m->tex);
 			last_tex = m->tex;
 		}
 		// 0x5b4f10's D3DRS_ALPHATESTENABLE 1, ALPHAFUNC GREATER, ALPHAREF 0 for every part of both
@@ -3329,12 +2821,11 @@ static u32 draw_room_group(const Room* r, int group)
 		// lines along the ground's seams, where the fog showed through)
 		int a = group == GROUP_TRANSPARENT || (textured && (m->flags & 1));
 		if (a != alpha) {
-			C3D_AlphaTest(a != 0, GPU_GREATER, 0);
+			gfx_alpha_test(a != 0);
 			alpha = a;
 		}
 		if (b->vbase != bound_base) {
-			BufInfo_Init(bi);
-			BufInfo_Add(bi, (const u8*)r->vertices + b->vbase * ROOM_VERTEX_SIZE, ROOM_VERTEX_SIZE, 4, 0x3210);
+			gfx_vertices((const u8*)r->vertices + b->vbase * ROOM_VERTEX_SIZE);
 			bound_base = b->vbase;
 		}
 		while (c < nc) {
@@ -3346,19 +2837,8 @@ static u32 draw_room_group(const Room* r, int group)
 					end = k + 1;
 			u32 i0 = nc > 1 ? c * ROOM_CHUNK_TRIS * 3 : 0;
 			u32 i1 = nc > 1 && end < nc ? end * ROOM_CHUNK_TRIS * 3 : b->index_count;
-			C3D_DrawElements(GPU_TRIANGLES, i1 - i0, C3D_UNSIGNED_SHORT, b->indices + i0);
+			gfx_draw_indexed(b->indices + i0, (int)(i1 - i0));
 			calls++;
-			if (gpucost_sampled()) {     // debug.txt gpucost (gpucost.h): the run's area on screen
-				const u8* vb = (const u8*)r->vertices + b->vbase * ROOM_VERTEX_SIZE;
-				bool shown = false;
-				for (u32 k = i0; k + 2 < i1; k += 3)
-					shown |= gpucost_tri(group == GROUP_OPAQUE ? GC_MAP : GC_MAP_BLEND, &s_frustum_clip,
-					                     (const float*)(vb + b->indices[k] * ROOM_VERTEX_SIZE),
-					                     (const float*)(vb + b->indices[k + 1] * ROOM_VERTEX_SIZE),
-					                     (const float*)(vb + b->indices[k + 2] * ROOM_VERTEX_SIZE), true);
-				if (!shown && group == GROUP_OPAQUE)
-					gpucost_idle_batch((i1 - i0) / 3);
-			}
 			c = end + 1;
 			while (nc > 1 && c < nc && !vis[c])
 				c++;
@@ -3369,16 +2849,16 @@ static u32 draw_room_group(const Room* r, int group)
 
 // A neighbour tile whose bounding box is entirely outside one clip plane cannot show: skip it (the
 // primary tile is always drawn). clip = projection * view.
-static bool room_visible(const Room* r, const C3D_Mtx* clip)
+static bool room_visible(const Room* r, const Mat4* clip)
 {
 	int out[5] = { 0 };
 	for (int c = 0; c < 8; c++) {
-		C3D_FVec p = FVec4_New(c & 1 ? r->bbox_max[0] : r->bbox_min[0], c & 2 ? r->bbox_max[1] : r->bbox_min[1],
+		Vec4 p = vec4(c & 1 ? r->bbox_max[0] : r->bbox_min[0], c & 2 ? r->bbox_max[1] : r->bbox_min[1],
 		                       c & 4 ? r->bbox_max[2] : r->bbox_min[2], 1.0f);
-		C3D_FVec q = Mtx_MultiplyFVec4(clip, p);
+		Vec4 q = mat4_apply(clip, p);
 		out[0] += q.x < -q.w, out[1] += q.x > q.w;
 		out[2] += q.y < -q.w, out[3] += q.y > q.w;
-		out[4] += q.w <= 0.0f;     // behind the eye (depth is left alone: the tilted projection's sign)
+		out[4] += q.w <= 0.0f;     // behind the eye (depth is left alone)
 	}
 	if (out[4] == 8)
 		return false;
@@ -3390,8 +2870,8 @@ static bool room_visible(const Room* r, const C3D_Mtx* clip)
 	return true;
 }
 
-static C3D_Mtx s_clip_mtx;     // projection * view of the frame, for room_visible
-static C3D_Mtx s_room_mv;      // the frame's view, for a map piece stage code has moved (room_shift)
+static Mat4 s_clip_mtx;     // projection * view of the frame, for room_visible
+static Mat4 s_room_mv;      // the frame's view, for a map piece stage code has moved (room_shift)
 
 // One group of one room; a piece stage code has moved (room_shift, 0x47d710) with its own matrix and
 // the view volume moved the other way, as its boxes are where it was loaded.
@@ -3405,11 +2885,11 @@ static u32 draw_room_at(const Room* r, int group)
 		keep[k] = s_frustum[k][3];
 		s_frustum[k][3] += s_frustum[k][0] * sh[0] + s_frustum[k][1] * sh[1] + s_frustum[k][2] * sh[2];
 	}
-	C3D_Mtx mv = s_room_mv;
-	Mtx_Translate(&mv, sh[0], sh[1], sh[2], true);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &mv);
+	Mat4 mv = s_room_mv;
+	mat4_translate(&mv, sh[0], sh[1], sh[2]);
+	gfx_modelview(&mv);
 	u32 calls = draw_room_group(r, group);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &s_room_mv);
+	gfx_modelview(&s_room_mv);
 	for (int k = 0; k < 5; k++)
 		s_frustum[k][3] = keep[k];
 	return calls;
@@ -3427,38 +2907,31 @@ static u32 draw_room_pass(int group)
 	bool vis[MAX_NB];
 	for (int k = 0; k < s_nnb; k++)
 	{
-		C3D_Mtx clip = s_clip_mtx;
+		Mat4 clip = s_clip_mtx;
 		const float* sh = room_shift(&s_nb[k]);
 		if (sh)
-			Mtx_Translate(&clip, sh[0], sh[1], sh[2], true);
+			mat4_translate(&clip, sh[0], sh[1], sh[2]);
 		vis[k] = room_visible(&s_nb[k], &clip);
 	}
 	// The PC draws with D3DRS_CULLMODE D3DCULL_CW: 0x406ef0 turns culling off for its screen quad
 	// and puts CW back after it, and nothing else in the exe changes it. Many camera roads stand
 	// outside a room and look in through a wall that only faces inwards (the closet of hotel room
 	// 0x9c, rr79; the last stairwell, ru73), so the map's back faces must not be drawn.
-	C3D_CullFace(GPU_CULL_BACK_CCW);
-	GPU_TESTFUNC test = s_depth_variant == 0 ? GPU_GREATER : s_depth_variant == 1 ? GPU_LESS : GPU_ALWAYS;
-	GPU_TESTFUNC test_eq = s_depth_variant == 0 ? GPU_GEQUAL : s_depth_variant == 1 ? GPU_LEQUAL : GPU_ALWAYS;
-	if (group == GROUP_OPAQUE) {
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-		C3D_DepthTest(true, test, GPU_WRITE_ALL);
-		C3D_DepthMap(true, -1.0f, 0.0f);
-	} else {
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
-		               GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
-		C3D_DepthTest(true, test_eq, group == GROUP_TRANSPARENT ? GPU_WRITE_ALL : GPU_WRITE_COLOR);
-		C3D_DepthMap(true, -1.0f, group == GROUP_DECAL ? 0.0002f : 0.0f);
-	}
+	gfx_cull(GFX_CULL_BACK);
+	gfx_blend(group == GROUP_OPAQUE ? GFX_OPAQUE : GFX_ALPHA);
+	gfx_depth(group == GROUP_OPAQUE ? GFX_DEPTH_WRITE : group == GROUP_TRANSPARENT ? GFX_DEPTH_WRITE_EQUAL
+	                                                                               : GFX_DEPTH_TEST_EQUAL);
+	gfx_depth_offset(group == GROUP_DECAL ? 0.0002f : 0.0f);
 	if (s_map_test == 4 || s_map_test == 5)
-		C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
+		gfx_fog(NULL);
 	calls += draw_room_at(&s_cur, group);
 	for (int k = 0; k < s_nnb && s_map_test != 6; k++)
 		if (vis[k])
 			calls += draw_room_at(&s_nb[k], group);
-	if ((s_map_test == 4 || s_map_test == 5) && s_cam.mode == CAM_PLAYER)
-		C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
-	C3D_CullFace(GPU_CULL_NONE);
+	gfx_fog(scene_fog());
+	gfx_depth_offset(0.0f);
+	gfx_alpha_test(false);
+	gfx_cull(GFX_CULL_NONE);
 	return calls;
 }
 
@@ -3475,20 +2948,17 @@ static u32 draw_room(void)
 // The map's decals do not go out with it: 0x47d8b0 -> 0x5b58d0 -> 0x5b5670 posts each into the
 // frame's ordering table at its depth (0x5af7f0), with the characters. One nearer than a character
 // covers it, such as the chain-link fence the first Lying Figure's scene (saisho) is shot through.
-// Drawn after the characters against their depth, a decal shows wherever nothing is nearer. The
-// skinning program has used the uniform registers since, so the world program's are set again.
-static u32 draw_room_decals(const C3D_Mtx* proj, const C3D_Mtx* mv)
+// Drawn after the characters against their depth, a decal shows wherever nothing is nearer.
+static u32 draw_room_decals(const Mat4* proj, const Mat4* mv)
 {
 	if (!s_loaded || s_opaque_only)
 		return 0;
-	use_world_program();
-	C3D_LightEnvBind(&s_lenv);
-	lighting_frame(mv, s_cam.mode == CAM_PLAYER);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, proj);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, mv);
-	u32 calls = draw_room_pass(GROUP_DECAL);
-	C3D_LightEnvBind(NULL);
-	return calls;
+	gfx_program(GFX_WORLD);
+	gfx_projection(proj);
+	gfx_modelview(mv);
+	gfx_lights(&s_beam);
+	gfx_fog(scene_fog());
+	return draw_room_pass(GROUP_DECAL);
 }
 
 // ---------------------------------------------------------------- stage program services (prog.h)
@@ -3507,24 +2977,21 @@ static void host_panel(const char* text)
 
 // Stills from data/pic (tools/sh2conv/pics.py: pack/pic/<dir>/<name>.t3x, 512x256 RGB565). The
 // programs name them like the PC's file ids ("apt_clock_memo" is pic/apt/clock_memo). The PC
-// stretches its 512x512 stills to 4:3; a still alone fills the top screen's width (1.25 x, a tenth of
-// its height cut off at the top and the bottom, a 3DS-only choice), while one under a puzzle keeps
+// stretches its 512x512 stills to 4:3; a still alone fills the screen's width (1.25 x, a tenth of
+// its height cut off at the top and the bottom, a port-only choice), while one under a puzzle keeps
 // the 4:3 frame (320x240 over black) so none of the puzzle's sprites are cut off (draw_sprites).
-static C3D_Tex s_pic_tex;
+static Texture s_pic_tex;
 static bool s_pic_shown;
-static void* s_picquad;          // linear memory, 6 ROOM_VERTEX_SIZE vertices
 
 static bool host_picture(const char* name)
 {
 	if (s_pic_shown) {
-		C3D_TexDelete(&s_pic_tex);
+		tex_free(&s_pic_tex);
 		s_pic_shown = false;
 	}
 	if (!name)
 		return false;
-#ifdef SH2_VITA
 	ui_fade_in(0.5f);                // the picture comes up out of black
-#endif
 	char path[96];
 	snprintf(path, sizeof path, PACK_DIR "/pic/%s", name);
 	char* sep = strchr(path + strlen(PACK_DIR "/pic/"), '_');
@@ -3532,59 +2999,25 @@ static bool host_picture(const char* name)
 		return false;
 	*sep = '/';
 	strncat(path, ".t3x", sizeof path - strlen(path) - 1);
-	FILE* f = fopen(path, "rb");
-	if (!f)
-		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_pic_tex, NULL, false);
-	fclose(f);
-	if (!t)
-		return false;
-	Tex3DS_TextureFree(t);
-	C3D_TexSetFilter(&s_pic_tex, GPU_LINEAR, GPU_LINEAR);
-	s_pic_shown = true;
-	return true;
+	s_pic_shown = tex_load_path(&s_pic_tex, path);
+	return s_pic_shown;
 }
 
-// Every still fills the top screen's width (3DS-only, STATUS section 3): 400 x 300 round the middle,
+// Every still fills the screen's width (port-only, STATUS section 3): 400 x 300 round the middle,
 // a tenth of its height cut at the top and at the bottom, where the PC keeps it 4:3 in the middle; a
 // puzzle's sprites scale with it (draw_sprites).
-static void draw_picture(const C3D_Mtx* ortho)
+static void draw_picture(void)
 {
-	typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;
-	static const V quad[6] = {
-		{ 0, 270, 0.5f, 0, 0, {255,255,255,255}, {0,0,127,0} },   { 0, -30, 0.5f, 0, 1, {255,255,255,255}, {0,0,127,0} },
-		{ 400, -30, 0.5f, 1, 1, {255,255,255,255}, {0,0,127,0} }, { 0, 270, 0.5f, 0, 0, {255,255,255,255}, {0,0,127,0} },
-		{ 400, -30, 0.5f, 1, 1, {255,255,255,255}, {0,0,127,0} }, { 400, 270, 0.5f, 1, 0, {255,255,255,255}, {0,0,127,0} },
-	};
-	if (!s_picquad) {
-		s_picquad = linearAlloc(sizeof quad);
-		memcpy(s_picquad, quad, sizeof quad);
-	}
-	draw_fade(ortho, 1.0f);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexBind(0, &s_pic_tex);
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, s_picquad, ROOM_VERTEX_SIZE, 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
+	draw_fade(1.0f);
+	gfx_material(GFX_RGB_TEX, GFX_A_COLOUR, 0xffffffff);
+	gfx_texture(&s_pic_tex);
+	gfx_blend(GFX_OPAQUE);
+	gfx_rect(0.0f, -30.0f, 400.0f, 270.0f, NULL);
 }
 
 // ---------------------------------------------------------------- map screen and memo list
 
-// map.c's 2D service: triangles in top-screen pixels (y down), textured or flat, tinted by an
-// 0xRRGGBBAA colour. The vertices go to a linear buffer filled anew every frame; the GPU reads
-// them after C3D_FrameEnd, so nothing in it is reused within a frame.
-#define UI_MAX_VERTS 8192      // the map screen and up to 1024 glyphs of PC text (font.c)
-static void* s_ui_vbuf[2];     // the second for the right eye of a 3D frame (stereo.h)
-static int s_ui_used;
-static const C3D_Mtx* s_ui_ortho;
 
-#ifdef SH2_VITA
 // The screens' fades (0x4ee620), black over everything once the frame's text is out: in to nothing, or
 // out to black, then what closes the screen, then in again.
 static struct { float a, speed; void (*then)(void); u64 tick; } s_uif;
@@ -3592,19 +3025,19 @@ static struct { float a, speed; void (*then)(void); u64 tick; } s_uif;
 static void ui_fade_in(float sec)
 {
 	s_uif.a = 1.0f, s_uif.speed = -1.0f / sec, s_uif.then = NULL;
-	s_uif.tick = svcGetSystemTick();
+	s_uif.tick = sys_time();
 }
 static void ui_fade_out(float sec, void (*then)(void))
 {
 	s_uif.speed = 1.0f / sec, s_uif.then = then;
-	s_uif.tick = svcGetSystemTick();
+	s_uif.tick = sys_time();
 }
 static bool ui_fading_out(void) { return s_uif.speed > 0.0f; }
 
 static void ui_fade_frame(void)
 {
-	u64 now = svcGetSystemTick();
-	float dt = (float)(now - s_uif.tick) / (float)SYSCLOCK_ARM11;
+	u64 now = sys_time();
+	float dt = (float)(now - s_uif.tick) / (float)SYS_SECOND;
 	s_uif.tick = now;
 	s_uif.a += s_uif.speed * dt;
 	if (s_uif.speed > 0.0f && s_uif.a >= 1.0f) {
@@ -3621,82 +3054,31 @@ static void ui_fade_frame(void)
 		font_quad_px(NULL, 0, 0, 400, 240, 0, 0, 0, 0, k);
 	}
 }
-#endif
 
-static void ui_draw(C3D_Tex* tex, const MapVert* v, int n, u32 rgba)
+// map.c's 2D service: triangles in the interface's 400 x 240 (y down), textured or flat, tinted by an
+// 0xRRGGBBAA colour.
+#define UI_MAX_VERTS 6144      // in one draw: up to 1024 glyphs of PC text (font.c)
+static GfxVert s_ui_verts[UI_MAX_VERTS];
+
+static void ui_draw(Texture* tex, const MapVert* v, int n, u32 rgba)
 {
-	typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;
-	void** buf = &s_ui_vbuf[stereo_eye()];
-	if (!*buf) {
-		*buf = linearAlloc(UI_MAX_VERTS * sizeof(V));
-#ifdef SH2_VITA
-		extern void vita_buf_stream(const void* p, u32 size);
-		vita_buf_stream(*buf, UI_MAX_VERTS * sizeof(V));
-#endif
-	}
-	if (!*buf || !s_ui_ortho || s_ui_used + n > UI_MAX_VERTS)
+	if (n > UI_MAX_VERTS)
 		return;
-	V* out = (V*)*buf + s_ui_used;
 	for (int i = 0; i < n; i++)
-		out[i] = (V){ v[i].x, 240.0f - v[i].y, 0.5f, v[i].u, v[i].v, { 255, 255, 255, 255 }, { 0, 0, 127, 0 } };
-	C3D_Mtx id;
-	Mtx_Identity(&id);
-	use_world_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, s_ui_ortho);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
-	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
-	               GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	if (tex) {
-		C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_CONSTANT, 0);
-		C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-		C3D_TexBind(0, tex);
-	} else {
-		C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-		C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	}
-	C3D_TexEnvColor(env, (rgba & 0xff) << 24 | (rgba >> 8 & 0xff) << 16 | (rgba >> 16 & 0xff) << 8 | rgba >> 24);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, out, ROOM_VERTEX_SIZE, 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, n);
-	s_ui_used += n;
-}
-
-// The 2D program as ui_draw_font sets it up (vertex colour straight through), for noise.c.
-static void ui_program_2d(const C3D_Mtx* ortho)
-{
-	C3D_Mtx id;
-	Mtx_Identity(&id);
-	use_world_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, ortho);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, 1.0f, 1.0f, 1.0f, 1.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, 0.0f, 0.0f, 0.0f, 0.0f);
+		s_ui_verts[i] = (GfxVert){ v[i].x, v[i].y, 0.0f, v[i].u, v[i].v, { 255, 255, 255, 255 }, { 0, 0, 127, 0 } };
+	gfx_2d();
+	gfx_material(tex ? GFX_RGB_TEX_COLOUR : GFX_RGB_COLOUR, tex ? GFX_A_TEX_COLOUR : GFX_A_COLOUR,
+	             (rgba & 0xff) << 24 | (rgba >> 8 & 0xff) << 16 | (rgba >> 16 & 0xff) << 8 | rgba >> 24);
+	if (tex)
+		gfx_texture(tex);
+	gfx_vertices(s_ui_verts);
+	gfx_draw(GFX_TRIANGLES, 0, n);
 }
 
 // The floor under a pool or a stain (blood.c), from the room's collision.
 static bool blood_floor(float x, float z, float y_ref, float* y)
 {
 	return s_have_col && col_floor(&s_col, x, z, y_ref, 600.0f, y);
-}
-
-// The same for world-space triangles (blood.c): the scene's projection and view.
-static void ui_program_flat(const C3D_Mtx* proj, const C3D_Mtx* view)
-{
-	use_world_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, proj);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, view);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, 1.0f, 1.0f, 1.0f, 1.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, 0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 // The lens flare's seen test (lensflare.h). The PC reads its depth buffer (0x511170); the port
@@ -3728,61 +3110,27 @@ static bool flare_clear(const float a[3], const float b[3], bool james)
 	return fmaxf(y0, y1) < s_py - 950.0f || fminf(y0, y1) > s_py;   // Y points down
 }
 
-// font.c's glyphs: textured triangles tinted per vertex (the vertex colour passes straight through
-// world.v.pica with gain and base 0 and vgain 1).
-static void ui_draw_font(C3D_Tex* tex, const FontVert* v, int n)
+// font.c's glyphs: textured triangles tinted per vertex, or without a texture the vertex colours alone
+// (font_quad_px shades).
+static void ui_draw_font(Texture* tex, const FontVert* v, int n)
 {
-	typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;
-	void** buf = &s_ui_vbuf[stereo_eye()];
-	if (!*buf) {
-		*buf = linearAlloc(UI_MAX_VERTS * sizeof(V));
-#ifdef SH2_VITA
-		extern void vita_buf_stream(const void* p, u32 size);
-		vita_buf_stream(*buf, UI_MAX_VERTS * sizeof(V));
-#endif
-	}
-	if (!*buf || !s_ui_ortho || s_ui_used + n > UI_MAX_VERTS)
+	if (n > UI_MAX_VERTS)
 		return;
-	V* out = (V*)*buf + s_ui_used;
 	for (int i = 0; i < n; i++) {
 		u32 c = v[i].rgba;
-		out[i] = (V){ v[i].x, 240.0f - v[i].y, 0.5f, v[i].u, v[i].v,
-		              { c >> 24, c >> 16 & 0xff, c >> 8 & 0xff, c & 0xff }, { 0, 0, 127, 0 } };
+		s_ui_verts[i] = (GfxVert){ v[i].x, v[i].y, 0.0f, v[i].u, v[i].v,
+		                           { c >> 24, c >> 16 & 0xff, c >> 8 & 0xff, c & 0xff }, { 0, 0, 127, 0 } };
 	}
-	C3D_Mtx id;
-	Mtx_Identity(&id);
-	use_world_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, s_ui_ortho);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uGain, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uAmb, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uVgain, 1.0f, 1.0f, 1.0f, 1.0f);
-	C3D_FVUnifSet(GPU_VERTEX_SHADER, s_uBase, 0.0f, 0.0f, 0.0f, 0.0f);
-	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA,
-	               GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	if (tex) {
-		C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
-		C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-		C3D_TexBind(0, tex);
-	} else {                         // flat, the vertex colours alone (font_quad_px shades)
-		C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0);
-		C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	}
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, out, ROOM_VERTEX_SIZE, 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, n);
-	s_ui_used += n;
+	gfx_2d();
+	gfx_material(tex ? GFX_RGB_TEX_VERTEX : GFX_RGB_VERTEX, tex ? GFX_A_TEX_VERTEX : GFX_A_VERTEX, 0xffffffff);
+	if (tex)
+		gfx_texture(tex);
+	gfx_vertices(s_ui_verts);
+	gfx_draw(GFX_TRIANGLES, 0, n);
 }
 
 static bool s_memo_open;
 static int s_memo_sel, s_memo_view, s_memo_cur;    // view: 0 the list, 1 a picture, 2 its text
-static bool s_memo_dirty;
 
 static bool screens_open(void) { return map_is_open() || s_memo_open; }
 
@@ -3817,60 +3165,37 @@ static void open_map(void)
 	int r = map_open(&mp);
 	if (r != MAP_NONE)
 		sfx_play(0x2b17, 1.0f, 0.0f);
-#ifdef SH2_VITA
 	if (map_is_open())
 		ui_fade_in(0.5f);
-#endif
 }
 
-static void memo_panel(const int* list, int n)
+static void memo_list_show(void)
 {
-	static char buf[500];
-	int k = snprintf(buf, sizeof buf, " Memos (%d)\n", n);
-	if (!n)
-		k += snprintf(buf + k, sizeof buf - k, "\n   No memos yet.\n");
-	int first = s_memo_sel - 3;
-	first = first > n - 8 ? n - 8 : first;
-	first = first < 0 ? 0 : first;
-	for (int i = first; i < n && i < first + 8; i++) {
-		char line[36];
-		snprintf(line, sizeof line, "%s", memo_title(list[i]) ? memo_title(list[i]) : "?");
-		for (char* c = line; *c; c++)
+	static char titles[64][72];
+	const char* rows[64];
+	int list[64], n = memo_list(list, 64);
+	for (int i = 0; i < n; i++) {
+		snprintf(titles[i], sizeof titles[i], "%s", memo_title(list[i]) ? memo_title(list[i]) : "?");
+		for (char* c = titles[i]; *c; c++)
 			if (*c == '\n' || *c == '\f') *c = ' ';
-		k += snprintf(buf + k, sizeof buf - k, "  %c %s\n", i == s_memo_sel ? '>' : ' ', line);
+		rows[i] = titles[i];
 	}
-	snprintf(buf + k, sizeof buf - k, "\n   D-pad: choose  A: read  B: close");
-	host_panel(buf);
-	s_memo_dirty = false;
-	{
-		static char titles[64][48];
-		const char* rows[64];
-		for (int i = 0; i < n && i < 64; i++) {
-			snprintf(titles[i], sizeof titles[i], "%s", memo_title(list[i]) ? memo_title(list[i]) : "?");
-			for (char* c = titles[i]; *c; c++)
-				if (*c == '\n' || *c == '\f') *c = ' ';
-			rows[i] = titles[i];
-		}
-		static const TouiButton b[2] = { { "Read", KEY_A }, { "Back", KEY_B } };
-		touchui_menu(TOUI_MEMOS, "Memos", rows, n < 64 ? n : 64, &s_memo_sel, n ? b : b + 1, n ? 2 : 1);
-	}
+	lists_show(LIST_MEMOS, NULL, rows, n, &s_memo_sel);
 }
 
 static void open_memos(void)
 {
 	s_memo_open = true;
 	s_memo_view = s_memo_sel = 0;
-	s_memo_dirty = true;
+	memo_list_show();
 	host_picture("etc_p_memo");
-#ifdef SH2_VITA
 	ui_fade_in(0.5f);
-#endif
 }
 
 static void close_memos(void)
 {
-	touchui_menu_close(TOUI_MEMOS);
-	touchui_box(NULL, NULL, 0);
+	lists_close(LIST_MEMOS);
+	lists_box(NULL);
 	s_memo_open = false;
 	host_picture(NULL);
 	host_panel(NULL);
@@ -3882,11 +3207,11 @@ static bool memo_update(u32 down)
 	int list[64], n = memo_list(list, 64);
 	if (s_memo_view == 2) {          // the text was closed (message_update ran first)
 		s_memo_view = 0;
-		s_memo_dirty = true;
+		memo_list_show();
 		host_picture("etc_p_memo");
 	}
 	if (s_memo_view == 1) {
-		if (!(down & (KEY_A | KEY_B)))
+		if (!(down & (PAD_CROSS | PAD_CIRCLE)))
 			return true;
 		if (memo_kind(s_memo_cur) == 2) {
 			show_message(memo_text(s_memo_cur));
@@ -3894,32 +3219,29 @@ static bool memo_update(u32 down)
 			return true;
 		}
 		s_memo_view = 0;
-		s_memo_dirty = true;
+		memo_list_show();
 		host_picture("etc_p_memo");
-		touchui_box(NULL, NULL, 0);
+		lists_box(NULL);
 		return true;
 	}
-	if (down & (KEY_B | KEY_START)) {
+	if (down & (PAD_CIRCLE | PAD_START)) {
 		sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 		close_memos();
 		return true;
 	}
-	if (n && (down & (KEY_DUP | KEY_DDOWN))) {
-		s_memo_sel = (s_memo_sel + (down & KEY_DDOWN ? 1 : n - 1)) % n;
-		s_memo_dirty = true;
+	if (n && (down & (PAD_UP | PAD_DOWN))) {
+		s_memo_sel = (s_memo_sel + (down & PAD_DOWN ? 1 : n - 1)) % n;
 		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
 	}
-	if (n && (down & KEY_A)) {
+	if (n && (down & PAD_CROSS)) {
 		s_memo_cur = list[s_memo_sel % n];
-		touchui_menu_close(TOUI_MEMOS);
+		lists_close(LIST_MEMOS);
 		const char* pic = memo_picture(s_memo_cur, 0);
 		host_picture(pic ? pic : "etc_p_memo");
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 		if (memo_kind(s_memo_cur) != 1 && pic) {
 			s_memo_view = 1;
-			host_panel("\n   A: next");
-			static const TouiButton next[1] = { { "Next", KEY_A } };
-			touchui_box(memo_title(s_memo_cur), next, 1);
+			lists_box(memo_title(s_memo_cur));
 		} else {
 			host_panel(NULL);
 			show_message(memo_text(s_memo_cur));
@@ -3927,12 +3249,10 @@ static bool memo_update(u32 down)
 		}
 		return true;
 	}
-	if (s_memo_dirty)
-		memo_panel(list, n);
 	return true;
 }
 
-// The memo list's top half (port/UI.md): the memo paper (host_picture) with the chosen memo's title.
+// Under the memo list: the memo paper (host_picture) with the chosen memo's title.
 static void memos_draw_top(void)
 {
 	if (!s_memo_open || s_memo_view != 0 || !font_ready())
@@ -3950,47 +3270,38 @@ static void memos_draw_top(void)
 	font_text(FONT_BIG, 256, 440, t, FONT_CENTER, white, white);
 }
 
-#ifdef SH2_VITA
 static void map_faded(void)
 {
 	map_close();
 	host_panel(NULL);                // its legend, which map_update would take away
 }
-#endif
 
-// One frame of the map or the memo list; true while one of them is open (the game waits). A tap
-// on the touch screen opens the map when the player is free, like the PC's map key.
-static bool screens_update(u32 down, u32 held, const circlePosition* cp, float dt)
+// One frame of the map or the memo list; true while one of them is open (the game waits).
+static bool screens_update(u32 down, u32 held, const Stick* cp, float dt)
 {
 	prog_overlay_memo(s_memo_open && s_memo_view != 0 ? s_memo_cur : -1);   // 0x49a210 (prog_overlay.c)
-	touchui_map(map_is_open());      // the map screen's buttons on the touch screen
-	touchui_map_readable(map_readable());   // as open_map
 	if (!screens_open()) {
 		bool free = !prog_running() && !s_inv_open && !s_msg_page && !s_save_prompt && !s_warp_pending;
-		if (free && ((down & KEY_TOUCH) || (s_gdown & GK_MAP)))
+		if (free && (s_gdown & GK_MAP))
 			open_map();
 		if (!screens_open())
 			return false;
 	}
 	if (message_update(down))        // "no map of this area" first, and the memo texts
 		return true;
-#ifdef SH2_VITA
 	static bool memo_was;
 	if (memo_was && !s_memo_open)
 		ui_fade_in(0.5f);
 	memo_was = s_memo_open;
 	if (ui_fading_out())
 		return true;
-	if (map_is_open() && !map_marking() && (down & (KEY_B | KEY_START))) {
+	if (map_is_open() && !map_marking() && (down & (PAD_CIRCLE | PAD_START))) {
 		ui_fade_out(0.5f, map_faded);    // out over half a second and in on the world
 		return true;
 	}
-#endif
 	if (map_is_open()) {
-		if (map_update(down, held, cp, dt))
-			host_panel(map_legend());
-		else
-			host_panel(NULL);
+		map_update(down, held, cp, dt);
+		host_panel(NULL);
 		return true;
 	}
 	return memo_update(down);
@@ -4001,7 +3312,7 @@ static bool screens_update(u32 down, u32 held, const circlePosition* cp, float d
 static void clear_load(void)
 {
 	u8 b[8];
-	FILE* f = fopen(CLEAR_PATH, "rb");
+	FILE* f = sys_open(CLEAR_PATH, "rb");
 	if (f && fread(b, 1, 7, f) == 7 && !memcmp(b, "SHCL", 4))
 		prog_clear_set(b + 4);
 	if (f)
@@ -4012,7 +3323,7 @@ static void clear_save(void)
 {
 	u8 b[7] = { 'S', 'H', 'C', 'L' };
 	prog_clear_get(b + 4);
-	FILE* f = fopen(CLEAR_PATH, "wb");
+	FILE* f = sys_open(CLEAR_PATH, "wb");
 	if (f) {
 		fwrite(b, 1, 7, f);
 		fclose(f);
@@ -4023,7 +3334,7 @@ static void clear_save(void)
 
 // The sprite sheet of the still on screen (pack/sheet/<dir>/<name>.t3x, RGBA4) and this frame's
 // sprites (prog_overlay.c fills the list while its program runs; it keeps it while paused).
-static C3D_Tex s_sheet_tex;
+static Texture s_sheet_tex;
 static bool s_sheet_ok;
 typedef struct { float xy[4][2], uv[4], alpha; } OvSprite;
 static OvSprite s_sprites[48];
@@ -4032,7 +3343,7 @@ static int s_nsprites;
 static bool host_sheet(const char* name)
 {
 	if (s_sheet_ok) {
-		C3D_TexDelete(&s_sheet_tex);
+		tex_free(&s_sheet_tex);
 		s_sheet_ok = false;
 	}
 	s_nsprites = 0;
@@ -4040,17 +3351,8 @@ static bool host_sheet(const char* name)
 		return false;
 	char path[96];
 	snprintf(path, sizeof path, PACK_DIR "/sheet/%s.t3x", name);
-	FILE* f = fopen(path, "rb");
-	if (!f)
-		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_sheet_tex, NULL, false);
-	fclose(f);
-	if (!t)
-		return false;
-	Tex3DS_TextureFree(t);
-	C3D_TexSetFilter(&s_sheet_tex, GPU_LINEAR, GPU_LINEAR);
-	s_sheet_ok = true;
-	return true;
+	s_sheet_ok = tex_load_path(&s_sheet_tex, path);
+	return s_sheet_ok;
 }
 
 static void host_sprite(const float xy[4][2], const float uv[4], float alpha)
@@ -4094,7 +3396,7 @@ static void draw_puzzle_cursor(void)
 	float x, y;
 	if (!s_pic_shown || !prog_cursor(&x, &y))
 		return;
-	C3D_Tex* t = map_carsol();
+	Texture* t = map_carsol();
 	float x0 = 200.0f + x * 0.78125f, y0 = 120.0f + y * 0.5859375f, x1 = x0 + 24.0f * 0.78125f, y1 = y0 + 32.0f * 0.5859375f;
 	float u0 = 96.0f / 256.0f, u1 = 143.0f / 256.0f, v0 = 64.0f / 128.0f, v1 = 127.0f / 128.0f;
 	MapVert v[6] = { { x0, y0, u0, v0 }, { x1, y0, u1, v0 }, { x1, y1, u1, v1 },
@@ -4125,19 +3427,10 @@ static bool host_map_mark(int mode)
 // ---------------------------------------------------------------- results screen (0x447650)
 
 static bool s_results;
-static bool s_results_dirty;
 static bool s_clear_saving;      // clearsave.c runs after the results
 static void enter_title(void);
 
-// The results are the top screen's (results_draw_top); the touch screen has "Continue".
-static void results_print(void)
-{
-	static const TouiButton cont[1] = { { "Continue", KEY_A } };
-	touchui_box("", cont, 1);
-	s_results_dirty = false;
-}
-
-// The results in the PC's layout on the top screen (0x447650): the title (message 0) in the big
+// The results in the PC's layout on the screen (0x447650): the title (message 0) in the big
 // font, the labels right-aligned at 240 in the small font fading from white to grey, the values
 // from 256 (both 32 further right in German, Italian and Spanish), a value yellow (colour 4) when
 // it earns its category's full points (outside Born From a Wish), and the rank as stars, a big one
@@ -4239,17 +3532,23 @@ static void results_draw_top(void)
 		if (small)
 			font_codes(FONT_SMALL, vx, big ? 442 : 416, stars, small > 20 ? 20 : small, FONT_LEFT, c, c);
 	}
-	// "Press Return to continue." (message 0x1c at 35, 460), with the 3DS button in place of the
+	// "Press Return to continue." (message 0x1c at 35, 460), with the Vita's button in place of the
 	// key's name in each language's text
-	static const char* const key[6] = { "", "Return", "Retour", "Enter", "Invio", "retroceso" };
+	static const char* const key[6][2] = { { "Return" }, { "Return" }, { "Retour" }, { "\"Enter\"", "Enter" }, { "Invio" },
+	                                      { "Intro", "retroceso" } };     // the Enhanced Edition's, the PC's
+	static const char* const cross[6] = { "the Cross button", "the Cross button", "la touche croix", "die Kreuz-Taste",
+	                                      "il tasto croce", "el bot\xf3" "n X" };
+	int lang = ev_language() <= 5 ? ev_language() : 1;
+	char foot[128];
 	s = m(28);
-	char foot[96];
-	const char* word = key[ev_language() >= 1 && ev_language() <= 5 ? ev_language() : 1];
-	const char* ret = s ? strstr(s, word) : NULL;
-	if (ret)
-		snprintf(foot, sizeof foot, "%.*sA%s", (int)(ret - s), s, ret + strlen(word));
-	else
-		snprintf(foot, sizeof foot, "%s", s ? s : "");
+	snprintf(foot, sizeof foot, "%s", s ? s : "");
+	for (int i = 0; i < 2 && s && key[lang][i]; i++) {
+		const char* at = strstr(s, key[lang][i]);
+		if (at) {
+			snprintf(foot, sizeof foot, "%.*s%s%s", (int)(at - s), s, cross[lang], at + strlen(key[lang][i]));
+			break;
+		}
+	}
 	font_text(FONT_SMALL, 35, 460, foot, FONT_LEFT, white, white);
 }
 
@@ -4257,8 +3556,6 @@ static void results_draw_top(void)
 // written when the ending ran) and goes back to the title.
 static bool results_update(u32 down)
 {
-	if (s_results_dirty)
-		results_print();
 	if (s_clear_saving) {
 		if (!clearsave_update(down)) {
 			s_clear_saving = false;
@@ -4267,7 +3564,7 @@ static bool results_update(u32 down)
 		}
 		return true;
 	}
-	if (down & (KEY_A | KEY_START)) {
+	if (down & (PAD_CROSS | PAD_START)) {
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 		if (prog_chapter() != 1) {
 			// James' endings offer the clear data save (0x447650 case 3); Born From a Wish does not
@@ -4311,7 +3608,7 @@ static int room_at(float x, float z)
 			continue;
 		char path[192];
 		snprintf(path, sizeof path, PACK_DIR "/bg/%.7s/%.15s.s3m", s_areas[s_area], s_rooms[i]);
-		FILE* f = fopen(path, "rb");
+		FILE* f = sys_open(path, "rb");
 		if (!f)
 			continue;
 		float bb[6];
@@ -4347,7 +3644,7 @@ static void host_player_set(const float pos[3], float yaw)
 
 // Scripted walk (0x53b010, done by 0x53b320): each frame the program asks, James' own legs take him
 // at the point (player_update, move.c autowalk), running past 3500 away, walking past 87.5 and done
-// within it. 3DS-only: a walk the port's collision holds up gives in after 20 s instead of keeping
+// within it. port-only: a walk the port's collision holds up gives in after 20 s instead of keeping
 // the program waiting (the PC has no limit).
 static bool host_walk_to(float x, float z)
 {
@@ -4380,11 +3677,11 @@ static bool demo_preroll(int id)
 	static u64 pre_tick;
 	if (pre_id != id) {
 		pre_id = id;
-		pre_tick = svcGetSystemTick();
+		pre_tick = sys_time();
 	}
-	float f = (float)(svcGetSystemTick() - pre_tick) / SYSCLOCK_ARM11 / SCENE_FADE;
+	float f = (float)(sys_time() - pre_tick) / SYS_SECOND / SCENE_FADE;
 	s_scene_fade = f > 1.0f ? 1.0f : f;
-	s_scene_fade_tick = svcGetSystemTick();
+	s_scene_fade_tick = sys_time();
 	if (f < 1.0f)
 		return false;
 	pre_id = 0;
@@ -4497,7 +3794,6 @@ static void new_game(void)
 	s_state = ST_GAME;
 	s_fade = 1.0f;               // fade in from black
 	s_start_black = true, s_start_black_t = 0.0f, s_start_black_plays = movie_plays();
-	consoleClear();
 }
 
 // Born From a Wish (DC, gChapterID 1): Maria wakes up in the back room of Heaven's Night (stage 53,
@@ -4523,15 +3819,14 @@ static void new_game_wish(void)
 	s_cam.mode = CAM_PLAYER;
 	s_state = ST_GAME;
 	s_fade = 1.0f;
-	consoleClear();
 }
 
 static void enter_title(void)
 {
 	titlemenu_reset(any_save());
 	s_title_hide = false;
-	touchui_box(NULL, NULL, 0);
-	touchui_panel("");
+	lists_box(NULL);
+	lists_panel(NULL);
 	map_close();
 	s_memo_open = false;
 	s_state = ST_TITLE;
@@ -4541,61 +3836,23 @@ static void enter_title(void)
 	show_message(NULL);
 	bgm_stop();
 	sfx_stop_all();
-	consoleClear();
 }
 
-static void load_title(void)
-{
-	FILE* f = fopen(PACK_DIR "/ui/title.t3x", "rb");
-	if (!f)
-		return;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_title_tex, NULL, false);
-	fclose(f);
-	if (!t)
-		return;
-	Tex3DS_TextureFree(t);
-	C3D_TexSetFilter(&s_title_tex, GPU_LINEAR, GPU_LINEAR);
-	s_have_title = true;
-}
+static void load_title(void) { s_have_title = tex_load_path(&s_title_tex, PACK_DIR "/ui/title.t3x"); }
 
-// The logo strip (512x128) scaled to 400x100 in the middle of the top screen, faded by brightness.
-static void draw_title(const C3D_Mtx* ortho, float brightness)
+// The logo strip (512x128) scaled to 400x100 in the middle of the screen, faded by brightness.
+static void draw_title(float brightness)
 {
 	if (!s_have_title)
 		return;
-	typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;
-	static const V quad[6] = {
-		{ 0, 170, 0.5f, 0, 0, {255,255,255,255}, {0,0,127,0} },   { 0, 70, 0.5f, 0, 1, {255,255,255,255}, {0,0,127,0} },
-		{ 400, 70, 0.5f, 1, 1, {255,255,255,255}, {0,0,127,0} },  { 0, 170, 0.5f, 0, 0, {255,255,255,255}, {0,0,127,0} },
-		{ 400, 70, 0.5f, 1, 1, {255,255,255,255}, {0,0,127,0} },  { 400, 170, 0.5f, 1, 0, {255,255,255,255}, {0,0,127,0} },
-	};
-	if (!s_titlequad) {
-		s_titlequad = linearAlloc(sizeof quad);
-		memcpy(s_titlequad, quad, sizeof quad);
-	}
-	C3D_Mtx id;
-	Mtx_Identity(&id);
-	use_world_program();
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, ortho);
-	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &id);
-	C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-	u8 b = (u8)(brightness * 255.0f);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_CONSTANT, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-	C3D_TexEnvColor(env, 0xFF000000 | b << 16 | b << 8 | b);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexBind(0, &s_title_tex);
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, s_titlequad, ROOM_VERTEX_SIZE, 4, 0x3210);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
+	u32 b = (u32)(brightness * 255.0f);
+	gfx_2d();
+	gfx_material(GFX_RGB_TEX_COLOUR, GFX_A_COLOUR, 0xFF000000 | b << 16 | b << 8 | b);
+	gfx_texture(&s_title_tex);
+	gfx_blend(GFX_OPAQUE);
+	gfx_rect(0.0f, 70.0f, 400.0f, 170.0f, NULL);
 }
 
-static int s_title_sub;          // the title's level screens (defined with them below)
 
 // Returns false to exit the app.
 static bool continue_game(void)
@@ -4606,11 +3863,9 @@ static bool continue_game(void)
 		return false;
 	if (sv.clear_save) {
 		// a clear data save (0x402d00 case 10): its clear data joins the system's and a New Game
-		// starts from the level screens, so FlagInit gives the New Game+ items and endings
+		// starts, so FlagInit gives the New Game+ items and endings
 		prog_clear_merge(sv.clear);
 		clear_save();
-		s_title_sub = 1;
-		consoleClear();
 		return true;
 	}
 	prog_abort();
@@ -4647,7 +3902,6 @@ static bool continue_game(void)
 	s_cam.mode = CAM_PLAYER;
 	s_state = ST_GAME;
 	s_fade = 1.0f;
-	consoleClear();
 	return true;
 }
 
@@ -4671,11 +3925,6 @@ static void options_apply(void)
 	s_ps2_flash = s_opt.ps2_flash;
 	s_hold_stomp = s_opt.hold_stomp, s_swap_attack = s_opt.swap_attack;
 	s_ps2_camera = s_opt.ps2_camera, s_cutscene_fov = s_opt.cutscene_fov;
-#ifdef SH2_VITA
-	s_msg_top = true;                // one screen
-#else
-	s_msg_top = s_opt.msg_top;
-#endif
 	s_opt.lang = (u8)ev_set_language(s_opt.lang);   // English when the pack lacks the language
 	ev_set_bullet_adjust(s_opt.bullet);
 	combat_set_options(s_hold_stomp, s_swap_attack);
@@ -4690,25 +3939,13 @@ static void options_apply(void)
 	audio_set_output(s_opt.speaker);
 	map_set_open_zoomed(s_opt.map_zoom == 0);
 	noise_set(s_opt.noise, s_opt.bright, s_opt.noise_ps2);
-#ifdef SH2_VITA
-	// Soft draws the scene into a texture of its own at 2x one way at most and filters it, for the
-	// 3DS's 400 x 240; the Vita draws it at its own 960 x 544, each pixel as the GPU drew it
-	picture_set_soft(false);
-	extern void vita_res_save(int low);
-	extern void vita_fog_div(int div);
-	vita_fog_div(2 + s_opt.fog_size);
+	gfx_fog_layer_div(2 + s_opt.fog_size);
 	if (s_opt.framerate != 2)
-		s_opt.framerate = 1;         // 30 unless 60 was chosen (the 3DS's Auto follows its Quality)
-	vita_res_save(s_opt.res);
-	extern void vita_set_trilinear(bool on);
-	vita_set_trilinear(s_opt.trilinear != 0);
-	extern void vita_set_shadow_quality(int q);
-	vita_set_shadow_quality(s_opt.shadow_q);
-#else
-	picture_set_soft(s_opt.picture == 0);
-#endif
+		s_opt.framerate = 1;         // 30 unless 60 was chosen
+	gfx_low_res(s_opt.res);
+	tex_set_trilinear(s_opt.trilinear != 0);
+	gfx_shadow_quality(s_opt.shadow_q);
 	blood_set_color(s_opt.blood);
-	profile_set_choices(s_opt.hwprofile, s_opt.quality, s_opt.ctrllayout, s_opt.framerate);   // profile.c
 	s_env_dirty = true;
 }
 
@@ -4725,25 +3962,23 @@ static void debug_apply(void)
 		shadow_debug(s_opt.dbg_shadows ? mode[s_opt.dbg_shadows < 7 ? s_opt.dbg_shadows : 0] : s_dbg_txt_shadow);
 		shadow_beam(0.80f + 0.05f * (s_opt.dbg_cone < 7 ? s_opt.dbg_cone : 3));
 		perf_watchdog_enable(s_opt.dbg_watch != 0);
-#ifdef SH2_VITA
-		extern void vita_sound_guard(bool on);
-		vita_sound_guard(s_opt.dbg_guard != 0);
-#endif
+		snd_guard(s_opt.dbg_guard != 0);
 	}
 	int map_test = s_opt.dbg_maptest < MAP_TESTS ? s_opt.dbg_maptest : 0;
 	if (map_test != s_map_test)
 		perf_event("maptest", "mode %d: %s", map_test, MAP_TEST_NAME[map_test]);
 	s_map_test = map_test;
 	fog_debug_set(s_opt.dbg_fogtest);
+	if (s_opt.dbg_burst) {
+		gfx_burst();
+		s_opt.dbg_burst = 0;
+	}
 	if (s_opt.dbg_camtrace) {        // the camera's last minute (gamecam.c) to camtrace.txt, once
 		gamecam_trace_dump();
 		perf_event("camtrace", "written");
 		s_opt.dbg_camtrace = 0;
 	}
-#ifdef SH2_VITA
-	extern bool vita_diag_log;      // port/vita/compat/c3d_gl.c
-	vita_diag_log = s_opt.dbg_log != 0;
-#endif
+	sys_diag_log = s_opt.dbg_log != 0;
 }
 
 static void opt_changed(const Options* o)
@@ -4781,8 +4016,8 @@ static void title_go(void)
 		new_game();
 	else if (what == 1)
 		new_game_wish();
-	else if (!continue_game())
-		printf("\x1b[25;9HNo save file yet.        ");
+	else
+		continue_game();
 	// the frame of the start is still the title's: hidden too, on to the game. Left on the title: shown
 	if (s_state == ST_TITLE)
 		s_title_hide = false;
@@ -4808,58 +4043,11 @@ static void title_start(int what)
 	}
 }
 
-// New Game and Born From a Wish first ask for the action and riddle levels, as the PC does; hard
-// riddles become the extra level once FlagInit allows it (prog_extra_riddle).
-static int s_title_sub;          // 1: New Game levels, 2: Born From a Wish levels
 // The first run is due: options.txt has no "setup 1", or debug.txt "setup 1" asks for it. Not while
 // debug.txt starts a test or skips the logos (DEBUGGING.md), unless "setup 1" is there.
 static bool s_setup_due, s_controls_due;   // the first run, or its Controls page alone
 static int s_setup_debug = -1;   // debug.txt "setup": 0 never, 1 always
-static bool s_logos_off, s_textcheck;
-
-static bool title_levels(u32 down)
-{
-	static const char* const action[4] = { "Beginner", "Easy", "Normal", "Hard" };
-	static const char* const riddle[4] = { "Easy", "Normal", "Hard", "Extra" };
-	static int sel;
-	if (down & KEY_B) {
-		s_title_sub = 0;
-		consoleClear();
-		return true;
-	}
-	if (down & (KEY_DUP | KEY_DDOWN)) {
-		sel = (sel + (down & KEY_DDOWN ? 1 : 2)) % 3;
-		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-	}
-	if (s_riddle > 2)
-		s_riddle = 2;
-	if (down & (KEY_DLEFT | KEY_DRIGHT)) {
-		int d = down & KEY_DRIGHT ? 1 : -1;
-		if (sel == 0) s_action = (s_action + d + 4) % 4;
-		if (sel == 1) s_riddle = (s_riddle + d + 3) % 3;
-		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-	}
-	if ((down & KEY_A) && sel == 2) {
-		int sub = s_title_sub;
-		s_title_sub = 0;
-		title_start(sub == 2 ? 1 : 0);
-		return true;
-	}
-	const char* r = s_riddle == 2 && prog_extra_riddle() ? riddle[3] : riddle[s_riddle];
-	printf("\x1b[10;12HSILENT HILL 2");
-	printf("\x1b[12;9H%-24s", s_title_sub == 2 ? "Born From a Wish" : "New Game");
-	printf("\x1b[15;7H%c Action level  < %-8s >", sel == 0 ? '>' : ' ', action[s_action & 3]);
-	printf("\x1b[17;7H%c Riddle level  < %-8s >", sel == 1 ? '>' : ' ', r);
-	printf("\x1b[19;7H%c Start                    ", sel == 2 ? '>' : ' ');
-	printf("\x1b[27;2HD-pad: choose, change  A: go  B: back");
-	char ra[40], rr[40];
-	snprintf(ra, sizeof ra, "Action level   < %s >", action[s_action & 3]);
-	snprintf(rr, sizeof rr, "Riddle level   < %s >", r);
-	const char* rows[3] = { ra, rr, "Start" };
-	static const TouiButton back[1] = { { "Back", KEY_B } };
-	touchui_menu(TOUI_LEVELS, s_title_sub == 2 ? "Born From a Wish" : "New Game", rows, 3, &sel, back, 1);
-	return true;
-}
+static bool s_logos_off;
 
 // The file CONTINUE loads: the one played longest (the saves carry no date; the load screen
 // starts on the same one).
@@ -4886,8 +4074,7 @@ static bool title_update(u32 down, float dt)
 		return true;
 	}
 	if (optmenu_active()) {
-		if (!optmenu_update(down))
-			consoleClear();
+		optmenu_update(down);
 		return true;
 	}
 	// the first run (setup.c): once the start-up screens are over, before the title menu
@@ -4898,13 +4085,10 @@ static bool title_update(u32 down, float dt)
 		return true;
 	}
 	if ((s_setup_due || s_controls_due) && !titlemenu_booting()) {
-		touchui_menu_close(TOUI_TITLE);      // the title's own, set as it came up; back after setup
 		setup_open(&s_opt, opt_changed, opt_keep, !s_setup_due);
 		s_setup_due = s_controls_due = false;
 		return true;
 	}
-	if (s_title_sub)
-		return title_levels(down);
 	// the PC's title screens (titlemenu.c): the menu, the scenarios, the levels, the movies
 	int action = s_action, riddle = s_riddle;
 	const char* movie = NULL;
@@ -4926,19 +4110,15 @@ static bool title_update(u32 down, float dt)
 		break;
 	case TM_OPTIONS:
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
-		touchui_menu_close(TOUI_TITLE);
 		options_open();
 		break;
 	case TM_MOVIE:
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
-		touchui_menu_close(TOUI_TITLE);
-		touchui_menu_close(TOUI_LEVELS);
 		movie_play(movie);
 		break;
 	case TM_ATTRACT: {
 		u8 clear[3];
 		prog_clear_get(clear);
-		touchui_menu_close(TOUI_TITLE);
 		movie_play(clear[1] ? "open_voc" : "open_bgm");     // 0x43e750
 		titlemenu_reset(any_save());
 		break;
@@ -4947,10 +4127,8 @@ static bool title_update(u32 down, float dt)
 		return false;
 	case TM_VIEWER:
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
-		touchui_menu_close(TOUI_TITLE);
 		s_state = ST_VIEWER;
 		s_cam.mode = CAM_ORBIT;
-		consoleClear();
 		load_current();
 		stage_for_room();
 		break;
@@ -4961,9 +4139,8 @@ static bool title_update(u32 down, float dt)
 // ---------------------------------------------------------------- pause menu (START in game)
 
 static bool s_paused;
-static bool s_pause_dirty;
 
-// Menus take the Circle Pad as the D-pad, and a direction held on either repeats (3DS-only). Only
+// Menus take the left stick as the D-pad, and a direction held on either repeats (port-only). Only
 // on frames where James is not steered: in play the stick walks him and the D-pad can hold actions
 // (controls.c), and the Buttons page binds whatever goes down. The stick gives its stronger axis
 // only, past a dead zone with some slack, so pushing down a list never also turns a setting.
@@ -4985,18 +4162,18 @@ static bool menu_frame(void)
 // release, so pausing on the move does not also move the menu.
 static u32 menu_keys(u32 down, u32 held, float dt, bool menu)
 {
-	static const u32 DIR[4] = { KEY_DUP, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT };
+	static const u32 DIR[4] = { PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT };
 	static u32 s_stick;                  // the direction the stick gives now (one of DIR, or 0)
 	static u32 s_wait;                   // held since before the menu: no press until let go
 	static float s_next[4];              // until the next repeat of a held direction
-	circlePosition cp;
-	hidCircleRead(&cp);
+	Stick cp;
+	cp = pad_left();
 	playtest_pad(&cp);
 	int ax = cp.dx < 0 ? -cp.dx : cp.dx, ay = cp.dy < 0 ? -cp.dy : cp.dy, m = ax > ay ? ax : ay;
 	u32 stick = 0;
 	if (m >= (s_stick ? 40 : 70))
-		stick = ax > ay ? (cp.dx > 0 ? KEY_DRIGHT : KEY_DLEFT) : (cp.dy > 0 ? KEY_DUP : KEY_DDOWN);
-	u32 now = (held & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)) | stick;
+		stick = ax > ay ? (cp.dx > 0 ? PAD_RIGHT : PAD_LEFT) : (cp.dy > 0 ? PAD_UP : PAD_DOWN);
+	u32 now = (held & (PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT)) | stick;
 	bool pressed = stick && stick != s_stick;
 	s_stick = stick;
 	// the map takes its keys as they are: the D-pad's presses change maps, the stick moves the view
@@ -5023,18 +4200,6 @@ static u32 menu_keys(u32 down, u32 held, float dt, bool menu)
 	return down;
 }
 
-static void pause_draw(void)
-{
-	if (!s_pause_dirty)
-		return;
-	s_pause_dirty = false;
-	if (!s_paused) {
-		s_msg_dirty = true;
-		pausemenu_close();
-	}
-	// open, the menu draws itself (pausemenu.c: its rows on the touch screen, PAUSED on top)
-}
-
 // 0x44c7d0: Save Game works anywhere but in stages 27, 37 and 48..52, and not while a stage
 // program holds James (0x79b830); the file's place is the stage's name (0x4551d0: 0x9d + stage,
 // m_card_x_msg_e.mes 157..)
@@ -5046,39 +4211,21 @@ static bool pause_can_save(void)
 	return !prog_running();
 }
 
-// The pause menu's row whose screen (the map, the memos) is up: B there comes back to the menu.
-static int s_pause_back = -1;
-
-static void pause_reopen(int row)
+static void pause_close(void)
 {
-	s_paused = true;
-	s_pause_dirty = true;
-	ProgResults r;
-	prog_results(&r);
-	pausemenu_where(ev_mcard_message(157 + ev_stage()), r.time);
-	pausemenu_open_at(pause_can_save(), row);
+	s_paused = false;
+	s_msg_dirty = true;
+	pausemenu_close();
 }
 
 // Returns true while the game is paused (the caller skips the game update).
 static bool pause_update(u32 down)
 {
-	if (!s_paused && s_pause_back >= 0) {
-		if (screens_open() || s_msg_page)
-			return false;                // the map, the memos or "no map of this area" still up
-		int row = s_pause_back;
-		s_pause_back = -1;
-		pause_reopen(row);
-		return true;
-	}
 	if (!s_paused) {
-#ifdef SH2_VITA
-		u32 pause_key = KEY_SELECT;
-#else
-		u32 pause_key = KEY_START;
-#endif
-		if ((down & pause_key) && !s_msg_page && !s_save_prompt && !s_inv_open && !s_warp_pending &&
+		if ((down & PAD_SELECT) && !s_msg_page && !s_save_prompt && !s_inv_open && !s_warp_pending &&
 		    !screens_open()) {
-			pause_reopen(0);
+			s_paused = true;
+			pausemenu_open(pause_can_save());
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 			return true;
 		}
@@ -5086,7 +4233,6 @@ static bool pause_update(u32 down)
 	}
 	if (optmenu_active()) {
 		if (!optmenu_update(down)) {
-			s_pause_dirty = true;            // back on the pause menu
 			pausemenu_open(pause_can_save());
 		}
 		return true;
@@ -5098,8 +4244,7 @@ static bool pause_update(u32 down)
 	}
 	switch (pausemenu_update(down)) {
 	case PM_RESUME:
-		s_paused = false;
-		s_pause_dirty = true;
+		pause_close();
 		break;
 	case PM_SAVE:
 		pausemenu_close();
@@ -5108,7 +4253,7 @@ static bool pause_update(u32 down)
 		break;
 	case PM_LOAD:
 		// the PC's load screen (menu event 0x11): cancelling comes back here, a file starts it (files_chosen)
-		pausemenu_close();               // its rows and question off the touch screen
+		pausemenu_close();
 		savescreen_open(SS_LOAD, &s_files, 0);
 		break;
 	case PM_OPTIONS:
@@ -5116,28 +4261,14 @@ static bool pause_update(u32 down)
 		options_open();
 		break;
 	case PM_QUIT:
-		s_paused = false;
-		pausemenu_close();               // its rows and question off the touch screen
+		pause_close();
 		enter_title();
-		break;
-	case PM_MAP:                     // the port's own rows: B on their screens comes back here
-		s_paused = false;
-		s_pause_dirty = true;
-		s_pause_back = 5;
-		open_map();
-		break;
-	case PM_MEMOS:
-		s_paused = false;
-		s_pause_dirty = true;
-		s_pause_back = 6;
-		if (!prog_running())
-			open_memos();
 		break;
 	}
 	return true;
 }
 
-// ---------------------------------------------------------------- messages on the top screen
+// ---------------------------------------------------------------- messages on the screen
 
 // The PC's message window (0x47ff50) in the big font. Without a position the block of lines is centred on
 // its widest line and left-aligned from there, the first line at 476 - (lines + 4) * 15 (another half line
@@ -5243,7 +4374,7 @@ static void draw_message_top(const char* page) { draw_message_lines(page, 0); }
 // and down once a second (0x4813b0, 0x481420).
 static void choice_bar(float x0, float y, float x1)
 {
-	float t = (float)((osGetTime() % 1000) / 1000.0);
+	float t = (float)((sys_time() / 1000 % 1000) / 1000.0);
 	u32 c = 0x1020c000u | (u32)(16.0f + 128.0f * (t > 0.5f ? 1.0f - t : t));
 	const u32 k[4] = { c, c, c, c };
 	float h = (float)font_line_height(FONT_BIG);
@@ -5317,7 +4448,6 @@ static void movie_hook_overlay(const char* name, u32 frame)
 		}
 	}
 	if (s_mv_text[0]) {
-		s_ui_used = 0;                   // each movie frame starts the 2D vertices over (ui_draw_font)
 		draw_message_top(s_mv_text);
 		font_flush();
 	}
@@ -5351,12 +4481,12 @@ static void draw_test_name(float dt)
 // A stage program's question shows where messages do, with its answers; a list of them needs no question.
 static bool choice_on_top(void)
 {
-	return s_msg_top && font_ready() && prog_choice_waiting() && (prog_choice_question() || prog_choice_waiting() > 2);
+	return font_ready() && prog_choice_waiting() && (prog_choice_question() || prog_choice_waiting() > 2);
 }
 
 static void draw_top_text(void)
 {
-	if (!s_msg_top || !font_ready() || s_paused)
+	if (!font_ready() || s_paused)
 		return;
 	if (demo_active() || (s_free_voice && !s_msg_page && !s_save_prompt)) {
 		int serial;
@@ -5376,10 +4506,8 @@ static void draw_top_text(void)
 
 // ---------------------------------------------------------------- frame dump (debug.txt "dumpframe N")
 //
-// Copies the top render target through the display transfer (as citro3d does for the screen) into
-// memory and writes it to sdmc:/3ds/sh23ds/frame_<N>.bmp, with a line of state in frame_<N>.txt.
-// It works under emulators' hardware renderers (the CPU read makes them flush the GPU surface) and
-// on a console, so a black screen can be told apart from missing data.
+// The frame as the game drew it, read back from the GPU into frame_<N>.bmp in the data folder, with a line
+// of state in frame_<N>.txt.
 static bool s_debug_newgame;
 static u32 s_debug_die;              // debug.txt "die N" / "hurt N P": a blow at frame N (tests)
 static u32 s_stalltest;              // debug.txt "stalltest N": the main loop held 5 s at frame N (perf_watchdog_start)
@@ -5388,58 +4516,14 @@ static int s_debug_weapon;           // debug.txt "weapon <item>": equipped on t
 static u32 s_dump_frames[8];
 static int s_ndump;
 
-// The top target's last frame into buf (240x400 BGR, as the GPU stores it).
-static void grab_frame(C3D_RenderTarget* top, u32 transfer, u8* buf)
-{
-	gpu_sync();
-	GSPGPU_FlushDataCache(buf, 240 * 400 * 3);
-	C3D_SyncDisplayTransfer((u32*)top->frameBuf.colorBuf, GX_BUFFER_DIM(top->frameBuf.width, top->frameBuf.height),
-	                        (u32*)buf, GX_BUFFER_DIM(240, 400), transfer);
-	GSPGPU_InvalidateDataCache(buf, 240 * 400 * 3);
-}
-
-// A frame as frame_<n>.bmp (240x400 BGR, rows as the GPU stores them: the screen is rotated, tools
-// rotate it back). Written with one FS call per part, straight from the buffer: stdio's sdmc writes
-// go through a small bounce buffer chunk by chunk, which on the console took long enough for a
-// capture to look like a freeze.
-static void write_frame(const u8* buf, u32 n, const char* suffix)
-{
-	char path[96];
-	snprintf(path, sizeof path, "/3ds/sh23ds/frame_%lu%s.bmp", (unsigned long)n, suffix);
-	u32 size = 54 + 240 * 400 * 3;
-	u8 h[54] = { 'B', 'M' };
-	memcpy(h + 2, &size, 4);
-	u32 v = 54; memcpy(h + 10, &v, 4);
-	v = 40; memcpy(h + 14, &v, 4);
-	v = 240; memcpy(h + 18, &v, 4);
-	v = 400; memcpy(h + 22, &v, 4);
-	u16 planes = 1, bpp = 24; memcpy(h + 26, &planes, 2); memcpy(h + 28, &bpp, 2);
-	Handle f;
-	if (R_FAILED(FSUSER_OpenFileDirectly(&f, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, ""), fsMakePath(PATH_ASCII, path),
-	                                     FS_OPEN_CREATE | FS_OPEN_WRITE, 0)))
-		return;
-	u32 done;
-	FSFILE_SetSize(f, size);
-	FSFILE_Write(f, &done, 0, h, 54, 0);
-	FSFILE_Write(f, &done, 54, buf, 240 * 400 * 3, FS_WRITE_FLUSH);
-	FSFILE_Close(f);
-}
-
 static void dump_info(u32 n);
 
-static void dump_frame(C3D_RenderTarget* top, u32 n)
+// Before the frame's end, which writes the picture as it is shown.
+static void dump_frame(u32 n)
 {
-	u8* buf = linearAlloc(240 * 400 * 3);
-	if (!buf)
-		return;
-	u32 transfer;
-	grab_frame(supersample_shown(&transfer), transfer, buf);   // the target shown, doubled or not
-	write_frame(buf, n, "");
-	if (stereo_eyes() == 2) {        // a 3D frame: the right eye as frame_<n>_right.bmp (stereo.h)
-		grab_frame(stereo_target(1, top), DISPLAY_TRANSFER_FLAGS, buf);
-		write_frame(buf, n, "_right");
-	}
-	linearFree(buf);
+	char path[96];
+	snprintf(path, sizeof path, PACK_DIR "/frame_%lu.bmp", (unsigned long)n);
+	gfx_screenshot(path);
 	dump_info(n);
 }
 
@@ -5447,7 +4531,7 @@ static void dump_info(u32 n)
 {
 	char path[96];
 	snprintf(path, sizeof path, PACK_DIR "/frame_%lu.txt", (unsigned long)n);
-	FILE* f = fopen(path, "w");
+	FILE* f = sys_open(path, "w");
 	if (f) {
 		fprintf(f, "state %d room %s loaded %d nb %d stage %d pos %.0f %.0f %.0f fade %.2f demo %d prog %d\n",
 		        s_state, s_status, s_loaded, s_nnb, ev_stage(), s_px, s_py, s_pz, s_fade, demo_active(),
@@ -5455,10 +4539,9 @@ static void dump_info(u32 n)
 		fprintf(f, "env dark %d clear %.0f %.0f %.0f fog %.0f..%.0f clip %.0f..%.0f bright %d flash %d\n",
 		        s_env.dark, s_env.clear_rgb[0], s_env.clear_rgb[1], s_env.clear_rgb[2], s_env.fog_start,
 		        s_env.fog_end, s_env.clip_near, s_env.clip_far, s_bright, s_flash_on);
-		fprintf(f, "linear free %lu KB, verts %lu\n", (unsigned long)(linearSpaceFree() / 1024),
+		fprintf(f, "memory free %lu KB, verts %lu\n", (unsigned long)(sys_mem_free() / 1024),
 		        (unsigned long)s_cur.n_vertices);
 		fprintf(f, "fog test %d (%s), %s, demo %s\n", fog_debug_mode(), fog_debug_name(), chrlight_status(), demo_status());
-		fprintf(f, "picture %s\n", supersample_status());
 		fprintf(f, "%s, room spot %d, james flash %d\n", shadow_status(), s_chrflash.room, s_flash_james);
 		fprintf(f, "%s\n", lensflare_status());
 		fprintf(f, "camera %s%s, %s\n", s_tp_live ? "behind" : "pc", gamecam_scripted() ? " (a scripted shot)" : "",
@@ -5549,7 +4632,7 @@ static void autotest_begin(void)
 		for (int k = 0; k < n && k < 1024 && s_at_n < 1024; k++)
 			s_at_list[s_at_n++] = (u16)(st << 10 | k);
 	}
-	s_at_log = fopen(PACK_DIR "/autotest.txt", s_at_first ? "a" : "w");
+	s_at_log = sys_open(PACK_DIR "/autotest.txt", s_at_first ? "a" : "w");
 	if (s_at_log) {
 		fprintf(s_at_log, "# autotest warps: %d destinations, this run %d..%d\n", s_at_n, s_at_first,
 		        s_at_first + s_at_count - 1);
@@ -5558,7 +4641,7 @@ static void autotest_begin(void)
 	s_at_i = s_at_first;
 	s_at_frame = -1;
 	if (s_at_perf) {
-		FILE* f = fopen(PACK_DIR "/autoperf_seen.txt", "r");
+		FILE* f = sys_open(PACK_DIR "/autoperf_seen.txt", "r");
 		char line[32];
 		while (f && fgets(line, sizeof line, f) && s_at_nseen < 512)
 			if (sscanf(line, "%7s", s_at_seen[s_at_nseen]) == 1)
@@ -5611,12 +4694,12 @@ static void autotest_frame(u32* down, u32* held)
 		fprintf(s_at_log, "%d st%d ev%d -> st%d %s (%.0f %.0f %.0f)", s_at_i, st, a.event, a.stage, a.map,
 		        a.pos[0], a.pos[1], a.pos[2]);
 		fflush(s_at_log);
-		u64 t0 = svcGetSystemTick();
+		u64 t0 = sys_time();
 		s_warp = a;
 		s_warp_pending = false;
 		apply_warp();
 		s_gamecam_reset = true;
-		s_at_ms = (float)(svcGetSystemTick() - t0) * 1000.0f / (float)SYSCLOCK_ARM11;
+		s_at_ms = (float)(sys_time() - t0) * 1000.0f / (float)SYS_SECOND;
 		s_at_frame = 0;
 		return;
 	}
@@ -5629,10 +4712,10 @@ static void autotest_frame(u32* down, u32* held)
 	bool floor = s_have_col && col_floor(&s_col, s_px, s_pz, s_py, 600.0f, &ny);
 	const char* room = s_nrooms && s_loaded ? s_rooms[s_room] : "-";
 	struct mallinfo mi = mallinfo();
-	fprintf(s_at_log, " | room %s%s loaded %d col %d floor %d moved %.0f roads %d type %d miss %lu linear %luK"
+	fprintf(s_at_log, " | room %s%s loaded %d col %d floor %d moved %.0f roads %d type %d miss %lu memory %luK"
 	        " heap %luK load %.0fms\n", room, s_warp.map[0] && strcmp(room, s_warp.map) ? " WRONG" : "", s_loaded, s_have_col, floor,
 	        hypotf(s_px - s_warp.pos[0], s_pz - s_warp.pos[2]), gamecam_road_count(), gamecam_mv_type(),
-	        (unsigned long)s_cur.missing_textures, (unsigned long)(linearSpaceFree() / 1024),
+	        (unsigned long)s_cur.missing_textures, (unsigned long)(sys_mem_free() / 1024),
 	        (unsigned long)(mi.uordblks / 1024), s_at_ms);
 	if (s_at_stuck)
 		stuck_scan(room);
@@ -5641,7 +4724,7 @@ static void autotest_frame(u32* down, u32* held)
 		perf_window_get(&w);
 		fprintf(s_at_log, "  perf %s frames %d max %.1f over17 %d over33 %d upd %.2f cpu %.2f work %.1f\n", room,
 		        w.frames, w.max_ms, w.over17, w.over33, w.upd_avg, w.cpu_avg, w.max_work);
-		FILE* f = fopen(PACK_DIR "/autoperf_seen.txt", "a");   // measured: later runs skip it
+		FILE* f = sys_open(PACK_DIR "/autoperf_seen.txt", "a");   // measured: later runs skip it
 		if (f) {
 			fprintf(f, "%s\n", s_warp.map);
 			fclose(f);
@@ -5676,18 +4759,19 @@ static void pt_new_game(int wish) { if (wish) new_game_wish(); else new_game(); 
 static void pt_shot(void) { s_pt_shot = true; }
 static void pt_quit(void) { s_pt_quit = true; }
 static const Collision* pt_collision(void) { return s_have_col ? &s_col : NULL; }
-static int pt_inv_index(int item)
+// What the item screen's Combine does with up to three items (im_use); false if one is not his
+static bool pt_combine(const int it[3], int n)
 {
-	int items[64], n = inv_list(items, 64);
 	for (int i = 0; i < n; i++)
-		if (items[i] == item)
-			return i;
-	return -1;
+		if (ev_item_count(it[i]) <= 0 && !combat_owns_item(it[i]))
+			return false;
+	inventory_use(it[n - 1], n > 1 ? it[0] : 0, n > 2 ? it[1] : 0);
+	return true;
 }
 
 static const PtHost s_pt_host = {
 	host_player_set, pt_floor, pt_warp, pt_use_item, save_game, continue_game, pt_new_game, pt_shot, pt_quit,
-	pt_inv_index, pt_collision, james_can_see,
+	pt_combine, pt_collision, james_can_see,
 };
 
 // James is dead (0x1fbad17 2, when his damage motion is over): EventMain (0x48ecb0) goes to the game over with
@@ -5709,7 +4793,7 @@ static void pt_frame(u32* down, u32* held, float dt)
 	playtest_frame(&st, down, held, dt);
 }
 
-// A blow that takes James' health: red, gone in a third of a second (3DS-only; not for the one that kills).
+// A blow that takes James' health: red, gone in a third of a second (port-only; not for the one that kills).
 static void draw_hit(float t)
 {
 	float k = 1.0f - t / 0.35f;
@@ -5718,29 +4802,12 @@ static void draw_hit(float t)
 	font_quad_px(NULL, 0.0f, 0.0f, 400.0f, 240.0f, 0, 0, 0, 0, all);
 }
 
-// The Picture's soft pass (picture.h): t's scene into the screen's target, where the 2D after it is
-// drawn.
-static void picture_frame(const PictureTarget* t)
-{
-	if (!t->tex)
-		return;
-	picture_soft_pass(t);
-	use_world_program();
-}
-
-// The top screen of a frame of play into t (supersample.h), with the camera's projection (one eye's in a 3D
-// frame, stereo.h); dt is 0 for the second eye, so nothing advances twice. Returns the room's draws.
-#ifdef SH2_VITA
 // The scenes' 2D filters, what the PC's stage code and programs ask 0x479840 for. 0xa36004 (motion blur)
 // and 0xa36008 (the soft ones) are both the one Filters option here.
 static void filters_frame(void)
 {
-	extern void vita_fx_motion(int alpha);
-	extern void vita_fx_motion_reset(void);
-	extern void vita_fx_soft(float alpha);
-	extern void vita_fx_blur2(float a, float b);
 	if (!s_opt.filters || s_state != ST_GAME || s_paused || s_inv_open) {
-		vita_fx_motion_reset();
+		gfx_motion_blur_reset();
 		return;
 	}
 	int stage = ev_stage(), dn = demo_number(), motion = 0;
@@ -5799,135 +4866,175 @@ static void filters_frame(void)
 	else if (stage >= 48 && stage <= 51 && dn == 0x57)
 		motion = t < 340.0f ? 90 : (int)(90.0f - 90.0f * (t - 340.0f) / 59.0f);
 	if (blur_a >= 0.0f)
-		vita_fx_blur2(blur_a, blur_b);
+		gfx_blur2(blur_a, blur_b);
 	if (soft > 0.0f)
-		vita_fx_soft(soft);
+		gfx_soften(soft);
 	if (motion > 0)
-		vita_fx_motion(motion);
+		gfx_motion_blur(motion);
 	else
-		vita_fx_motion_reset();
+		gfx_motion_blur_reset();
 }
-#endif
 
-static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* mv, const C3D_Mtx* ortho, u32 clear,
-                    float dt)
+// ---------------------------------------------------------------- the debug HUD
+// The Debug tab's Debug HUD (and the room viewer): lines of state over the picture, made anew twice a second.
+static char s_hud[28][80];
+static int s_hud_n;
+
+static void hud_line(const char* fmt, ...)
+{
+	if (s_hud_n >= 28)
+		return;
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(s_hud[s_hud_n++], sizeof s_hud[0], fmt, ap);
+	va_end(ap);
+}
+
+static void hud_lines(u32 calls)
+{
+	s_hud_n = 0;
+	hud_line("sh2-vita %s", s_state == ST_VIEWER ? "room viewer" : "debug");
+	hud_line("room   %-20s +%d tiles", s_status, s_nnb);
+	hud_line("area   %d/%d  room %d/%d", s_area + 1, s_nareas, s_room + 1, s_nrooms);
+	hud_line("verts  %-6lu tris %-6lu", (unsigned long)s_cur.n_vertices, (unsigned long)(s_cur.n_indices / 3));
+	hud_line("draws  %-4lu textures %-4lu miss %lu draft %d", (unsigned long)calls,
+	       (unsigned long)texcache_count(), (unsigned long)s_cur.missing_textures, room_tex_drafts());
+	// walls: the room's, then the stage code's this frame ("?": the pack has no stagewalls.bin)
+	char swn[12] = "?";
+	if (!stagewalls_missing())
+		snprintf(swn, sizeof swn, "%lu", (unsigned long)(col_wall_count(&s_col) - s_col.n_walls));
+	hud_line("col    %s floors %lu walls %lu+%s", s_have_col ? "yes" : "no ",
+	       (unsigned long)s_col.n_floors, (unsigned long)s_col.n_walls, swn);
+	hud_line("%s", mem_log(NULL));
+	if (s_have_james)
+		hud_line("%-26.26s%5.2f %5.2f", boat_active() ? boat_status() : move_status(), s_yaw,
+		       s_look_yaw);   // facing, head
+	else
+		hud_line("james  not loaded");
+	hud_line("audio  %-24s gaps %lu", audio_status(), (unsigned long)audio_underruns());
+	hud_line("%-16.16s%s", combat_status(), enemy_status());
+	hud_line("%s", bgm_status());
+	hud_line("stage  %2d %-16.16s ev%3d #%-3d", ev_stage(), ev_stage_name(), ev_count(), s_last_event);
+	hud_line("pos    %7.0f %6.0f %7.0f", s_px, s_py, s_pz);
+	hud_line("prog   %s", prog_debug_status());
+	hud_line("%s", demo_status());
+	hud_line("cam %2d t%-2d %6.0f %6.0f %6.0f f%2.0f", gamecam_road_count(), gamecam_mv_type(),
+	       gamecam_eye()[0], gamecam_eye()[1], gamecam_eye()[2], gamecam_fov() * 57.3f);
+	hud_line("%s", fog_status());
+	hud_line("%s", perf_status());
+	hud_line("%s", shadow_status());
+	{
+		char line[64];
+		snprintf(line, sizeof line, "%s mist %d", blood_status(), mist_count());
+		hud_line("%s", line);
+	}
+	hud_line("%s", sfx_status());
+	hud_line("%s", roomfx_status());
+	hud_line("%s", water_status());
+}
+
+static void hud_draw(u32 calls, float dt)
+{
+	static float next;
+	if ((s_state != ST_VIEWER && !s_debug_hud) || !font_ready())
+		return;
+	if ((next -= dt) <= 0.0f)
+		next = 0.5f, hud_lines(calls);
+	for (int i = 0; i < s_hud_n; i++) {
+		font_text(FONT_SMALL, -61, 21 + 17 * i, s_hud[i], FONT_LEFT, 0x000000ff, 0x000000ff);
+		font_text(FONT_SMALL, -62, 20 + 17 * i, s_hud[i], FONT_LEFT, 0xe0e0a0ff, 0xe0e0a0ff);
+	}
+}
+
+// A frame of play, with the camera's projection. Returns the room's draws.
+static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 {
 	u32 calls = 0;
-	C3D_RenderTargetClear(t->scene, C3D_CLEAR_ALL, s_render_mode == 3 ? 0x808080FF : clear,
-	                      (s_depth_variant == 1 ? 0xFFFFFF : 0) | SHADOW_STENCIL_CLEAR);
-	C3D_FrameDrawOn(t->scene);
-	C3D_SetViewport(0, 0, t->w, t->h);   // a scene texture is larger than the scene (picture.h)
-#ifdef SH2_VITA
-	extern bool vita_capture_ready(void);
-	extern void vita_capture_reset(void);
+	gfx_clear(clear);
 	if (!s_inv_open)
-		vita_capture_reset();
-#endif
-	if (s_render_mode == 3) {
-		draw_texture_test(ortho);
-		calls = 1;
-		picture_frame(t);
-	} else if (playtest_fast() && !s_pt_shot) {
-		calls = 0;               // playtest "fast 1": nothing drawn, the emulator's GPU idles
+		gfx_still_reset();
+	if (playtest_fast() && !s_pt_shot) {
+		calls = 0;               // playtest "fast 1": nothing drawn
 	} else {
 		u64 tr;
-#ifdef SH2_VITA
-		if (s_inv_open && vita_capture_ready())
+		if (s_inv_open && gfx_still_ready())
 			goto after_world;        // the item screen shows its still (0x46f180): the world waits
-#endif
-		use_world_program();
-		C3D_LightEnvBind(&s_lenv);
+		gfx_program(GFX_WORLD);
+		gfx_projection(proj);
+		gfx_modelview(mv);
 		lighting_frame(mv, s_cam.mode == CAM_PLAYER);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, proj);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, mv);
 		s_room_mv = *mv;
-		Mtx_Multiply(&s_clip_mtx, proj, mv);
+		mat4_mul(&s_clip_mtx, proj, mv);
 		frustum_set(&s_clip_mtx, s_clip_far);
-		if (!stereo_eye())
-			shadow_frame(s_paused);      // the second eye draws the first one's volumes
-		tr = svcGetSystemTick();
+		shadow_frame(s_paused);
+		tr = sys_time();
 		calls = draw_room();
-		gpucost_count(GC_MAP, calls);
 		perf_part("r_map", tr);
-		tr = svcGetSystemTick();
+		tr = sys_time();
 		if (demo_active())
 			draw_demo(proj, mv);
 		else
-			draw_james(proj, mv);     // same light environment as the room
-		C3D_LightEnvBind(NULL);
+			draw_james(proj, mv);
 		perf_part("r_chr", tr);
-		tr = svcGetSystemTick();
+		tr = sys_time();
 		u32 dc = draw_room_decals(proj, mv);
 		calls += dc;
-		gpucost_count(GC_MAP, dc);
 		perf_part("r_map", tr);
-		tr = svcGetSystemTick();
-		shadow_draw(proj, mv, ortho);
+		tr = sys_time();
+		gfx_lights(NULL);
+		shadow_draw(proj, mv);
 		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME)
 			water_frame(proj, mv, s_paused ? 0.0f : dt);   // the lake surfaces (water.c)
 		{
-			float near, far;
-			env_clip(&near, &far);
-			blood_draw(proj, mv, s_env.fog_start, s_env.fog_end, near, far);   // pools, stains, spray (blood.c)
-			C3D_FogColor(s_fog_color);   // the room's fog again (blood.c fogs to black)
-			C3D_FogLutBind(&s_fog_lut);
+			GfxFog bf = gfx_fog_linear(s_env.fog_start, s_env.fog_end, 0);   // to black
+			blood_draw(proj, mv, s_cam.mode == CAM_PLAYER ? &bf : NULL);   // pools, stains, spray (blood.c)
 		}
 		if (s_cam.mode == CAM_PLAYER)
-			enemy_moths_draw(proj, mv, ui_program_flat);
+			gfx_fog(scene_fog()), enemy_moths_draw(proj, mv);
 		mist_draw(proj, mv);       // the hyper spray's puffs (mist.c)
 		if (s_cam.mode == CAM_PLAYER)
-			roomfx_draw(proj, mv);     // the burning stairs' flames and smoke (roomfx.c)
+			roomfx_draw(proj, mv, scene_fog());     // the burning stairs' flames and smoke (roomfx.c)
 		perf_part("r_shadow", tr);
-		tr = svcGetSystemTick();
+		tr = sys_time();
 		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME && s_opt.fog)
-			fog_frame(proj, mv, ortho, s_paused ? 0.0f : dt);
+			fog_frame(proj, mv, s_paused ? 0.0f : dt);
 		if (s_cam.mode == CAM_PLAYER)
 			roomfx_draw_flare(proj, mv);   // the lake's light, in front of the fog (roomfx.c)
 		perf_part("r_fog", tr);
-		tr = svcGetSystemTick();
-		picture_frame(t);                // the scene is done: the Picture's soft pass, then the 2D on top
-		if (s_cam.mode == CAM_PLAYER)    // a lamp facing the camera, on the screen's target on Soft
-			lensflare_draw(proj, mv, s_fogf.scr_z, s_paused ? 0.0f : dt, t->tex != NULL);
-		perf_part("r_soft", tr);
-#ifdef SH2_VITA
+		tr = sys_time();
+		if (s_cam.mode == CAM_PLAYER)    // a lamp facing the camera
+			lensflare_draw(proj, mv, s_fogf.scr_z, s_paused ? 0.0f : dt);
+		perf_part("r_flare", tr);
 		filters_frame();
 after_world:
-#endif
-		tr = svcGetSystemTick();
-		static float black;              // the second eye keeps the first one's
-		if (!stereo_eye()) {
-			black = s_fade > demo_fade() ? s_fade : demo_fade();
-			if (svcGetSystemTick() - s_scene_fade_tick > SYSCLOCK_ARM11 / 4)
-				s_scene_fade = 0.0f;         // nothing waits on a scene any more: no black left behind
-			black = black > s_scene_fade ? black : s_scene_fade;
-		}
+		tr = sys_time();
+		float black;
+		black = s_fade > demo_fade() ? s_fade : demo_fade();
+		if (sys_time() - s_scene_fade_tick > SYS_SECOND / 4)
+			s_scene_fade = 0.0f;         // nothing waits on a scene any more: no black left behind
+		black = black > s_scene_fade ? black : s_scene_fade;
 		// Enhanced Edition "DisableRedCrossInCutScenes" (Patches/DisableRedCrossDuringCutscenes.cpp,
 		// zlib licence): no cross in scenes, still pictures, the item screen or while a stage
 		// program holds James for a scripted shot; the pause menu hides it too
 		float cross = combat_low_health_alpha(s_paused ? 0.0f : dt);
 		if (cross > 0.0f && s_state == ST_GAME && s_cam.mode == CAM_PLAYER && !demo_active() && !s_pic_shown &&
 		    !s_inv_open && !s_paused && !(prog_running() && prog_player_locked()) && !combat_dying())
-			draw_low_health(ortho, cross * (1.0f - black));
+			draw_low_health(cross * (1.0f - black));
 		if (combat_hit_time() < 0.35f && !combat_dying() && s_state == ST_GAME && s_cam.mode == CAM_PLAYER && !demo_active())
 			draw_hit(combat_hit_time());
 		float dim = (s_paused && !optmenu_brightness()) || s_inv_open ? (s_inv_open ? 0.6f : 0.5f) : 0.0f;
-#ifdef SH2_VITA
 		if (s_inv_open) {            // the frame as the menu opened: its still for the status panel
-			extern void vita_capture_view(void);
-			vita_capture_view();
+			gfx_still_take();
 			dim = 0.0f;
 		}
-#endif
 		dim = dim > black ? dim : black;
 		dim = dim > s_over_t / OVER_FADE ? dim : fminf(s_over_t / OVER_FADE, 1.0f);
 		if (dim > 0.0f)
-			draw_fade(ortho, dim);
-		if (noise_on() && !s_pic_shown) {
-			ui_program_2d(ortho);
+			draw_fade(dim);
+		if (noise_on() && !s_pic_shown)
 			noise_draw();
-		}
 		if (s_pic_shown)
-			draw_picture(ortho);
+			draw_picture();
 		draw_sprites();
 		draw_puzzle_cursor();
 		map_draw();
@@ -5938,14 +5045,11 @@ after_world:
 			pausemenu_draw_top();
 		draw_top_text();
 		draw_test_name(dt);
+		hud_draw(calls, dt > 0.0f ? dt : 1.0f / 30.0f);
 		savescreen_draw_top();       // a save point's files over the room
-#ifdef SH2_VITA
-		touchui_draw_pc();
-#endif
+		lists_draw();
 		font_flush();
-#ifdef SH2_VITA
 		ui_fade_frame();
-#endif
 		perf_part("r_ui", tr);
 	}
 	return calls;
@@ -5953,42 +5057,23 @@ after_world:
 
 int main(void)
 {
-	profile_init(PACK_DIR "/options.txt");   // Old / New 3DS profile, clock, core 1 (profile.c)
-	s_is_new3ds = profile_console_new();
-
-	gfxInitDefault();
-	if (!nodata_check(PACK_DIR)) {   // no game data: what is wrong and how to make it (nodata.c)
-		gfxExit();
+	gfx_init();
+	if (!nodata_check(PACK_DIR))         // no game data: what is wrong and how to make it (nodata.c)
 		return 0;
-	}
-	consoleInit(GFX_BOTTOM, NULL);
-	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 4);
-	profile_apply_frame_rate();          // 30 fps on the low quality level (profile.c)
 	audio_init();
 	sfx_init();
 	bgm_init();
-	C3D_RenderTarget* top = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
-	C3D_RenderTargetSetOutput(top, GFX_TOP, GFX_LEFT, DISPLAY_TRANSFER_FLAGS);
-	stereo_init(DISPLAY_TRANSFER_FLAGS);
-	supersample_init(top, DISPLAY_TRANSFER_FLAGS);
 	setup_pipeline();
-	picture_init();                  // the Picture's soft pass (picture.h)
-	movie_init(top);
-	touchui_init();                  // the touch screen is drawn from here on (touchui.c)
+	movie_init();
 
-	C3D_Mtx proj;
-	Mtx_PerspTilt(&proj, C3D_AngleFromDegrees(60.0f), C3D_AspectRatioTop, 20.0f, 100000.0f, false);
-	C3D_Mtx ortho;
-	Mtx_OrthoTilt(&ortho, 0.0f, 400.0f, 0.0f, 240.0f, 0.0f, 1.0f, true);
-	s_ui_ortho = &ortho;
 	map_init(ui_draw);
 	font_init(PACK_DIR, ui_draw_font);
 	noise_init();
-	blood_init(PACK_DIR, ui_program_flat, blood_floor);
-	mist_init(PACK_DIR, ui_program_flat);
-	roomfx_init(PACK_DIR, ui_program_flat);
-	lensflare_init(PACK_DIR, ui_program_flat, flare_clear);
-	water_init(ui_program_flat);
+	blood_init(PACK_DIR, blood_floor);
+	mist_init(PACK_DIR);
+	roomfx_init(PACK_DIR);
+	lensflare_init(PACK_DIR, flare_clear);
+	water_init();
 	gameover_init(PACK_DIR);
 	titlemenu_init(PACK_DIR);
 	titlemenu_reset(any_save());
@@ -5998,7 +5083,7 @@ int main(void)
 	controls_init(PACK_DIR);            // the player's button bindings (controls.txt)
 	options_apply();
 	clear_load();
-	FILE* dbg = fopen(PACK_DIR "/debug.txt", "r");
+	FILE* dbg = sys_open(PACK_DIR "/debug.txt", "r");
 	if (dbg) {
 		char line[128], key[32];
 		int val;
@@ -6036,40 +5121,19 @@ int main(void)
 			if (sscanf(line, "%31s %d", key, &val) != 2)
 				continue;
 			if (!strcmp(key, "rendermode")) s_render_mode = val;
-			if (!strcmp(key, "flashpc")) s_flash_pc = val != 0, s_env_dirty = true;   // 0: the beam before the PC's formula
 			if (!strcmp(key, "perflog")) s_perflog = val != 0;
-			if (!strcmp(key, "gpucost")) gpucost_enable(val != 0);   // the GPU cost model (gpucost.h)
 			if (!strcmp(key, "mapcull")) s_map_cull = val != 0;
 			if (!strcmp(key, "mapmips")) room_set_map_mipmaps(val != 0);   // the map's mipmaps (room.c)     // the map culled per eye (box_test)
 			if (!strcmp(key, "memlog")) s_memlog = val != 0;
 			if (!strcmp(key, "memtest")) s_memtest = val;
 			if (!strcmp(key, "streamsync")) s_stream_sync = val != 0;
-			if (!strcmp(key, "sdthrottle")) {   // sdthrottle KB/s [open ms]: a console-like SD card (sdsim.h)
-				int kb = 0, open_ms = -1;
-				sscanf(line, "%*s %d %d", &kb, &open_ms);
-				sdsim_set(kb, open_ms < 0 ? 8 : open_ms);
-			}
-			if (!strcmp(key, "sdlegacy")) sdsim_legacy = val != 0;   // reads as before the read-ahead, for A/B tests
 			if (!strcmp(key, "shadowdebug")) s_dbg_txt_shadow = val, shadow_debug(val);
 			if (!strcmp(key, "fogdebug")) fog_debug(val);
-			if (!strcmp(key, "fogsprites") || !strcmp(key, "shadows") || !strcmp(key, "framecap") ||
-			    !strcmp(key, "tiledist") || !strcmp(key, "fogfill") || !strcmp(key, "supersample")) {
-				Quality q = *quality(); // quality.h knobs, normally the hardware profile's
-				if (!strcmp(key, "fogsprites")) q.fog_sprites = val;
-				if (!strcmp(key, "shadows")) q.stencil_shadows = q.drop_shadows = val != 0;
-				if (!strcmp(key, "framecap")) q.frame_cap = val;
-				if (!strcmp(key, "tiledist")) q.tile_distance = (float)val;
-				if (!strcmp(key, "fogfill")) q.fog_fill_3d = val / 10.0f;   // tenths of a screen
-				if (!strcmp(key, "supersample")) q.supersample = val;
-				quality_set(&q);
-			}
-			if (!strcmp(key, "picture")) picture_debug(val);   // 1: the soft pass draws the scene back as it is
-			if (!strcmp(key, "softness")) picture_softness(val);   // percent of the filter (picture.h)
 			if (!strcmp(key, "sfxsync")) sfx_sync_loads(val != 0);
 			if (!strcmp(key, "die")) s_debug_die = (u32)val;      // a killing blow at that frame (tests)
 			if (!strcmp(key, "stalltest")) s_stalltest = (u32)val;
 			if (!strcmp(key, "tpcam")) tpcam_debug(val);   // tpcam.h: frames with the eye behind the room
-			if (!strcmp(key, "hurt") && sscanf(line, "%*s %lu %d", &s_debug_die, &s_debug_die_pct) != 2)
+			if (!strcmp(key, "hurt") && sscanf(line, "%*s %u %d", &s_debug_die, &s_debug_die_pct) != 2)
 				s_debug_die = 0;
 			if (!strcmp(key, "batch")) s_only_batch = val;
 			if (!strcmp(key, "freeze") && val) s_orbit_speed = 0.0f;
@@ -6077,7 +5141,6 @@ int main(void)
 			if (!strcmp(key, "god")) combat_set_god(val != 0);   // enemy blows do not reach James
 			if (!strcmp(key, "logos") && !val) titlemenu_no_boot(), s_logos_off = true;   // no start-up screens
 			if (!strcmp(key, "setup")) s_setup_debug = val != 0;      // the first run: 0 never, 1 always
-			if (!strcmp(key, "textcheck")) s_textcheck = val != 0;   // textcheck.txt (optmenu.h)
 			if (!strcmp(key, "viewer")) titlemenu_viewer(val != 0);   // the title's room viewer row
 			if (!strcmp(key, "bloodtest")) s_blood_test = val != 0;
 			if (!strcmp(key, "results")) s_debug_results = val;
@@ -6090,30 +5153,18 @@ int main(void)
 			if (!strcmp(key, "riddle")) s_riddle = val;
 			if (!strcmp(key, "action")) s_action = val;
 			if (!strcmp(key, "stage")) s_spawn_stage = val;
-			if (!strcmp(key, "movielog")) movie_debug(val & 1, val & 2);   // 1: log times, 2: CPU YUV
+			if (!strcmp(key, "movielog")) movie_debug(val != 0);   // log times
 		}
 		fclose(dbg);
 	}
 	bool test = s_logos_off || playtest_active() || s_autotest || s_spawn_map[0] || s_debug_demo[0] ||
 	            s_debug_movie[0] || s_debug_newgame;
-#ifdef SH2_VITA
 	if (s_opt.vita_cam != 2) {           // once: a build moved everyone to Behind
 		s_opt.vita_cam = 2;
 		s_opt.camera = 0;
 	}
-#endif
 	s_setup_due = s_setup_debug == 1 || (s_setup_debug < 0 && !s_opt.setup && !test);
 	s_controls_due = !s_setup_due && s_setup_debug < 0 && !s_opt.ctl_seen && !test;
-	if (s_textcheck) {
-		// every explainer and first-run choice laid out in each language and button layout (optmenu.h)
-		FILE* f = fopen(PACK_DIR "/textcheck.txt", "w");
-		if (f) {
-			int cut = optmenu_textcheck(f, &s_opt);
-			cut += setup_textcheck(f);
-			fprintf(f, "%d cut\n", cut);
-			fclose(f);
-		}
-	}
 	{
 		char err[128];
 		s_have_james = chr_load(&s_james, PACK_DIR "/chr/jms", "hll_jms", err, sizeof err);
@@ -6148,7 +5199,7 @@ int main(void)
 		s_warp.facing = s_spawn[3];
 		s_warp.stage = s_spawn_stage ? s_spawn_stage : ev_stage_for_map(s_spawn_map);
 		prog_new_game(s_riddle, s_action);
-		dbg = fopen(PACK_DIR "/debug.txt", "r");
+		dbg = sys_open(PACK_DIR "/debug.txt", "r");
 		if (dbg) {
 			// debug.txt "flag <n> <0|1>" and "item <id> <count>": test setups for the stage programs
 			char line[128];
@@ -6173,11 +5224,7 @@ int main(void)
 	perf_set_log(s_perflog || s_opt.dbg_perflog, s_memlog || s_memtest);
 	perf_watchdog_start();
 	mem_log("boot");
-	{
-		extern u32 __ctru_heap_size, __ctru_linear_heap_size;   // the memory mode the console gave
-		perf_event("boot", "%s, %s, linear %lu KB, heap %lu KB", profile_status(), sdsim_status(),
-		           (unsigned long)(__ctru_linear_heap_size >> 10), (unsigned long)(__ctru_heap_size >> 10));
-	}
+	perf_event("boot", "%s", mem_log(NULL));
 	load_title();
 	if (s_autotest)
 		autotest_begin();
@@ -6186,27 +5233,27 @@ int main(void)
 			prog_new_game_wish(s_riddle, s_action);
 		for (int i = 0; i < s_debug_nitemget; i++)
 			prog_debug_item_get(s_debug_itemget[i]);
-		s_results = s_results_dirty = true;
+		s_results = true;
 	}
 	if (s_debug_movie[0])
 		movie_play(s_debug_movie);
 	if (s_debug_newgame && !s_spawn_map[0])
 		new_game();          // debug.txt "newgame 1": the full New Game path (movie, scene, prologue) without input
 
-	u32 frame = 0, calls = 0;
-	u64 last_tick = svcGetSystemTick();
-	while (aptMainLoop()) {
+	u32 frame = 0;
+	u64 last_tick = sys_time();
+	for (;;) {
 		// Real frame time, so a slow frame on hardware does not slow the game down. Clamped so a
 		// long room load does not teleport James; 1/60 when the frame made vsync.
-		u64 now_tick = svcGetSystemTick();
-		float dt = (float)(now_tick - last_tick) / (float)SYSCLOCK_ARM11;
+		u64 now_tick = sys_time();
+		float dt = (float)(now_tick - last_tick) / (float)SYS_SECOND;
 		last_tick = now_tick;
 		dt = dt < 1.0f / 60.0f ? 1.0f / 60.0f : dt > 1.0f / 15.0f ? 1.0f / 15.0f : dt;
-		// Frames are shown on the screen's refresh (59.83 Hz), so a frame lasts a whole number of
+		// Frames are shown on the screen's refresh (59.94 Hz), so a frame lasts a whole number of
 		// refreshes; snapping dt to that removes the tick jitter that made motion uneven when the
 		// frame rate sits between 60 and 30 or below (movement, the camera and the clips all use dt)
 		{
-			const float refresh = 4481136.0f / 268111856.0f;
+			const float refresh = 1.001f / 60.0f;
 			float n = roundf(dt / refresh);
 			dt = (n < 1.0f ? 1.0f : n) * refresh;
 		}
@@ -6217,22 +5264,19 @@ int main(void)
 		perf_crumb("loop top");
 		if (s_stalltest && frame == s_stalltest) {
 			perf_crumb("stalltest: held 5 s");
-			svcSleepThread(5000000000LL);
+			sys_sleep(5000000);
 		}
-		hidScanInput();
-		s_ui_used = 0;
+		pad_read();
 		memtest_step(frame);
-		u64 t_part = svcGetSystemTick();
+		u64 t_part = sys_time();
 		audio_update();
 		perf_part("audio", t_part);
-		t_part = svcGetSystemTick();
+		t_part = sys_time();
 		sfx_update();
 		perf_part("sfx", t_part);
-		u32 down = hidKeysDown(), held = hidKeysHeld();
+		u32 down = pad_down(), held = pad_held();
 		if (s_autotest)
 			autotest_frame(&down, &held);
-		touchui_input(&down, &held);
-		int quick_item, quick = touchui_quick(&quick_item);   // a quick slot of the play page, this frame only
 		pt_frame(&down, &held, dt);
 		if (s_pt_quit)
 			break;
@@ -6246,8 +5290,6 @@ int main(void)
 			gdown = down, gheld = held;      // the scripts press game keys (R aims), whatever is bound
 		else
 			controls_game(down, held, &gdown, &gheld);
-		if (quick == TQ_WEAPON)
-			gdown |= KEY_L;                  // the game key of the next weapon (controls.h)
 		s_gdown = gdown;
 		s_anim_dt = dt;
 		{
@@ -6267,28 +5309,15 @@ int main(void)
 			             map_is_open() || s_inv_open || s_memo_open));
 			radio_update(rs, dt);
 		}
-		touchui_debug(s_state == ST_VIEWER || s_debug_hud);
-		if (s_state != ST_TITLE) {
-			touchui_menu_close(TOUI_TITLE);
-			touchui_menu_close(TOUI_LEVELS);
-		}
 		if (s_results && results_update(down)) {
-			stereo_frame(s_opt.stereo, false);
 			perf_crumb("menu frame begin");
-			C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-			supersample_target(false);
-			C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x000000FF, 0);
-			C3D_FrameDrawOn(top);
+			gfx_begin();
+			gfx_clear(0xff000000);
 			results_draw_top();
-#ifdef SH2_VITA
-			touchui_draw_pc();
-#endif
+			lists_draw();
 			font_flush();
-#ifdef SH2_VITA
 			ui_fade_frame();
-#endif
-			touchui_frame();
-			C3D_FrameEnd(0);
+			gfx_end();
 			continue;
 		}
 		if (s_state == ST_TITLE) {
@@ -6299,39 +5328,31 @@ int main(void)
 			if (s_title_go >= 0) {
 				s_title_go_t += dt;
 				if (s_title_go_t >= TITLE_GO_SECONDS) {
-					u64 t0 = svcGetSystemTick();
+					u64 t0 = sys_time();
 					title_go();                // the title frames are not timed, so log this one
-					perf_event("title", "game start frame %.1f ms", perf_ms(svcGetSystemTick() - t0));
+					perf_event("title", "game start frame %.1f ms", perf_ms(sys_time() - t0));
 				}
 				else if (bright > 1.0f - s_title_go_t / TITLE_GO_SECONDS)
 					bright = 1.0f - s_title_go_t / TITLE_GO_SECONDS;
 			}
-			stereo_frame(s_opt.stereo, false);
+			if (s_title_t > 1.5f)
+				gfx_warm();          // the game's shader programs, one a frame once the title has faded in
 			perf_crumb("menu frame begin");
-			C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-			supersample_target(false);
-			C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x000000FF, 0);
-			C3D_FrameDrawOn(top);
+			gfx_begin();
+			gfx_clear(0xff000000);
 			if (s_state == ST_TITLE && !s_title_hide && !optmenu_active() && !savescreen_active() && !setup_active() &&
 			    !titlemenu_draw_top(ui_draw, bright))      // start00 and the PC's menus
-				draw_title(&ortho, bright);
+				draw_title(bright);
 			savescreen_draw_top();       // Continue's file list over the title
-			if (optmenu_noise_focus() && noise_on()) {
-				ui_program_2d(&ortho);   // Noise Effect chosen: its grain under the explainer
-				noise_draw();
-			}
+			if (optmenu_noise_focus() && noise_on())
+				noise_draw();            // Noise Effect chosen: its grain under the explainer
 			optmenu_draw_top(ui_draw);   // the options from the title, on black
 			setup_draw_top();            // the first run, on black
-#ifdef SH2_VITA
 			if (!s_title_hide)
-				touchui_draw_pc();
-#endif
+				lists_draw();
 			font_flush();
-#ifdef SH2_VITA
 			ui_fade_frame();
-#endif
-			touchui_frame();
-			C3D_FrameEnd(0);
+			gfx_end();
 			continue;            // the button that left the title is not seen by the game
 		}
 		if (gameover_active()) {
@@ -6339,22 +5360,16 @@ int main(void)
 				enter_title();
 				continue;
 			}
-			stereo_frame(s_opt.stereo, false);
 			perf_crumb("menu frame begin");
-			C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-			supersample_target(false);
-			C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x000000FF, 0);
-			C3D_FrameDrawOn(top);
-			gameover_draw_back();            // the last frame of play, bleeding (gameover.h)
-			ui_program_2d(&ortho);
+			gfx_begin();
+			gfx_clear(0xff000000);
 			noise_draw_always();
 			gameover_draw_top(ui_draw);
-			touchui_frame();
-			C3D_FrameEnd(0);
+			gfx_end();
 			continue;
 		}
 		bool viewer = s_state == ST_VIEWER;
-		if (viewer && (down & KEY_START)) {
+		if (viewer && (down & PAD_START)) {
 			enter_title();
 			continue;
 		}
@@ -6374,33 +5389,31 @@ int main(void)
 			down = held = gdown = gheld = s_gdown = 0;
 			dt = s_anim_dt = 0.0f;
 		}
-		if (gdown & KEY_B)
+		if (gdown & PAD_CIRCLE)
 			s_run_pressed = true;
-		if (viewer && (down & (KEY_DRIGHT | KEY_DLEFT)) && s_nrooms) {
-			s_room = (s_room + (down & KEY_DRIGHT ? 1 : s_nrooms - 1)) % s_nrooms;
+		if (viewer && (down & (PAD_RIGHT | PAD_LEFT)) && s_nrooms) {
+			s_room = (s_room + (down & PAD_RIGHT ? 1 : s_nrooms - 1)) % s_nrooms;
 			load_current();
 			stage_for_room();
 		}
-		if (viewer && (down & (KEY_DUP | KEY_DDOWN)) && s_nareas) {
-			s_area = (s_area + (down & KEY_DUP ? 1 : s_nareas - 1)) % s_nareas;
+		if (viewer && (down & (PAD_UP | PAD_DOWN)) && s_nareas) {
+			s_area = (s_area + (down & PAD_UP ? 1 : s_nareas - 1)) % s_nareas;
 			s_room = 0;
 			list_rooms();
 			load_current();
 			stage_for_room();
 		}
-		if (viewer && (down & KEY_SELECT)) {
+		if (viewer && (down & PAD_SELECT)) {
 			s_cam.mode = (s_cam.mode + 1) % CAM_MODES;
 			s_gamecam_reset = true;
 		}
-		if (s_cam.mode == CAM_ORBIT && (down & KEY_X))
+		if (s_cam.mode == CAM_ORBIT && (down & PAD_TRIANGLE))
 			s_opaque_only = !s_opaque_only;
-		if (s_cam.mode == CAM_ORBIT && (down & KEY_Y))
-			s_depth_variant = (s_depth_variant + 1) % 3;
 		// Enhanced Edition Room312FlashlightFix (Patches/Room312FlashlightFix.cpp, zlib licence): the
 		// flashlight switch (0x48f078) does nothing in hotel room 312 while James has the videotape
 		// the switch does nothing until James has the flashlight (the PC's 0x48f078 tests item 18)
 		// and only while James is free to act: not under a message, a question or a stage program holding him
-		if (s_cam.mode == CAM_PLAYER && (gdown & KEY_X)) {
+		if (s_cam.mode == CAM_PLAYER && (gdown & PAD_TRIANGLE)) {
 			// a press the switch leaves alone says why in the log (console reports: Circle did nothing)
 			const char* why = !ev_have_item(18) ? "James has no flashlight (item 18)"
 			                : screens_open() ? "a screen is open"
@@ -6422,38 +5435,27 @@ int main(void)
 				if (s_flash_on && flash_dead())      // EventMain 0x48ecb0, its state 0xb
 					show_message(ev_system_message(15));  // "I pressed the switch, but nothing happens."
 			}
-		} else if (s_cam.mode == CAM_PLAYER && (down & KEY_B) && !(controls_keys(ACT_FLASHLIGHT) & KEY_B)) {
-			// the Vita's default is Circle (KEY_B with Cross confirming); a saved binding can take it
+		} else if (s_cam.mode == CAM_PLAYER && (down & PAD_CIRCLE) && !(controls_keys(ACT_FLASHLIGHT) & PAD_CIRCLE)) {
+			// the Vita's default is Circle (PAD_CIRCLE with Cross confirming); a saved binding can take it
 			perf_event("flashlight", "the Back button is not bound to the flashlight (its keys %#lx)",
 			           (unsigned long)controls_keys(ACT_FLASHLIGHT));
 		}
-#ifndef SH2_VITA
-		if (!viewer && (down & KEY_SELECT) && touchui_select()) {     // SELECT twice: the debug page
-			s_debug_hud = !s_debug_hud;
-			for (int r = 1; r < 18; r++)
-				printf("\x1b[%d;1H%40s", r, "");
-		}
-#endif
-		if (viewer && (down & KEY_ZL))
-			s_render_mode = (s_render_mode + 1) % 4;
+		if (viewer && (down & PAD_REAR_L))
+			s_render_mode = (s_render_mode + 1) % 3;
 
-		circlePosition cp, cs;
-		hidCircleRead(&cp);
-		hidCstickRead(&cs);
+		Stick cp = pad_left(), cs = pad_right();
 		playtest_pad(&cp);
 		s_orbit[0] = s_orbit[1] = 0.0f;
 		if (s_autotest)
 			cp.dx = cp.dy = cs.dx = cs.dy = 0;
 		fade_update(dt);
-		t_part = svcGetSystemTick();
+		t_part = sys_time();
 		if (s_paused || s_over_t > 0.0f) {
 			cp.dx = cp.dy = 0;
-#ifdef SH2_VITA
 		} else if (s_inv_open && s_state == ST_GAME) {
 			// 0x475b80: the item screen is an event of its own, and the world waits under it
 			cp.dx = cp.dy = 0;
 			inventory_update(down);
-#endif
 		} else if (s_cam.mode == CAM_PLAYER && demo_active()) {
 			enemy_event_tick(dt);
 			combat_event_tick(dt);
@@ -6463,25 +5465,18 @@ int main(void)
 		} else if (s_cam.mode == CAM_PLAYER && screens_update(down, held, &cp, dt)) {
 			// the map screen or the memo list has the buttons; the game waits
 		} else if (s_cam.mode == CAM_PLAYER) {
-#ifdef SH2_VITA
 			{   // the D-Pad's directions that no action has move James too, as the stick pushed all the way
 				u32 dp = held & ~controls_bound();
-				int x = ((dp & KEY_DRIGHT) ? 1 : 0) - ((dp & KEY_DLEFT) ? 1 : 0);
-				int y = ((dp & KEY_DUP) ? 1 : 0) - ((dp & KEY_DDOWN) ? 1 : 0);
+				int x = ((dp & PAD_RIGHT) ? 1 : 0) - ((dp & PAD_LEFT) ? 1 : 0);
+				int y = ((dp & PAD_UP) ? 1 : 0) - ((dp & PAD_DOWN) ? 1 : 0);
 				if (x || y) {
 					int full = x && y ? 110 : 156;
 					cp.dx = (s16)(x * full), cp.dy = (s16)(y * full);
 				}
 			}
-#endif
-			// the behind camera turns with the C-Stick on the New 3DS, and on either console with a
-			// drag on the touch screen (touchui_free_drag); Look sets it behind James again
+			// the behind camera turns with the right stick; Look sets it behind James again
 			s_orbit[0] = s_orbit[1] = 0.0f;
-#ifdef SH2_VITA
 			{
-#else
-			if (s_tp_live && controls_layout() == CONTROLS_LAYOUT_NEW) {
-#endif
 				s_orbit[0] = cs.dx / 150.0f, s_orbit[1] = cs.dy / 150.0f;
 				s_orbit[0] = s_orbit[0] > 1.0f ? 1.0f : s_orbit[0] < -1.0f ? -1.0f : s_orbit[0];
 				s_orbit[1] = s_orbit[1] > 1.0f ? 1.0f : s_orbit[1] < -1.0f ? -1.0f : s_orbit[1];
@@ -6511,7 +5506,7 @@ int main(void)
 				if (prog_running()) {
 					// a stage program runs instead of the event check; James stands still while
 					// it has him in event mode
-					static const circlePosition still;
+					static const Stick still;
 					bool locked = prog_player_locked();
 					player_update(locked ? &still : &cp, locked ? 0 : move_keys(gheld, gdown, &cp), dt);
 					combat_event_tick(dt);
@@ -6522,14 +5517,10 @@ int main(void)
 						s_game_end = -1;
 						enter_title();
 						s_results = results;
-						s_results_dirty = true;
 						continue;
 					}
 				} else if (!inventory_update(s_inv_open ? down : gdown)) {   // Y opens, its own keys inside
-					// a healing item tapped on the play page: used as the item screen's Use would
-					if (quick == TQ_HEAL && ev_item_count(quick_item) > 0 && !s_msg_page && !s_save_prompt)
-						inventory_use(quick_item, 0, 0);
-					// Quick heal (3DS-only, the PC has no such key): the smallest healing item James has,
+					// Quick heal (port-only, the PC has no such key): the smallest healing item James has,
 					// as the item screen's Use would, so the bigger ones keep; at full health or with none
 					// the menu's cancel sound says so (heal_item itself does nothing then)
 					if ((gdown & GK_HEAL) && !s_msg_page && !s_save_prompt && !combat_held() && !combat_dying()) {
@@ -6543,27 +5534,23 @@ int main(void)
 					}
 					CombatBody body = { &s_px, &s_py, &s_pz, &s_yaw };
 					u32 free_held = move_keys(gheld, gdown, &cp);
-					combat_guard_key((gheld & KEY_B) != 0);
+					combat_guard_key((gheld & PAD_CIRCLE) != 0);
 					{
 						// 0x52e110 on beginner and easy: Action held readies the weapon at an enemy
 						// ahead, unless the press meets an event (EventCheckLookLine 0x48e520)
 						bool ahead = false;
-						if ((gdown & KEY_A) && enemy_difficulty() < 2) {
+						if ((gdown & PAD_CROSS) && enemy_difficulty() < 2) {
 							EvPlayer ep = { s_px, s_py, s_pz, s_yaw, true, 0, james_can_see(), chrlight_lit };
 							ahead = ev_look_line(&ep) >= 0;
 						}
 						if (combat_auto_ready(&body, free_held, gdown, ahead))
-							free_held |= KEY_R;
+							free_held |= PAD_R;
 					}
 					if (s_debug_weapon && combat_equip_item(s_debug_weapon))
 						s_debug_weapon = 0;
 					bool falling = fall_update(dt);
 					bool busy = !boat_active() && combat_update(&body, &cp, gdown, free_held, dt,
 					                                            s_have_col ? &s_col : NULL, &free_held);
-					// the play page's Action hint: Attack while the weapon is up (Action attacks only
-					// then, as on the PC), else Check
-					CombatLegs al;
-					touchui_action_attacks(combat_legs(&al) && al.aim);
 					// the legs go on under the weapon as far as it lets them (combat_legs)
 					CombatLegs lg;
 					if (falling)
@@ -6598,8 +5585,8 @@ int main(void)
 				}
 			}
 		} else if (s_cam.mode == CAM_FLY) {
-			float look_x = cs.dx / 156.0f + ((held & KEY_A) ? 1 : 0) - ((held & KEY_Y) ? 1 : 0);
-			float look_y = cs.dy / 156.0f + ((held & KEY_X) ? 1 : 0) - ((held & KEY_B) ? 1 : 0);
+			float look_x = cs.dx / 156.0f + ((held & PAD_CROSS) ? 1 : 0) - ((held & PAD_SQUARE) ? 1 : 0);
+			float look_y = cs.dy / 156.0f + ((held & PAD_TRIANGLE) ? 1 : 0) - ((held & PAD_CIRCLE) ? 1 : 0);
 			s_cam.yaw += look_x * 0.04f;
 			s_cam.pitch -= look_y * 0.03f;
 			if (s_cam.pitch > 1.4f) s_cam.pitch = 1.4f;
@@ -6607,14 +5594,14 @@ int main(void)
 			float fwd = cp.dy / 156.0f * 40.0f, side = cp.dx / 156.0f * 40.0f;
 			s_cam.eye[0] += sinf(s_cam.yaw) * fwd + cosf(s_cam.yaw) * side;
 			s_cam.eye[2] += cosf(s_cam.yaw) * fwd - sinf(s_cam.yaw) * side;
-			if (held & KEY_L) s_cam.eye[1] += 30.0f;
-			if (held & KEY_R) s_cam.eye[1] -= 30.0f;
+			if (held & PAD_L) s_cam.eye[1] += 30.0f;
+			if (held & PAD_R) s_cam.eye[1] -= 30.0f;
 		} else {
 			s_cam.orbit += s_orbit_speed;
 		}
 
 		perf_part("game", t_part);
-		t_part = svcGetSystemTick();
+		t_part = sys_time();
 		// the room's effects (roomfx.c) run in scenes too: the burning stairs' flames come with fire_agl
 		if (s_cam.mode == CAM_PLAYER && s_state == ST_GAME)
 			roomfx_update(s_paused || s_inv_open ? 0.0f : dt, bgm_room_id(ev_glb_crd(), s_px, s_pz));
@@ -6634,17 +5621,15 @@ int main(void)
 		if (s_state == ST_GAME && !s_paused && ((frame % 8) == 0 || s_arrival)) {
 			primary_update();    // walked onto a neighbouring tile
 			if (stream_update_ex(s_stream_sync)) {   // load / drop touching tiles around James
-				u64 t0 = svcGetSystemTick();
+				u64 t0 = sys_time();
 				enemy_stream_update(ev_stage(), s_have_col ? &s_col : NULL);
 				perf_part("enemy", t0);
 			}
 		}
 		perf_part("stream", t_part);
 
-		C3D_Mtx mv;
-		// the camera's projection, kept for the eyes of a 3D frame (stereo.h); focus: the distance to
-		// what the camera looks at
-		float cam_fovy = C3D_AngleFromDegrees(60.0f), cam_near = 20.0f, cam_far = 100000.0f, cam_focus = 3000.0f;
+		Mat4 mv, proj;
+		float cam_far = 100000.0f, cam_focus;   // cam_focus: demo_camera's distance to what it looks at
 		if (s_cam.mode == CAM_PLAYER && demo_scene_shown()) {
 			float fovy, eye[3], feet[3] = { s_px, s_py, s_pz };
 			demo_camera(&mv, &fovy, eye, &cam_focus);
@@ -6654,14 +5639,14 @@ int main(void)
 			memcpy(s_fogf.watch, feet, sizeof s_fogf.watch);
 			s_fogf.scr_z = 224.0f / tanf(fovy * 0.5f);
 			sfx_listener(feet, eye);
-			u64 tb = svcGetSystemTick();
+			u64 tb = sys_time();
 			if (s_over_t <= 0.0f)
 				bgm_update(ev_stage(), ev_glb_crd(), feet, real_dt);
 			perf_part("bgm", tb);
 			float near, far;
 			env_clip(&near, &far);
-			Mtx_PerspTilt(&proj, fovy, C3D_AspectRatioTop, near, far, false);
-			cam_fovy = fovy, cam_near = near, cam_far = far;
+			mat4_persp(&proj, fovy, GFX_ASPECT, near, far);
+			cam_far = far;
 		} else if (s_cam.mode == CAM_PLAYER) {
 			// the camera's character slots (0x1f991a0): James' candidates, nearest first (combat_scan)
 			static SH2CamChara slots[SH2CAM_CHARA_SLOTS];
@@ -6688,13 +5673,13 @@ int main(void)
 				s_tp_live = false;
 			}
 			float fovy;
-			u64 tb = svcGetSystemTick();
+			u64 tb = sys_time();
 			bool tp = s_opt.camera && s_state == ST_GAME && !boat_active();
 			gp.head_yaw = s_look_yaw, gp.head_pitch = s_look_pitch;
 			gamecam_update(&gp, dt, !tp && search_view(gheld, gdown), &mv, &fovy);
 			tp = tp && !gamecam_scripted();
 			if (tp) {
-				// the port's behind camera (tpcam.c, 3DS-only); the PC camera above still runs
+				// the port's behind camera (tpcam.c, port-only); the PC camera above still runs
 				// every frame so its roads are current when a scripted shot takes over
 				if (!s_tp_live)
 					tpcam_reset(gp.pos, s_yaw);
@@ -6704,9 +5689,6 @@ int main(void)
 				ti.yaw = s_yaw;
 				ti.speed = hypotf(s_vel[0], s_vel[1]);
 				ti.orbit_x = s_orbit[0], ti.orbit_y = s_orbit[1];
-				int dx, dy;
-				if (touchui_free_drag(&dx, &dy) && !s_paused)
-					ti.drag_x = (float)dx, ti.drag_y = (float)dy;
 				ti.recentre = (gdown & GK_LOOK) != 0;
 				CombatLegs lg;
 				ti.aim = combat_legs(&lg) && lg.aim;
@@ -6737,81 +5719,46 @@ int main(void)
 			memcpy(s_fogf.watch, view_watch(tp), sizeof s_fogf.watch);
 			s_fogf.scr_z = tp ? 224.0f / tanf(fovy * 0.5f) : gamecam_scr_z();
 			sfx_listener(gp.pos, view_eye());
-			tb = svcGetSystemTick();
+			tb = sys_time();
 			if (s_over_t <= 0.0f)
 				bgm_update(gp.stage, gp.glb_crd, gp.pos, real_dt);
 			perf_part("bgm", tb);
 			float near, far;
 			env_clip(&near, &far);
-			Mtx_PerspTilt(&proj, fovy, C3D_AspectRatioTop, near, far, false);
-			const float* e = view_eye();
-			const float* w = view_watch(tp);
-			cam_fovy = fovy, cam_near = near, cam_far = far;
-			cam_focus = sqrtf((w[0] - e[0]) * (w[0] - e[0]) + (w[1] - e[1]) * (w[1] - e[1]) + (w[2] - e[2]) * (w[2] - e[2]));
+			mat4_persp(&proj, fovy, GFX_ASPECT, near, far);
+			cam_far = far;
 		} else {
 			view_matrix(&mv);
 			s_chr_nofog = false;
-			Mtx_PerspTilt(&proj, C3D_AngleFromDegrees(60.0f), C3D_AspectRatioTop, 20.0f, 100000.0f, false);
+			mat4_persp(&proj, DEG(60.0f), GFX_ASPECT, 20.0f, 100000.0f);
 		}
 
-		// a 3D frame draws the top screen once per eye (stereo.h); the item model and its texture once
-		gpucost_far(cam_far);
 		s_clip_far = cam_far;
-		int eyes = stereo_frame(s_opt.stereo, s_render_mode != 3 && !(playtest_fast() && !s_pt_shot));
 		perf_mark_render();
-		u64 tw = svcGetSystemTick();
+		u64 tw = sys_time();
 		perf_crumb("frame begin: waits for the GPU");
-		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+		gfx_begin();
 		perf_part("r_wait", tw);          // the previous frame's GPU work and the vertical blank
 		neighbours_reap();
 		room_tex_reap();                 // textures room_tex_refine and chr_refine swapped out last frame
 		chr_reap();
-		// the item screen's model goes into its own texture first (itemview_render switches targets)
-#ifdef SH2_VITA
-		s_inv_tex = NULL;                // itemmenu.c: the PC's sprites
-#else
-		s_inv_tex = s_inv_open && s_state == ST_GAME ?
-		            itemview_render(inv_current(), (float)(svcGetSystemTick() - s_inv_tick) / (float)SYSCLOCK_ARM11 * 0.9f) :
-		            NULL;
-#endif
-		u32 clear = s_cam.mode == CAM_PLAYER ? ((u32)s_env.clear_rgb[0] << 24 | (u32)s_env.clear_rgb[1] << 16 |
-		                                       (u32)s_env.clear_rgb[2] << 8 | 0xFF) : CLEAR_COLOR;
-		if (eyes == 1) {
-			PictureTarget t;
-			supersample_top(true, &t);   // twice the rows when the GPU has the time
-			calls = draw_top(&t, &proj, &mv, &ortho, clear, dt);
-		} else {
-			supersample_target(false);
-			for (int eye = 0; eye < 2; eye++) {
-				C3D_Mtx eye_proj;
-				stereo_projection(&eye_proj, eye, cam_fovy, cam_near, cam_far, cam_focus);
-				stereo_set_eye(eye);
-				s_ui_used = 0;           // each eye has its own 2D vertices (ui_draw)
-				PictureTarget t;
-				supersample_eye(eye, stereo_target(eye, top), &t);
-				u32 n = draw_top(&t, &eye_proj, &mv, &ortho, clear, eye ? 0.0f : dt);
-				if (!eye)
-					calls = n;
-			}
-			stereo_set_eye(0);
+		u32 clear = s_cam.mode == CAM_PLAYER ? (0xff000000u | (u32)s_env.clear_rgb[2] << 16 | (u32)s_env.clear_rgb[1] << 8 |
+		                                       (u32)s_env.clear_rgb[0]) : CLEAR_COLOR;
+		draw_top(&proj, &mv, clear, dt);
+		u64 tt = sys_time();
+		for (int i = 0; i < s_ndump; i++)
+			if (s_dump_frames[i] == frame)
+				dump_frame(frame);
+		if (s_pt_shot) {
+			s_pt_shot = false;
+			dump_frame(frame);
+			playtest_log("shot frame_%lu.bmp", (unsigned long)frame);
 		}
-		u64 tt = svcGetSystemTick();
-		touchui_frame();
-		perf_part("r_touch", tt);
-		perf_cmdbuf(C3D_GetCmdBufUsage());   // how full the frame's GPU command buffer got
-		tt = svcGetSystemTick();
 		perf_crumb("frame end");
-		C3D_FrameEnd(0);
+		gfx_end();
 		perf_part("r_end", tt);
 		perf_frame_end(s_nrooms ? s_rooms[s_room] : "-");
-		gpucost_frame(eyes, s_nrooms ? s_rooms[s_room] : "-");
-		// 60 while it fits, an even 30 when it does not, with both eyes drawn (stereo.h) too: perf_pace
-		// goes by the GPU's own time, which a console measures. Both eyes of a lit room take about
-		// twice one eye's 6 to 9 ms, inside a 60 fps frame; the fogged roads drop to 30 as in 2D
-		int cap = quality()->frame_cap;
-#ifdef SH2_VITA
-		cap = s_opt.framerate == 2 ? 60 : 30;   // an even 30 holds every frame two refreshes (Options, System)
-#endif
+		int cap = s_opt.framerate == 2 ? 60 : 30;   // an even 30 holds every frame two refreshes (Options, System)
 		if ((frame % 60) == 59) {
 			u32 behind, all;
 			if (tpcam_behind_count(&behind, &all)) {
@@ -6823,110 +5770,28 @@ int main(void)
 			}
 		}
 		perf_crumb("ladder");
-		supersample_frame_end(perf_pace(cap), cap);
+		perf_pace(cap);
 		perf_crumb("ladder done");
-		for (int i = 0; i < s_ndump; i++)
-			if (s_dump_frames[i] == frame)
-				dump_frame(top, frame);
-		if (s_pt_shot) {
-			s_pt_shot = false;
-			dump_frame(top, frame);
-			playtest_log("shot frame_%lu.bmp", (unsigned long)frame);
-		}
-
-		bool hud = s_state == ST_VIEWER || s_debug_hud;
 		frame++;
-		if ((frame % 30) == 1 && hud) {
-			printf("\x1b[1;1Hsh23ds %-12s            \n\n", s_state == ST_VIEWER ? "room viewer" : "debug");
-			printf("room   %-20s +%d tiles  \n", s_status, s_nnb);
-			printf("area   %d/%d  room %d/%d          \n", s_area + 1, s_nareas, s_room + 1, s_nrooms);
-			printf("verts  %-6lu tris %-6lu      \n", (unsigned long)s_cur.n_vertices, (unsigned long)(s_cur.n_indices / 3));
-			printf("draws  %-4lu textures %-4lu miss %lu draft %d  \n", (unsigned long)calls,
-			       (unsigned long)texcache_count(), (unsigned long)s_cur.missing_textures, room_tex_drafts());
-			// walls: the room's, then the stage code's this frame ("?": the pack has no stagewalls.bin)
-			char swn[12] = "?";
-			if (!stagewalls_missing())
-				snprintf(swn, sizeof swn, "%lu", (unsigned long)(col_wall_count(&s_col) - s_col.n_walls));
-			printf("col    %s floors %lu walls %lu+%s      \n", s_have_col ? "yes" : "no ",
-			       (unsigned long)s_col.n_floors, (unsigned long)s_col.n_walls, swn);
-			printf("%-38s\n", mem_log(NULL));
-			if (s_have_james)
-				printf("%-26.26s%5.2f %5.2f \n", boat_active() ? boat_status() : move_status(), s_yaw,
-				       s_look_yaw);   // facing, head
-			else
-				printf("james  not loaded                     \n");
-			printf("audio  %-24s gaps %lu\n", audio_status(), (unsigned long)audio_underruns());
-			printf("%-16.16s%-22.22s\n", combat_status(), enemy_status());
-			printf("%-38s\n", bgm_status());
-			printf("stage  %2d %-16.16s ev%3d #%-3d\n", ev_stage(), ev_stage_name(), ev_count(), s_last_event);
-			printf("pos    %7.0f %6.0f %7.0f      \n", s_px, s_py, s_pz);
-			printf("prog   %-32s\n", prog_debug_status());
-			printf("%-38s\n", demo_status());
-			printf("cam %2d t%-2d %6.0f %6.0f %6.0f f%2.0f\n", gamecam_road_count(), gamecam_mv_type(),
-			       gamecam_eye()[0], gamecam_eye()[1], gamecam_eye()[2], gamecam_fov() * 57.3f);
-			printf("%-38s\n", fog_status());
-			printf("%-38s\n", perf_status());
-			printf("%-38s\n", shadow_status());
-			{
-				char line[64];
-				snprintf(line, sizeof line, "%s mist %d", blood_status(), mist_count());
-				printf("%-38.38s\n", line);
-			}
-			printf("%-38.38s\n", sfx_status());
-			printf("%-38.38s\n", roomfx_status());
-			printf("%-38.38s\n", water_status());
-			printf("%-22.22s %-15.15s\n", stereo_status(), supersample_status());
-		}
-		pause_draw();
-		inventory_draw();
 		{
 			// a stage program's question (prog.c p_choice): its answers under it, as the pause menu asks
-			static const TouiButton ok[2] = { { "OK", KEY_A }, { "Back", KEY_B } };
 			const char* const* labels;
 			int* answer;
 			const char* title;
 			int n = s_paused || s_inv_open ? 0 : prog_choice(&labels, &answer, &title);
-#ifdef SH2_VITA
 			if (choice_on_top())
 				n = 0;                   // draw_top_text shows it with its question, as the PC's box does
-#endif
 			if (n)
-				touchui_menu_ex(TOUI_CHOICE, title, labels, n, answer, ok, 2, 0, TOUI_ONE_TAP);
+				lists_show(LIST_CHOICE, title, labels, n, answer);
 			else
-				touchui_menu_close(TOUI_CHOICE);
+				lists_close(LIST_CHOICE);
 		}
-		static int s_sub_serial = -1;
-		if (demo_active() || (s_free_voice && !s_msg_page && !s_save_prompt)) {
-			int serial;
-			const char* sub = demo_subtitle(&serial);
-			if (!s_opt.subtitles)
-				sub = NULL;
-			if (serial != s_sub_serial) {
-				s_sub_serial = serial;
-				// a scene: black with Skip below (and its subtitle, with Messages on the bottom); a voice
-				// over the game: its subtitle alone, the taps left to the game (port/UI.md)
-				static const TouiButton skip[1] = { { "Skip", KEY_START } };
-				bool scene = demo_active();      // (a voice over the game cannot be skipped)
-				bool top = s_msg_top && font_ready();
-				if (scene)
-					touchui_box(top ? "" : (sub ? sub : ""), skip, 1);
-				else
-					touchui_box(top || !sub || !*sub ? NULL : sub, NULL, -1);
-			}
-		} else if (s_sub_serial != -1) {
-			s_sub_serial = -1;               // the scene is over: the box below gets the screen back
-			s_msg_dirty = true;
-			touchui_box(NULL, NULL, 0);
-		} else if (s_msg_dirty && !s_inv_open && !s_paused) {
-			// a message: on the top screen (the touch screen keeps the play page with "Next") or,
-			// with Messages on the bottom, in the touch screen's box; else the stage panel, if any
-			s_msg_dirty = false;
-			touchui_box(s_msg_page && !s_save_prompt ? (s_msg_top && font_ready() ? "" : s_msg_page) : NULL, NULL, 0);
-			touchui_panel(!s_save_prompt && !s_msg_page ? s_panel : "");
+		if (s_msg_dirty && !s_inv_open && !s_paused && !demo_active()) {
+			s_msg_dirty = false;         // draw_top_text has the message; without one, the stage's panel
+			lists_panel(!s_save_prompt && !s_msg_page ? s_panel : NULL);
 		}
 	}
 
-	app_closing = !s_pt_quit;           // closed from the HOME Menu: no more GPU frame events
 	stream_exit();
 	neighbours_clear();
 	if (s_loaded)
@@ -6946,11 +5811,5 @@ int main(void)
 	sfx_exit();
 	audio_exit();
 	fog_exit();
-	shaderProgramFree(&s_skin_prog);
-	DVLB_Free(s_skin_dvlb);
-	shaderProgramFree(&s_prog);
-	DVLB_Free(s_dvlb);
-	C3D_Fini();
-	gfxExit();
 	return 0;
 }

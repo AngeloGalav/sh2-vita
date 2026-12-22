@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include <stdio.h>
 
 // Room collision (S3L, see tools/sh2conv/collision.py). World Y points down.

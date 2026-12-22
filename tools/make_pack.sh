@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the sh23ds SD card pack from your own Silent Hill 2 PC Director's Cut install.
+# Builds the game data pack from your own Silent Hill 2 PC Director's Cut install.
 #
 #   tools/make_pack.sh "<Silent Hill 2 folder>" [output dir, default ./pack]
 #
@@ -8,8 +8,8 @@
 # output folder must then be under your home folder). The packer image (tools/packer) bundles all of it.
 # SH2_TEXENC=native encodes the textures with the browser packer's encoder built for this machine
 # (tools/texenc/build.sh native), on every core, with no tex3ds or Docker.
-# Copy the result to the SD card as sdmc:/3ds/sh23ds/ (the png/ folders and *.json files are not
-# needed on the card). Real consoles also need sdmc:/3ds/dspfirm.cdc (dump it with DSP1) for sound.
+# With SH2_VITA_TEX=1, then tools/sh2conv/vitatex.py on the result, it goes to ux0:data/sh2-vita/ on the
+# Vita (README.md; the png/ folders and *.json files are not needed there).
 #
 # Silent Hill 2: Enhanced Edition, required: without the EE's sh2e folder the packer stops. With it (its Essential Files,
 # Image, FMV and Audio Enhancement Packs), every converter reads the files there in place of data/'s,

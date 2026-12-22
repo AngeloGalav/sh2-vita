@@ -107,6 +107,8 @@ pt ev 19
 pt expect stage 12
 pt until flag 143 1 20
 pt kill 120 6000
+# he goes once James is off the flight (0x4c05e0)
+pt at 98850 -1700 -100500 0
 pt until flag 147 1 120
 pt idle
 pt ev 10

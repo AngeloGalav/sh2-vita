@@ -1,5 +1,5 @@
 #include "sfx.h"
-#include "sdsim.h"
+#include "vita/snd.h"
 #include "bgm.h"
 #include "events.h"
 #include <math.h>
@@ -7,12 +7,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 #define BANK_PATH PACK_DIR "/sound/se/se.bnk"
 
-#define FIRST_CH 8                  // ndsp channels 8..23; audio.c uses 0
+#define FIRST_CH 8                  // mixer channels 8..23; audio.c uses 0
 #define NVOICES 16
-#define CACHE_BYTES (4u << 20)      // linear memory for loaded samples
+#define CACHE_BYTES (4u << 20)      // for loaded samples
 #define MAX_STEPS 32
 
 typedef struct { u32 offset, frames, rate, flags; } BankSample;
@@ -20,7 +20,7 @@ typedef struct { u32 id, sample; } BankId;
 typedef struct { u16 se[6]; } BankDoor;
 
 typedef struct {
-	s16* pcm;            // linear memory, NULL until loaded
+	s16* pcm;            // NULL until loaded
 	u32 last_use;        // frame of the last play, for eviction
 	bool pinned;         // preloaded: never evicted
 	volatile u8 state;   // L_READY, or L_QUEUED / L_DONE / L_FAILED while the reader thread has it
@@ -34,7 +34,7 @@ typedef struct {
 	int id, sample;
 	float volume, pos[3];
 	u32 started;
-	ndspWaveBuf wb;
+	SndBuf wb;
 } Voice;
 
 typedef struct { char clip[8]; int frame, foot; } Step;
@@ -60,13 +60,13 @@ static char s_status[64] = "sfx off";
 
 // A sample's first play used to read se.bnk on the main loop, 1..30 ms for a sound and more for a
 // long one (port/PERFORMANCE.md). Now the voice waits a frame or two while this thread reads the
-// sample into the linear buffer the main thread allocated for it; sfx_update starts the voice.
+// sample into the buffer the main thread allocated for it; sfx_update starts the voice.
 // debug.txt "sfxsync 1" reads on the main loop as before.
 #define QUEUE 32
 static struct {
-	Thread thread;
-	LightLock lock;
-	LightEvent wake;
+	SysThread* thread;
+	SysLock lock;
+	SysEvent wake;
 	volatile bool quit;
 	FILE* bank;          // its own handle: the main thread's s_bank keeps its file position
 	int queue[QUEUE];
@@ -113,7 +113,7 @@ static bool make_room(u32 need)
 		}
 		if (best < 0)
 			return false;
-		linearFree(s_loaded[best].pcm);
+		free(s_loaded[best].pcm);
 		s_loaded[best].pcm = NULL;
 		s_cache_used -= s_samples[best].frames * 2;
 	}
@@ -126,7 +126,7 @@ static bool load_sample(int s)
 {
 	Loaded* l = &s_loaded[s];
 	while (l->state == L_QUEUED)          // the reader thread has it: wait for that read instead
-		svcSleepThread(1000000);
+		sys_sleep(1000);
 	if (l->state != L_READY)
 		finish_load(s);
 	if (l->pcm)
@@ -135,20 +135,19 @@ static bool load_sample(int s)
 	u32 bytes = b->frames * 2;
 	if (!bytes || !make_room(bytes))
 		return false;
-	l->pcm = linearAlloc(bytes);
+	l->pcm = malloc(bytes);
 	if (!l->pcm)
 		return false;
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	if (fseek(s_bank, s_data_offset + b->offset, SEEK_SET) || fread(l->pcm, 1, bytes, s_bank) != bytes) {
-		linearFree(l->pcm);
+		free(l->pcm);
 		l->pcm = NULL;
 		return false;
 	}
-	float ms = (svcGetSystemTick() - t0) * 1000.0f / SYSCLOCK_ARM11;
+	float ms = (sys_time() - t0) * 1000.0f / SYS_SECOND;
 	R.sync_loads++;
 	if (ms > R.sync_max_ms)
 		R.sync_max_ms = ms;
-	DSP_FlushDataCache(l->pcm, bytes);
 	s_cache_used += bytes;
 	return true;
 }
@@ -157,22 +156,21 @@ static void reader(void* arg)
 {
 	(void)arg;
 	while (!R.quit) {
-		LightEvent_Wait(&R.wake);
+		sys_event_wait(&R.wake);
 		for (;;) {
 			int s = -1;
-			LightLock_Lock(&R.lock);
+			sys_lock(&R.lock);
 			if (R.head != R.tail) {
 				s = R.queue[R.tail];
 				R.tail = (R.tail + 1) % QUEUE;
 			}
-			LightLock_Unlock(&R.lock);
+			sys_unlock(&R.lock);
 			if (s < 0 || R.quit)
 				break;
 			const BankSample* b = &s_samples[s];
 			Loaded* l = &s_loaded[s];
 			u32 bytes = b->frames * 2;
 			bool ok = !fseek(R.bank, s_data_offset + b->offset, SEEK_SET) && fread(l->pcm, 1, bytes, R.bank) == bytes;
-			sdsim_read(bytes);
 			l->state = ok ? L_DONE : L_FAILED;
 		}
 	}
@@ -183,10 +181,9 @@ static void finish_load(int s)
 {
 	Loaded* l = &s_loaded[s];
 	if (l->state == L_DONE) {
-		DSP_FlushDataCache(l->pcm, s_samples[s].frames * 2);
 		l->state = L_READY;
 	} else if (l->state == L_FAILED) {
-		linearFree(l->pcm);
+		free(l->pcm);
 		l->pcm = NULL;
 		s_cache_used -= s_samples[s].frames * 2;
 		l->state = L_READY;
@@ -201,21 +198,21 @@ static bool request_load(int s)
 		return false;
 	const BankSample* b = &s_samples[s];
 	u32 bytes = b->frames * 2;
-	LightLock_Lock(&R.lock);
+	sys_lock(&R.lock);
 	bool full = (R.head + 1) % QUEUE == R.tail;
-	LightLock_Unlock(&R.lock);
+	sys_unlock(&R.lock);
 	if (!bytes || full || !make_room(bytes))
 		return false;
-	l->pcm = linearAlloc(bytes);
+	l->pcm = malloc(bytes);
 	if (!l->pcm)
 		return false;
 	s_cache_used += bytes;
 	l->state = L_QUEUED;
-	LightLock_Lock(&R.lock);
+	sys_lock(&R.lock);
 	R.queue[R.head] = s;
 	R.head = (R.head + 1) % QUEUE;
-	LightLock_Unlock(&R.lock);
-	LightEvent_Signal(&R.wake);
+	sys_unlock(&R.lock);
+	sys_event_signal(&R.wake);
 	R.async_loads++;
 	return true;
 }
@@ -226,18 +223,17 @@ static void sfx_extra(int id, const char* name)
 {
 	char path[96];
 	snprintf(path, sizeof path, PACK_DIR "/sound/%s.pcm", name);
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return;
 	u32 rate = 0;
 	fseek(f, 0, SEEK_END);
 	long size = ftell(f) - 4;
 	fseek(f, 0, SEEK_SET);
-	s16* pcm = size > 0 && fread(&rate, 4, 1, f) == 1 ? linearAlloc(size) : NULL;
+	s16* pcm = size > 0 && fread(&rate, 4, 1, f) == 1 ? malloc(size) : NULL;
 	if (pcm && fread(pcm, 1, size, f) == (size_t)size) {
 		for (u32 i = 0; i < s_nids; i++)
 			if (s_ids[i].id == (u32)id) {
-				DSP_FlushDataCache(pcm, size);
 				u32 s = s_nsamples++;
 				s_samples[s] = (BankSample){ 0, (u32)size / 2, rate, 0 };
 				s_loaded[s] = (Loaded){ pcm, 0, true, L_READY };
@@ -248,13 +244,13 @@ static void sfx_extra(int id, const char* name)
 			}
 	}
 	if (pcm)
-		linearFree(pcm);
+		free(pcm);
 	fclose(f);
 }
 
 static void load_steps(void)
 {
-	FILE* f = fopen(PACK_DIR "/sound/steps.txt", "r");
+	FILE* f = sys_open(PACK_DIR "/sound/steps.txt", "r");
 	if (!f)
 		return;
 	char line[64];
@@ -268,7 +264,7 @@ static void load_steps(void)
 
 bool sfx_init(void)
 {
-	s_bank = fopen(BANK_PATH, "rb");
+	s_bank = sys_open(BANK_PATH, "rb");
 	if (!s_bank) {
 		snprintf(s_status, sizeof s_status, "missing se.bnk");
 		return false;
@@ -297,16 +293,14 @@ bool sfx_init(void)
 	}
 	memset(s_voices, 0, sizeof s_voices);
 	for (int i = 0; i < NVOICES; i++)
-		ndspChnReset(FIRST_CH + i);
+		snd_reset(FIRST_CH + i);
 	s_ok = true;
 	load_steps();
-	R.bank = fopen(BANK_PATH, "rb");
+	R.bank = sys_open(BANK_PATH, "rb");
 	if (R.bank) {
-		LightLock_Init(&R.lock);
-		LightEvent_Init(&R.wake, RESET_ONESHOT);
-		s32 prio = 0x30;
-		svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-		R.thread = threadCreate(reader, NULL, 16 * 1024, prio + 1, -2, false);
+		sys_lock_init(&R.lock);
+		sys_event_init(&R.wake);
+		R.thread = sys_thread(reader, NULL, 32 * 1024);
 	}
 	sfx_extra(SFX_LIGHT_ON, "flashlight_on");
 	sfx_extra(SFX_LIGHT_OFF, "flashlight_off");
@@ -330,16 +324,15 @@ void sfx_exit(void)
 	sfx_stop_all();
 	if (R.thread) {
 		R.quit = true;
-		LightEvent_Signal(&R.wake);
-		threadJoin(R.thread, U64_MAX);
-		threadFree(R.thread);
+		sys_event_signal(&R.wake);
+		sys_thread_join(R.thread);
 	}
 	if (R.bank)
 		fclose(R.bank);
 	memset(&R, 0, sizeof R);
 	for (u32 i = 0; s_loaded && i < s_nsamples; i++)
 		if (s_loaded[i].pcm)
-			linearFree(s_loaded[i].pcm);
+			free(s_loaded[i].pcm);
 	free(s_samples);
 	free(s_ids);
 	free(s_doors);
@@ -414,18 +407,16 @@ void sfx_set_gain(float g) { s_gain = g < 0.0f ? 0.0f : g > 1.0f ? 1.0f : g; }
 
 static void voice_mix(Voice* v, float gain, float pan)
 {
-	float mix[12] = { 0 };
-	// 3DS-only: 6 dB over the PC's curve up to full scale and a quarter of that past it (ndsp clips
-	// softly), so the quiet ones (steps, sounds far off) carry on the console's speakers and the
+	// The port's own: 6 dB over the PC's curve up to full scale and a quarter of that past it (the mixer
+	// clips softly), so the quiet ones (steps, sounds far off) carry on the console's speakers and the
 	// full ones come up 2 dB
 	float lift = gain * 2.0f;
 	gain = (lift <= 1.0f ? lift : 1.0f + (lift - 1.0f) * 0.25f) * s_gain;
 	if (pan > 1.0f) pan = 1.0f;
 	if (pan < -1.0f) pan = -1.0f;
-	// soft balance: the far side keeps 30%, which suits the 3DS's close speakers
-	mix[0] = gain * (pan > 0.0f ? 1.0f - 0.7f * pan : 1.0f);
-	mix[1] = gain * (pan < 0.0f ? 1.0f + 0.7f * pan : 1.0f);
-	ndspChnSetMix(FIRST_CH + (v - s_voices), mix);
+	// soft balance: the far side keeps 30%, which suits the console's close speakers
+	snd_gain(FIRST_CH + (v - s_voices), gain * (pan > 0.0f ? 1.0f - 0.7f * pan : 1.0f),
+	         gain * (pan < 0.0f ? 1.0f + 0.7f * pan : 1.0f));
 }
 
 static void positional_mix(Voice* v)
@@ -442,7 +433,7 @@ static void voice_stop(Voice* v)
 {
 	if (!v->active)
 		return;
-	ndspChnWaveBufClear(FIRST_CH + (v - s_voices));
+	snd_clear(FIRST_CH + (v - s_voices));
 	v->active = false;
 }
 
@@ -480,18 +471,16 @@ static Voice* start(int id, float volume)
 		return NULL;
 	const BankSample* b = &s_samples[s];
 	int ch = FIRST_CH + (v - s_voices);
-	ndspChnReset(ch);
-	ndspChnSetInterp(ch, NDSP_INTERP_LINEAR);
-	ndspChnSetRate(ch, (float)b->rate);
-	ndspChnSetFormat(ch, NDSP_FORMAT_MONO_PCM16);
+	snd_reset(ch);
+	snd_format(ch, (float)b->rate, false);
 	memset(v, 0, sizeof *v);
 	v->active = true;
 	v->id = id;
 	v->sample = s;
 	v->volume = volume;
 	v->started = s_tick;
-	v->wb.data_vaddr = s_loaded[s].pcm;
-	v->wb.nsamples = b->frames;
+	v->wb.pcm = s_loaded[s].pcm;
+	v->wb.frames = b->frames;
 	v->wb.looping = (b->flags & 1) != 0;
 	v->waiting = waiting;
 	s_loaded[s].last_use = s_tick;
@@ -505,7 +494,7 @@ int sfx_play(int id, float volume, float pan)
 		return -1;
 	voice_mix(v, level_gain(volume), pan);
 	if (!v->waiting)
-		ndspChnWaveBufAdd(FIRST_CH + (v - s_voices), &v->wb);
+		snd_queue(FIRST_CH + (v - s_voices), &v->wb);
 	return v - s_voices;
 }
 
@@ -518,7 +507,7 @@ int sfx_play_at(int id, float volume, const float pos[3])
 	memcpy(v->pos, pos, sizeof v->pos);
 	positional_mix(v);
 	if (!v->waiting)
-		ndspChnWaveBufAdd(FIRST_CH + (v - s_voices), &v->wb);
+		snd_queue(FIRST_CH + (v - s_voices), &v->wb);
 	return v - s_voices;
 }
 
@@ -526,7 +515,7 @@ void sfx_mix(int id, float gain, float pan)
 {
 	for (int i = 0; i < NVOICES; i++)
 		if (s_voices[i].active && s_voices[i].id == id) {
-			voice_mix(&s_voices[i], gain * 0.5f, pan);   // voice_mix's 3DS lift doubles it
+			voice_mix(&s_voices[i], gain * 0.5f, pan);   // voice_mix's lift doubles it
 			return;
 		}
 	Voice* v = start(id, gain);
@@ -534,7 +523,7 @@ void sfx_mix(int id, float gain, float pan)
 		return;
 	voice_mix(v, gain * 0.5f, pan);
 	if (!v->waiting)
-		ndspChnWaveBufAdd(FIRST_CH + (v - s_voices), &v->wb);
+		snd_queue(FIRST_CH + (v - s_voices), &v->wb);
 }
 
 void sfx_set_volume(int id, float volume)
@@ -630,11 +619,11 @@ void sfx_update(void)
 				v->active = false;              // the read failed
 				continue;
 			}
-			v->wb.data_vaddr = l->pcm;
-			ndspChnWaveBufAdd(FIRST_CH + i, &v->wb);
+			v->wb.pcm = l->pcm;
+			snd_queue(FIRST_CH + i, &v->wb);
 			continue;
 		}
-		if (v->wb.status == NDSP_WBUF_DONE) {
+		if (v->wb.status == SND_DONE) {
 			v->active = false;
 			continue;
 		}
@@ -704,7 +693,7 @@ void sfx_door_result(int set, SfxDoor which, const float pos[3])
 // ---------------------------------------------------------------- footsteps
 
 // Floor tables the tile reader thread (stream.c) brought in with a neighbouring tile, so walking
-// onto that tile does not read the SD card on the main loop (50 ms in Azahar, port/PERFORMANCE.md).
+// onto that tile does not read the memory card on the main loop (50 ms in Azahar, port/PERFORMANCE.md).
 #define FLOOR_CACHE 8
 static struct {
 	char map[16];
@@ -761,7 +750,7 @@ void sfx_floor_load(const char* map)
 		}
 	char path[96];
 	snprintf(path, sizeof path, PACK_DIR "/sound/floor/%s.sfm", map);
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return;
 	u32 h[2];
@@ -861,28 +850,6 @@ static bool passed(float f0, float f1, int frame, int first, int last, bool back
 // 8 animation frames apart (steps.txt), so a step closer than MIN_STEP_GAP frames to the previous
 // one is the double and is dropped. Counted in animation frames, it follows game time.
 #define MIN_STEP_GAP 6.0f
-static float s_step_gap = MIN_STEP_GAP;
-
-void sfx_footsteps(const char* clip, int first, int last, float f0, float f1, bool backward, const float pos[3])
-{
-	if (!s_ok)
-		return;
-	float adv = backward ? f0 - f1 : f1 - f0;
-	if (adv < 0.0f)
-		adv += (float)(last - first + 1);     // wrapped round the clip
-	s_step_gap += adv;
-	// walk 0.5, run 0.8 (0x54a9a0, lower-body states up to and above 10)
-	float volume = !strcmp(clip, "run") ? 0.8f : 0.5f;
-	for (int i = 0; i < s_nsteps; i++) {
-		const Step* st = &s_steps[i];
-		if (strcmp(st->clip, clip) || !passed(f0, f1, st->frame, first, last, backward))
-			continue;
-		if (s_step_gap < MIN_STEP_GAP)
-			continue;
-		s_step_gap = 0.0f;
-		sfx_play_at(step_id(sfx_floor_material(pos[0], pos[1], pos[2]), pos), volume, pos);
-	}
-}
 
 void sfx_footstep(float volume, const float pos[3])
 {

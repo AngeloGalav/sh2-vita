@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 #define MAX_LISTS 96
 
 // stagewalls.bin: "SWL1", u32 version, u32 n_lists; per list u32 address, u32 n_walls and
@@ -34,7 +34,7 @@ static void load(void)
 	free(s_file);
 	s_file = NULL;
 	s_nlist = 0;
-	FILE* f = fopen(PACK_DIR "/events/stagewalls.bin", "rb");
+	FILE* f = sys_open(PACK_DIR "/events/stagewalls.bin", "rb");
 	long size = -1;
 	if (f && fseek(f, 0, SEEK_END) == 0 && (size = ftell(f)) >= 12 && fseek(f, 0, SEEK_SET) == 0 &&
 	    (s_file = malloc(size)) && fread(s_file, 1, size, f) == (size_t)size) {

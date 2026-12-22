@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include "savescreen.h"
 
 // After the results of one of James' endings the PC says "Save clear data." and, on a button,
@@ -15,4 +15,4 @@ typedef struct {
 
 void clearsave_begin(const ClearSaveHost* host);
 bool clearsave_update(u32 down);     // false once it is over (the caller goes to the title)
-void clearsave_draw_top(void);       // the PC text on the top screen (font.c), between font_flush calls
+void clearsave_draw_top(void);       // the PC text on the screen (font.c), between font_flush calls

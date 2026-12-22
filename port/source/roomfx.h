@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 
 // The effects a room posts when James enters it (the PC's Effect2 "impact queue" classes; the
 // room loader 0x401480 calls 0x4c71b0, which clears every instance and posts the classes the
@@ -14,23 +13,20 @@
 // classes 22 and 23 (the boat mask) are not ported.
 // Textures: pack/effect/fire.t3x, smoke.t3x and flare.t3x (tools/sh2conv/ui.py write_room_fx).
 
-// Sets the program for world-space triangles with the vertex colour passed through (main.c).
-typedef void (*RoomFxBindFn)(const C3D_Mtx* proj, const C3D_Mtx* view);
 
-bool roomfx_init(const char* pack_dir, RoomFxBindFn bind);   // false: a texture is missing
-void roomfx_exit(void);
+bool roomfx_init(const char* pack_dir);   // false: a texture is missing
 // A room was loaded (the PC's 0x401480): the next update clears everything and posts the room's
 // classes again.
 void roomfx_room_loaded(void);
 // One game frame (dt 0 while paused): the classes run in steps of 1/30 s as on the PC. room is the
 // PC room id (bgm_room_id); a change of it counts as entering a room too.
 void roomfx_update(float dt, int room);
-// After the opaque scene, with the light environment unbound: the flames and the smoke, then the
-// glow posted for the frame.
-void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view);
+// After the opaque scene: the flames and the smoke, then the glow posted for the frame, in the room's
+// fog (NULL: none).
+void roomfx_draw(const Mat4* proj, const Mat4* view, const GfxFog* fog);
 // Port only (no PC counterpart): a soft additive glow at a world place for the next roomfx_draw,
 // a camera-facing quad of these half sizes; rgba 0..255, alpha the strength. Post it every frame.
 void roomfx_glow(const float at[3], float half_w, float half_h, const float rgba[4]);
 // The lake's light, drawn in front of everything (the PC puts it at screen depth 0.01).
-void roomfx_draw_flare(const C3D_Mtx* proj, const C3D_Mtx* view);
+void roomfx_draw_flare(const Mat4* proj, const Mat4* view);
 const char* roomfx_status(void);         // debug HUD line

@@ -4,7 +4,7 @@
 #include "figures.h"
 #include "font.h"
 #include "sfx.h"
-#include "touchui.h"
+#include "lists.h"
 #include <string.h>
 
 enum { STEP_CAMERA, STEP_MOVEMENT, STEP_CONTROLS, STEP_N };
@@ -25,12 +25,12 @@ static const char* msg(int n, const char* fallback)
 static u8* field(int step) { return step == STEP_CAMERA ? &s_live->camera : &s_live->control_type; }
 
 // The names and lines of a step's two choices (the Options' explainer says more, optmenu.c).
-static void texts(int step, bool new_layout, const char* names[2], const char* lines[2])
+static void texts(int step, const char* names[2], const char* lines[2])
 {
 	if (step == STEP_CAMERA) {
 		names[0] = "Original", names[1] = "Behind";
 		lines[0] = "The PC's own shots, framed for each room.";
-		lines[1] = new_layout ? "Follows James. The right stick turns it." : "Follows James. The D-Pad turns it.";
+		lines[1] = "Follows James. The right stick turns it.";
 	} else {
 		names[0] = msg(85, "Rotational Style"), names[1] = msg(86, "Directional Style");
 		lines[0] = "Left and right turn James. Up walks, down backs away.";
@@ -40,27 +40,21 @@ static void texts(int step, bool new_layout, const char* names[2], const char* l
 
 static void touch(void)
 {
-	// B on the left and A on the right, where they sit on the console; Back keeps its place, dim, on
-	// the first step
-	static const TouiButton prompts[2] = { { "Back", KEY_B }, { "Choose", KEY_A } };
 	const char *names[2], *lines[2];
-	texts(s_step, controls_layout() == CONTROLS_LAYOUT_NEW, names, lines);
-	touchui_choices(names, lines, &s_sel, prompts, 2, s_step == 0 ? 1u : 0u);
+	texts(s_step, names, lines);
+	lists_choices(names, lines, &s_sel);
 }
 
 static void go(int step)
 {
 	s_step = step;
-	s_step_ms = osGetTime();
+	s_step_ms = sys_time() / 1000;
 	if (step == STEP_CONTROLS) {
-		static const TouiButton prompts[2] = { { "Back", KEY_B }, { "Start", KEY_A } };
-		touchui_choices_close();
-		// shown alone (the buttons moved under a player who had seen the first run) it has no Back
-		touchui_box("Every button can be changed\nin Options, Controls.", s_only_controls ? prompts + 1 : prompts,
-		            s_only_controls ? 1 : 2);
+		lists_choices(NULL, NULL, NULL);
+		lists_box("Every button can be changed\nin Options, Controls.");
 		return;
 	}
-	touchui_box(NULL, NULL, 0);
+	lists_box(NULL);
 	s_sel = s_shown = *field(step) ? 1 : 0;
 	touch();
 }
@@ -70,7 +64,7 @@ void setup_open(Options* live, void (*apply)(const Options*), void (*save)(const
 	s_live = live, s_apply = apply, s_save = save;
 	s_on = true;
 	s_only_controls = only_controls;
-	s_open_ms = osGetTime();
+	s_open_ms = sys_time() / 1000;
 	go(only_controls ? STEP_CONTROLS : STEP_CAMERA);
 }
 
@@ -92,20 +86,18 @@ void setup_update(u32 down)
 {
 	if (!s_on)
 		return;
-	if (down & KEY_START)
-		down |= KEY_A;                   // START chooses, as on the title's menus
+	if (down & PAD_START)
+		down |= PAD_CROSS;                   // START chooses, as on the title's menus
 	bool controls = s_step == STEP_CONTROLS;
 	if (!controls) {
-		if (s_sel != s_shown)            // a tap chose the other one
-			choose(s_sel);
-		if (down & (KEY_DLEFT | KEY_DRIGHT))
-			choose(down & KEY_DLEFT ? 0 : 1);
-		else if (down & (KEY_DUP | KEY_DDOWN))
+		if (down & (PAD_LEFT | PAD_RIGHT))
+			choose(down & PAD_LEFT ? 0 : 1);
+		else if (down & (PAD_UP | PAD_DOWN))
 			choose(s_sel ^ 1);
 	}
 	// the Control Type is only the PC camera's, so Behind goes from the camera to the buttons
 	bool behind = s_live->camera == 1;
-	if (down & KEY_A) {
+	if (down & PAD_CROSS) {
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 		if (!controls) {
 			go(s_step == STEP_CAMERA && behind ? STEP_CONTROLS : s_step + 1);
@@ -116,19 +108,19 @@ void setup_update(u32 down)
 			s_apply(s_live);
 		if (s_save)
 			s_save(s_live);
-		touchui_choices_close();
-		touchui_box(NULL, NULL, 0);
+		lists_choices(NULL, NULL, NULL);
+		lists_box(NULL);
 		s_on = false;
 		return;
 	}
-	if ((down & KEY_B) && s_step > 0 && !s_only_controls) {
+	if ((down & PAD_CIRCLE) && s_step > 0 && !s_only_controls) {
 		sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 		go(controls && behind ? STEP_CAMERA : s_step - 1);
 	}
 }
 
-// The buttons as they are bound now (controls.c), in two columns: the Circle Pad, the face buttons,
-// the shoulders and START, then the D-Pad and the New 3DS's own. An action with no button is left
+// The buttons as they are bound now (controls.c), in two columns: the left stick, the face buttons,
+// the shoulders and START, then the D-Pad. An action with no button is left
 // out. Action checks and picks up; it attacks while Aim is held, which the Aim row says.
 typedef struct { int act; const char* name; } Row;
 static const Row ROWS[2][8] = {
@@ -156,10 +148,10 @@ static void dpad_glyph(float cx, float cy, u32 key, u32 dim, u32 lit)
 {
 	fig_rect(cx - 2.5f, cy - 8.0f, cx + 2.5f, cy + 8.0f, dim);
 	fig_rect(cx - 8.0f, cy - 2.5f, cx + 8.0f, cy + 2.5f, dim);
-	if (key == KEY_DUP) fig_rect(cx - 2.5f, cy - 8.0f, cx + 2.5f, cy - 2.5f, lit);
-	if (key == KEY_DDOWN) fig_rect(cx - 2.5f, cy + 2.5f, cx + 2.5f, cy + 8.0f, lit);
-	if (key == KEY_DLEFT) fig_rect(cx - 8.0f, cy - 2.5f, cx - 2.5f, cy + 2.5f, lit);
-	if (key == KEY_DRIGHT) fig_rect(cx + 2.5f, cy - 2.5f, cx + 8.0f, cy + 2.5f, lit);
+	if (key == PAD_UP) fig_rect(cx - 2.5f, cy - 8.0f, cx + 2.5f, cy - 2.5f, lit);
+	if (key == PAD_DOWN) fig_rect(cx - 2.5f, cy + 2.5f, cx + 2.5f, cy + 8.0f, lit);
+	if (key == PAD_LEFT) fig_rect(cx - 8.0f, cy - 2.5f, cx - 2.5f, cy + 2.5f, lit);
+	if (key == PAD_RIGHT) fig_rect(cx + 2.5f, cy - 2.5f, cx + 8.0f, cy + 2.5f, lit);
 }
 
 static void draw_controls(void)
@@ -175,7 +167,7 @@ static void draw_controls(void)
 			k &= -k;                         // the first of its buttons
 			if (r->act < 0) {
 				fig_ring(x + 34.0f, y, "Stick", FIGC_GREY);
-			} else if (k & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)) {
+			} else if (k & (PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT)) {
 				dpad_glyph(x + 34.0f, y, k, FIGC_DIM, FIGC_WHITE);
 			} else {
 				char name[24];
@@ -191,7 +183,7 @@ void setup_draw_top(void)
 {
 	if (!s_on || !font_ready())
 		return;
-	u64 now = osGetTime();
+	u64 now = sys_time() / 1000;
 	float in = (now - s_open_ms) / 600.0f, t = (now - s_step_ms) / 1000.0f;
 	fig_begin(in);
 	if (s_step == STEP_CONTROLS) {
@@ -202,31 +194,6 @@ void setup_draw_top(void)
 	fig_title(s_step == STEP_CAMERA ? "Camera" : "Movement", 14);
 	int fig = s_step == STEP_CAMERA ? FIG_CAMERA : FIG_MOVEMENT;
 	for (int i = 0; i < 2; i++)
-		fig_draw(fig, i, i ? 208.0f : 16.0f, 82.0f, t, s_sel == i, NULL);
+		fig_draw(fig, i, i ? 208.0f : 16.0f, 82.0f, t, s_sel == i);
 	fig_end();
-}
-
-int setup_textcheck(FILE* out)
-{
-	int cuts0 = fig_cuts();
-	for (int col = 0; col < 2; col++)
-		for (int i = 0; i < 8; i++) {
-			fig_measure(out, "first run controls");
-			fig_text(row_name(&ROWS[col][i]), 0, 0, 104, 1, false, 0, 0xffffffff);
-			fig_measure_end();
-		}
-	for (int step = 0; step < STEP_CONTROLS; step++)
-		for (int lay = 0; lay < 2; lay++) {
-			const char *names[2], *lines[2];
-			texts(step, lay == 1, names, lines);
-			for (int i = 0; i < 2; i++) {
-				char ctx[64];
-				snprintf(ctx, sizeof ctx, "first run %s, %s layout", names[i], lay ? "New" : "Old");
-				fig_measure(out, ctx);
-				fig_text(names[i], 0, 0, 136, 1, true, 0, 0xffffffff);     // touchui.c draw_choices
-				fig_text(lines[i], 0, 0, 132, 3, false, 0, 0xffffffff);
-				fig_measure_end();
-			}
-		}
-	return fig_cuts() - cuts0;
 }

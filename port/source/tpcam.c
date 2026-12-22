@@ -1,4 +1,4 @@
-// The behind camera (tpcam.h). A 3DS-only system: none of it comes from sh2pc.exe, whose camera is
+// The behind camera (tpcam.h). A port-only system: none of it comes from sh2pc.exe, whose camera is
 // game/view/sh2cam.c. Distances are world units (500 to the metre), angles radians, Y points down.
 #include "tpcam.h"
 #include "camray.h"
@@ -14,9 +14,8 @@
 #define PITCH 0.30f           // looking down on him a little
 #define PITCH_MIN -0.35f
 #define PITCH_MAX 1.0f
-#define ORBIT_YAW 2.6f        // rad/s at full C-Stick
+#define ORBIT_YAW 2.6f        // rad/s at full right stick
 #define ORBIT_PITCH 1.6f
-#define DRAG_RAD 0.012f       // rad per pixel of touch drag
 #define FOLLOW_WAIT 1.2f      // seconds after an orbit before it follows his walk again
 #define WALL_GAP 150.0f       // kept from a wall: the near plane (the rooms' clip near, 100) stays clear of it
 #define CAM_RADIUS 90.0f      // the rays either side of the centre one, so walls beside the camera count too
@@ -168,7 +167,7 @@ void tpcam_reset(const float pos[3], float yaw)
 	T.started = true;
 }
 
-void tpcam_update(const TpCamInput* in, float dt, C3D_Mtx* view, float* fovy)
+void tpcam_update(const TpCamInput* in, float dt, Mat4* view, float* fovy)
 {
 	if (!T.started)
 		tpcam_reset(in->pos, in->yaw);
@@ -190,10 +189,10 @@ void tpcam_update(const TpCamInput* in, float dt, C3D_Mtx* view, float* fovy)
 		}
 	}
 
-	// the orbit: the C-Stick as a rate, a touch drag as an angle
-	float ox = in->orbit_x + in->drag_x * DRAG_RAD / (dt > 0.0f ? dt * ORBIT_YAW : 1.0f);
-	float oy = in->orbit_y - in->drag_y * DRAG_RAD / (dt > 0.0f ? dt * ORBIT_PITCH : 1.0f);
-	bool orbiting = fabsf(in->orbit_x) > 0.15f || fabsf(in->orbit_y) > 0.15f || in->drag_x || in->drag_y;
+	// the orbit: the right stick, as a rate
+	float ox = in->orbit_x;
+	float oy = in->orbit_y;
+	bool orbiting = fabsf(in->orbit_x) > 0.15f || fabsf(in->orbit_y) > 0.15f;
 	if (in->recentre)
 		T.recentring = true;
 	if (in->aim) {
@@ -218,10 +217,8 @@ void tpcam_update(const TpCamInput* in, float dt, C3D_Mtx* view, float* fovy)
 		// when he goes away from it (pushing towards the camera or sideways leaves it be, so a
 		// camera-relative stick does not chase its own tail)
 		T.idle += dt;
-#ifdef SH2_VITA
 		// the right stick alone turns it (and Look brings it behind him)
 		if (false)
-#endif
 		if (T.idle >= FOLLOW_WAIT && in->stick_on && fabsf(in->stick_dir) < 1.2f && in->speed > 300.0f) {
 			float k = 1.5f * fminf(in->speed / 1500.0f, 1.0f);
 			T.yaw = wrap(T.yaw + wrap(in->yaw - T.yaw) * ease(k, dt));
@@ -319,8 +316,8 @@ void tpcam_update(const TpCamInput* in, float dt, C3D_Mtx* view, float* fovy)
 		T.behind += camray_cast(pivot, T.eye) < 1.0f;
 	}
 	T.eye_d = hypotf(T.eye[0] - in->pos[0], T.eye[2] - in->pos[2]), T.eye_up = in->pos[1] - T.eye[1];
-	C3D_FVec e = FVec3_New(T.eye[0], T.eye[1], T.eye[2]);
-	C3D_FVec w = FVec3_New(T.watch[0], T.watch[1], T.watch[2]);
-	Mtx_LookAt(view, e, w, FVec3_New(0.0f, -1.0f, 0.0f), false);
+	Vec4 e = vec3(T.eye[0], T.eye[1], T.eye[2]);
+	Vec4 w = vec3(T.watch[0], T.watch[1], T.watch[2]);
+	mat4_look_at(view, e, w, vec3(0.0f, -1.0f, 0.0f));
 	*fovy = FOVY;
 }

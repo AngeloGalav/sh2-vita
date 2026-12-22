@@ -18,7 +18,6 @@ static SH2CamChara s_slots[SH2CAM_CHARA_SLOTS];
 static int s_mv_type;
 static float s_eye[3], s_fov, s_yaw, s_watch[3], s_scr_z = 448.0f;
 
-bool gamecam_has_roads(void) { return s_narrays > 0; }
 int gamecam_road_count(void) { return s_nroads; }
 int gamecam_mv_type(void) { return s_mv_type; }
 const float* gamecam_eye(void) { return s_eye; }
@@ -45,7 +44,7 @@ static _VC_ROAD_DATA* load_cam_idx(const char* name, int* records)
 
 static _VC_ROAD_DATA* load_cam(const char* path, int* records)
 {
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return NULL;
 	fseek(f, 0, SEEK_END);
@@ -138,7 +137,7 @@ static bool s_on_boat;
 void gamecam_on_boat(bool on) { s_on_boat = on; }
 
 // A record of the last minute of what the camera was given and what it gave, written out on request
-// (SELECT + D-pad up on the Vita, compat/ctru.c) so a run on a console can be played again on a PC.
+// (Options, Debug, Save Camera Trace) so a run on a console can be played again on a PC.
 // Port's own, for testing.
 #define TRACE_N 1800
 typedef struct {
@@ -151,11 +150,7 @@ static unsigned s_trace_n;
 
 void gamecam_trace_dump(void)
 {
-#ifdef SH2_VITA
-	FILE* f = s_trace ? fopen("ux0:data/sh2-vita/camtrace.txt", "w") : NULL;
-#else
-	FILE* f = s_trace ? fopen("sdmc:/3ds/sh23ds/camtrace.txt", "w") : NULL;
-#endif
+	FILE* f = s_trace ? sys_open("ux0:data/sh2-vita/camtrace.txt", "w") : NULL;
 	if (!f)
 		return;
 	fprintf(f, "area %s roads %d\n", s_area, s_nroads);
@@ -218,7 +213,7 @@ bool gamecam_scripted(void)
 	return r && r->rd_type == VC_RD_TYPE_EVENT;
 }
 
-void gamecam_update(const GameCamPlayer* p, float dt, bool far_view, C3D_Mtx* view, float* fovy)
+void gamecam_update(const GameCamPlayer* p, float dt, bool far_view, Mat4* view, float* fovy)
 {
 	if (!s_started)
 		gamecam_reset(p);
@@ -282,15 +277,15 @@ void gamecam_update(const GameCamPlayer* p, float dt, bool far_view, C3D_Mtx* vi
 	// step there), so the direction came back in steps of up to a degree and the picture turned in jerks,
 	// worst in the rooms furthest from the origin (the hospital, the labyrinth), while the camera's own
 	// values, and every trace of them, were smooth.
-	C3D_FVec eye = FVec3_New(out.view_mat[3][0], out.view_mat[3][1], out.view_mat[3][2]);
-	C3D_FVec up = FVec3_New(-out.view_mat[1][0], -out.view_mat[1][1], -out.view_mat[1][2]);
-	C3D_FVec z = FVec3_Normalize(FVec3_New(-out.view_mat[2][0], -out.view_mat[2][1], -out.view_mat[2][2]));
-	C3D_FVec x = FVec3_Normalize(FVec3_Cross(up, z));
-	C3D_FVec y = FVec3_Cross(z, x);
-	view->r[0] = FVec4_New(x.x, x.y, x.z, -FVec3_Dot(x, eye));
-	view->r[1] = FVec4_New(y.x, y.y, y.z, -FVec3_Dot(y, eye));
-	view->r[2] = FVec4_New(z.x, z.y, z.z, -FVec3_Dot(z, eye));
-	view->r[3] = FVec4_New(0.0f, 0.0f, 0.0f, 1.0f);
+	Vec4 eye = vec3(out.view_mat[3][0], out.view_mat[3][1], out.view_mat[3][2]);
+	Vec4 up = vec3(-out.view_mat[1][0], -out.view_mat[1][1], -out.view_mat[1][2]);
+	Vec4 z = vec3_norm(vec3(-out.view_mat[2][0], -out.view_mat[2][1], -out.view_mat[2][2]));
+	Vec4 x = vec3_norm(vec3_cross(up, z));
+	Vec4 y = vec3_cross(z, x);
+	view->r[0] = vec4(x.x, x.y, x.z, -vec3_dot(x, eye));
+	view->r[1] = vec4(y.x, y.y, y.z, -vec3_dot(y, eye));
+	view->r[2] = vec4(z.x, z.y, z.z, -vec3_dot(z, eye));
+	view->r[3] = vec4(0.0f, 0.0f, 0.0f, 1.0f);
 	float scr_z = out.scr_z > 1.0f ? out.scr_z : SCREEN_SY;
 	trace_row(p, dt, far_view, &out, scr_z);
 	*fovy = 2.0f * atanf(SCREEN_SY * 0.5f / scr_z);

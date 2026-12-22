@@ -57,34 +57,10 @@ void fig_begin(float alpha)
 
 void fig_end(void) { flush(); }
 
-void fig_measure(FILE* log, const char* context)
-{
-	s_measure = true;
-	s_log = log;
-	s_ctx = context;
-}
-
-void fig_measure_end(void)
-{
-	s_measure = false;
-	s_log = NULL;
-}
-
-int fig_cuts(void) { return s_cuts; }
-
 void fig_rect(float x0, float y0, float x1, float y1, u32 rgba)
 {
 	u32 c = fade(rgba, 1.0f);
 	quad4(x0, y0, x1, y1, c, c, c, c);
-}
-
-void fig_band(float x0, float y0, float x1, float y1)
-{
-	float f = (x1 - x0) * 0.18f;
-	u32 c = fade(FIGC_BAND, 1.0f), o = c & 0xffffff00u;
-	quad4(x0, y0, x0 + f, y1, o, c, o, c);
-	quad4(x0 + f, y0, x1 - f, y1, c, c, c, c);
-	quad4(x1 - f, y0, x1, y1, c, o, c, o);
 }
 
 // ---------------------------------------------------------------- text
@@ -293,24 +269,6 @@ void fig_ring(float cx, float cy, const char* label, u32 rgba)
 	s_ox = ox, s_oy = oy, s_fa = fa;
 }
 
-void fig_drop(float cx, float cy, float s, u32 fill, bool lit)
-{
-	float ox = s_ox, oy = s_oy, fa = s_fa;
-	s_ox = s_oy = 0.0f, s_fa = lit ? 1.0f : 0.5f;
-	disc(cx, cy + s * 0.3f, s, fill);
-	tri(cx, cy - s * 1.5f, cx - s * 0.93f, cy, cx + s * 0.93f, cy, fill);
-	if (lit) {
-		const int n = 18;
-		for (int i = 0; i <= n / 2; i++) {   // the lower rim lit, as the drop catches the light
-			float a0 = i * PI / (n / 2), a1 = (i + 1) * PI / (n / 2);
-			if (i < n / 2)
-				seg(cx + cosf(a0) * s, cy + s * 0.3f + sinf(a0) * s, cx + cosf(a1) * s, cy + s * 0.3f + sinf(a1) * s,
-				    1.0f, FIGC_GREY);
-		}
-	}
-	s_ox = ox, s_oy = oy, s_fa = fa;
-}
-
 // ---------------------------------------------------------------- the drawings
 
 // Camera: an L-shaped corridor seen from above with James walking it. Original: two fixed cameras
@@ -346,7 +304,7 @@ static void camera(int v, float t)
 	james(jx, jy, ja, 6);
 }
 
-// Movement: the same pushes of the Circle Pad (right, then up) with the camera at the bottom.
+// Movement: the same pushes of the left stick (right, then up) with the camera at the bottom.
 // Rotational turns James on the spot, then walks him the way he faces; Directional sends him
 // right, then up the screen.
 static void movement(int v, float t)
@@ -383,181 +341,7 @@ static void movement(int v, float t)
 	james(x, y, a, 6);
 }
 
-// Hold or press: the button's presses over time above what they do (the weapon up, the view
-// ahead), a line passing over them.
-static void hold(int v, float t, const char* key, bool look)
-{
-	const float x0 = 34, W = 168 - 34, yb = 34, ys = 66;
-	float ph = fmodf(t, 4.6f) / 4.6f;
-	const float hold_p[1][2] = { { 0.18f, 0.62f } }, tap_p[2][2] = { { 0.18f, 0.22f }, { 0.62f, 0.66f } };
-	const float(*press)[2] = v == 0 ? hold_p : tap_p;
-	int np = v == 0 ? 1 : 2;
-	float act0 = 0.18f, act1 = v == 0 ? 0.62f : 0.64f;
-	ring_at(16, yb, key);
-	box(x0, yb - 0.5f, x0 + W, yb + 0.5f, FIGC_FAINT);
-	if (look) {
-		tri(12, ys - 4, 12, ys + 4, 22, ys, FIGC_GREY);
-	} else {
-		circ(16, ys, 4.5f, FIGC_GREY);
-		box(15.5f, ys - 0.5f, 16.5f, ys + 0.5f, FIGC_GREY);
-	}
-	box(x0, ys - 2, x0 + W, ys + 2, FIGC_FAINT);
-	for (int i = 0; i < np; i++) {
-		float a = press[i][0], b = press[i][1];
-		box(x0 + a * W, yb - 3, x0 + b * W, yb + 3, FIGC_DIM);
-		if (ph > a)
-			box(x0 + a * W, yb - 3, x0 + (ph < b ? ph : b) * W, yb + 3, FIGC_WHITE);
-	}
-	box(x0 + act0 * W, ys - 2, x0 + act1 * W, ys + 2, 0x3a1414ff);
-	if (ph > act0)
-		box(x0 + act0 * W, ys - 2, x0 + (ph < act1 ? ph : act1) * W, ys + 2, FIGC_RED);
-	box(x0 + ph * W, yb - 10, x0 + ph * W + 1, ys + 10, 0xb4aea680);
-}
-
-// Messages: the two screens, the message on the top one or the touch screen.
-static void screens(int v, float t)
-{
-	bool blink = (int)(t * 1.5f) % 2 == 0;
-	box(52, 4, 124, 47, 0x141110ff), frame(52, 4, 124, 47, FIGC_GREY);
-	box(59, 54, 117, 97, 0x141110ff), frame(59, 54, 117, 97, FIGC_GREY);
-	const float hx[4] = { 53, 74, 92, 123 }, hy[4] = { 36, 26, 32, 22 };   // the game's picture: a skyline
-	for (int i = 0; i < 3; i++) {
-		tri(hx[i], hy[i], hx[i], 46, hx[i + 1], 46, 0x221d1bff);
-		tri(hx[i], hy[i], hx[i + 1], 46, hx[i + 1], hy[i + 1], 0x221d1bff);
-	}
-	if (v == 1) {
-		box(58, 31, 118, 44, 0x000000b0), frame(58, 31, 118, 44, FIGC_LABEL);
-		box(62, 35, 102, 36.6f, FIGC_WHITE), box(62, 39, 92, 40.6f, FIGC_WHITE);
-		if (blink)
-			head(113, 39, 0, 1, 1.8f, FIGC_RED);
-	} else {
-		box(63, 60, 107, 61.8f, FIGC_WHITE), box(63, 65, 99, 66.8f, FIGC_WHITE), box(63, 70, 103, 71.8f, FIGC_WHITE);
-		if (blink)
-			ring_at(104, 88, "A");
-	}
-}
-
-// Flashlight: James' beam from above, its reach to scale (the PC's 6000 units, the PS2's 8500)
-// and its strength: the PC's bright, the PS2's soft.
-static void beam(int v, float t)
-{
-	(void)t;
-	float reach = v == 1 ? 140.0f : 99.0f, op = v == 1 ? 0.32f : 0.62f, mid = v == 1 ? 0.8f : 0.55f;
-	for (float gx = 30; gx < 172; gx += 10)
-		for (float gy = 10; gy < 96; gy += 10)
-			box(gx - 0.6f, gy - 0.6f, gx + 0.6f, gy + 0.6f, FIGC_FAINT);
-	float ax = 20, ay = 50, h = 0.33f;
-	float mx = ax + reach * mid, my = reach * mid * h, ex = ax + reach, ey = reach * h;
-	u32 c0 = (FIGC_WHITE & 0xffffff00u) | (u32)(op * 255), c1 = (FIGC_WHITE & 0xffffff00u) | (u32)(op * 0.35f * 255);
-	u32 c2 = FIGC_WHITE & 0xffffff00u;
-	c0 = fade(c0, s_fa), c1 = fade(c1, s_fa), c2 = fade(c2, s_fa);
-	tri3(X(ax), Y(ay), c0, X(mx), Y(ay - my), c1, X(mx), Y(ay + my), c1);
-	tri3(X(mx), Y(ay - my), c1, X(ex), Y(ay - ey), c2, X(ex), Y(ay + ey), c2);
-	tri3(X(mx), Y(ay - my), c1, X(ex), Y(ay + ey), c2, X(mx), Y(ay + my), c1);
-	box(ax, 83, ax + reach, 84, FIGC_LABEL);
-	box(ax + 99, 80, ax + 100, 86, FIGC_LABEL);
-	box(ax + 140, 80, ax + 141, 86, FIGC_LABEL);
-	james(ax, ay, PI * 0.5f, 6);
-}
-
-// Cutscene View: one shot on the wide screen. Full Width shows more at the sides than the 4:3
-// frame it was made for (marked); 4:3 comes closer so that frame fills the width.
-static void framing(int v, float t)
-{
-	(void)t;
-	const float sx = 13, sy = 6, sw = 150, sh = 90, k = v == 1 ? 1.25f : 1.0f, cx = sx + sw * 0.5f, cy = sy + sh * 0.5f + 4;
-	box(sx, sy, sx + sw, sy + sh, 0x141110ff);
-	float hl = cx - 90 * k, hr = cx + 90 * k;
-	box(hl < sx ? sx : hl, cy + 10 * k, hr > sx + sw ? sx + sw : hr, cy + 10 * k + 1, FIGC_LABEL);
-	float dx = cx + 30 * k, dy = cy - 22 * k;
-	frame(dx, dy, dx + 14 * k, dy + 32 * k, FIGC_LABEL);
-	disc(cx - 6 * k, cy - 30 * k, 5 * k, FIGC_GREY);
-	box(cx - 11 * k, cy - 24 * k, cx - 1 * k, cy + 10 * k, FIGC_GREY);
-	box(cx - 52 * k, cy - 12 * k, cx - 48 * k, cy + 10 * k, FIGC_DIM);
-	frame(sx, sy, sx + sw, sy + sh, FIGC_GREY);
-	if (v == 0) {
-		float w43 = sh * 4.0f / 3.0f, l = cx - w43 * 0.5f, r = cx + w43 * 0.5f;
-		box(sx + 1, sy + 1, l, sy + sh - 1, 0xc4161f1e), box(r, sy + 1, sx + sw - 1, sy + sh - 1, 0xc4161f1e);
-		for (float y = sy + 1; y < sy + sh - 1; y += 6)
-			box(l, y, l + 1, y + 3, FIGC_RED), box(r - 1, y, r, y + 3, FIGC_RED);
-	}
-}
-
-// Map: the same floor opening zoomed in on James, or whole.
-static void map(int v, float t)
-{
-	(void)t;
-	const float k = v == 0 ? 2.1f : 1.0f, ox = 88, oy = 50, bx0 = 8, by0 = 4, bx1 = 168, by1 = 96;
-	box(bx0, by0, bx1, by1, 0x1a1613ff);
-	static const float rooms[9][4] = { { -60, -30, 30, 22 }, { -28, -30, 26, 22 }, { 0, -30, 34, 22 }, { 36, -30, 24, 22 },
-	                                   { -60, -6, 120, 10 }, { -60, 6, 22, 24 }, { -36, 6, 30, 24 }, { -4, 6, 26, 24 },
-	                                   { 24, 6, 36, 24 } };
-	for (int i = 0; i < 9; i++) {
-		float x0 = ox + rooms[i][0] * k, y0 = oy + rooms[i][1] * k, x1 = x0 + rooms[i][2] * k, y1 = y0 + rooms[i][3] * k;
-		float cx0 = x0 < bx0 ? bx0 : x0, cx1 = x1 > bx1 ? bx1 : x1, cy0 = y0 < by0 ? by0 : y0, cy1 = y1 > by1 ? by1 : y1;
-		if (cx0 >= cx1 || cy0 >= cy1)
-			continue;
-		if (i == 4)
-			box(cx0, cy0, cx1, cy1, 0xc4161f30);
-		if (y0 >= by0) box(cx0, y0, cx1, y0 + 0.8f, 0x6b5e50ff);
-		if (y1 <= by1) box(cx0, y1 - 0.8f, cx1, y1, 0x6b5e50ff);
-		if (x0 >= bx0) box(x0, cy0, x0 + 0.8f, cy1, 0x6b5e50ff);
-		if (x1 <= bx1) box(x1 - 0.8f, cy0, x1, cy1, 0x6b5e50ff);
-	}
-	frame(bx0, by0, bx1, by1, FIGC_GREY);
-	james(ox - 14 * k, oy - 1 * k, PI * 0.5f, 5);
-}
-
-// Stamina: what is left of it over a run (the run button held along the bottom). The PC's runs
-// out and James walks until he gets it back; the infinite one stays full.
-static void stamina(int v, float t, const char* key)
-{
-	const float x0 = 22, W = 166 - 22, top = 18, bot = 66;
-	float ph = fmodf(t, 6.0f) / 6.0f;
-	box(x0, top, x0 + W, top + 1, FIGC_FAINT), box(x0, bot, x0 + W, bot + 1, FIGC_FAINT);
-	float px = 0, py = 0;
-	for (int i = 0; i <= 60; i++) {
-		float q = i / 60.0f;
-		float l = v == 1 || q < 0.1f ? top : q < 0.5f ? top + (q - 0.1f) / 0.4f * (bot - top) : q < 0.75f ? bot
-		                                                    : bot - (q - 0.75f) / 0.25f * (bot - top);
-		float x = x0 + q * W;
-		if (i)
-			seg(px, py, x, l, 1.5f, q <= ph ? FIGC_WHITE : FIGC_DIM);
-		px = x, py = l;
-	}
-	float tired = v == 0 ? 0.5f : 0.75f;
-	ring_at(12, 86, key);
-	box(x0, 84, x0 + W, 88, FIGC_FAINT);
-	box(x0 + 0.1f * W, 84, x0 + tired * W, 88, ph > 0.1f ? FIGC_RED : 0x3a1414ff);
-	if (v == 0)
-		box(x0 + tired * W, 84, x0 + 0.75f * W, 88, FIGC_DIM);
-	box(x0 + ph * W, 12, x0 + ph * W + 1, 92, 0xb4aea680);
-}
-
-// Picture: a slanted edge between the dark and the light, close up in the screen's pixels. Sharp
-// gives each pixel one side or the other; Soft shades it by how much of it each side covers.
-static void picture(int v, float t)
-{
-	(void)t;
-	const float px = 8, x0 = 16, y0 = 8;
-	const int nx = 18, ny = 11;
-	for (int j = 0; j < ny; j++)
-		for (int i = 0; i < nx; i++) {
-			int in = 0;                  // of 4 x 4 points in the pixel, those under the edge
-			for (int sj = 0; sj < 4; sj++)
-				for (int si = 0; si < 4; si++) {
-					float x = i + (si + 0.5f) / 4.0f, y = j + (sj + 0.5f) / 4.0f;
-					in += y > 1.5f + x * 0.42f;
-				}
-			float k = v == 0 ? in / 16.0f : in >= 8 ? 1.0f : 0.0f;
-			u32 c = (u32)(0x22 + k * (0xb4 - 0x22)) << 24 | (u32)(0x1d + k * (0xae - 0x1d)) << 16 |
-			        (u32)(0x1b + k * (0xa6 - 0x1b)) << 8 | 0xffu;
-			box(x0 + i * px, y0 + j * px, x0 + (i + 1) * px, y0 + (j + 1) * px, c);
-		}
-	frame(x0, y0, x0 + nx * px, y0 + ny * px, FIGC_GREY);
-}
-
-void fig_draw(int fig, int value, float x, float y, float t, bool lit, const char* key)
+void fig_draw(int fig, int value, float x, float y, float t, bool lit)
 {
 	if (s_measure || fig == FIG_NONE)
 		return;
@@ -565,14 +349,6 @@ void fig_draw(int fig, int value, float x, float y, float t, bool lit, const cha
 	switch (fig) {
 	case FIG_CAMERA: camera(value, t); break;
 	case FIG_MOVEMENT: movement(value, t); break;
-	case FIG_AIM: hold(value, t, key, false); break;
-	case FIG_LOOK: hold(value, t, key, true); break;
-	case FIG_SCREENS: screens(value, t); break;
-	case FIG_BEAM: beam(value, t); break;
-	case FIG_FRAMING: framing(value, t); break;
-	case FIG_MAP: map(value, t); break;
-	case FIG_STAMINA: stamina(value, t, key); break;
-	case FIG_PICTURE: picture(value, t); break;
 	}
 	s_ox = s_oy = 0.0f, s_fa = 1.0f;
 }

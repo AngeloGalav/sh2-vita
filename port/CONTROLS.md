@@ -1,15 +1,11 @@
 # Controls
 
 James is controlled the PC way. The Options' Control Type is the PC's: Rotational Style (the "3D"
-type: the circle pad turns him and walks him forward or back) or Directional Style (the "2D" type,
-see below). The buttons are actions, and the actions are bound per layout. Every button both
-consoles have does the same thing on each; the New 3DS layout adds ZL, ZR and the C-Stick, the Old
-3DS layout gets by with L, R, A, B, X, Y, the D-Pad, the Circle Pad, START, SELECT and the touch
-screen. Which layout is used follows the console unless the
-player picks one (`profile.c`, `controls_layout()`). Every action can be rebound on the Buttons
-page of the Options' Controls tab (`controls.c`, drawn in the Options screen's menu slot through
-`controls_menu_slot(TOUI_OPTIONS)`), separately for each layout; the bindings are kept in
-`controls.txt` next to `options.txt`.
+type: the left stick turns him and walks him forward or back) or Directional Style (the "2D" type,
+see below). The buttons are actions; every action can be rebound on the Buttons page of the Options'
+Controls tab (`controls.c`), and the bindings are kept in `controls.txt` next to `options.txt`. Where the
+notes below name the C-Stick, ZL and ZR they come from sh23ds: on the Vita these are the right stick and
+the rear touch pad's lower corners.
 
 ## PS Vita defaults
 

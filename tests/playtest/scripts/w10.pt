@@ -21,11 +21,8 @@ pt expect stage 43
 # the elevator's panel first: the car's way in is walled (0x577690, 0x8cb7a0) until its fourth
 # button (478), then event 2 inside
 pt evgo 0
-pt until panel 20
-pt press DOWN
-pt press DOWN
-pt press DOWN
-pt press A
+pt until picture 20
+pt cursor 107 82.2
 pt idle
 pt expect flag 479 1
 pt ev 2

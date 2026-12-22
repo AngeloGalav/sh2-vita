@@ -83,7 +83,6 @@ void p_cursor_start(void);                          // the cursor over a still, 
 void p_cursor(Prog* p);                             // 0x4a25c0: one frame of it, every frame it shows
 extern float p_cursor_x, p_cursor_y;
 void p_picture_hide(void);                          // 0x4a24e0
-void p_fade(int type);
 void p_se(int id);
 void p_filter(int f);                                // the scene's 2D filter, PROG_FILTER_* (prog.h)
 void p_demo_number(int n);                          // DAT_01f7d3c4 = n, every frame the program wants it

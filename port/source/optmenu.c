@@ -1,11 +1,8 @@
 #include "optmenu.h"
-#include "profile.h"
 #include "controls.h"
 #include "events.h"
-#include "figures.h"
 #include "font.h"
 #include "sfx.h"
-#include "touchui.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,9 +13,8 @@ enum { PG_TABS, PG_BRIGHT, PG_BUTTONS };   // the tabs, or the screen a row open
 enum { ST_OFF, ST_MENU, ST_ASK };
 enum { K_LIST, K_BAR, K_PAGE, K_TIMES };
 
-// A setting: where it is, its field and values, and what the top screen says about it. Text the
-// port writes may name buttons and the console with {AIM}, {RUN}, {ACT}, {LOOK} (the bound
-// button), {CAMTURN} (what turns the behind camera), {AUTOQ}, {AUTOFPS} and {CONSOLE} (expand).
+// A setting: where it is, its field and values, and what the screen says about it. Text the
+// port writes may name the bound buttons with {AIM}, {RUN}, {ACT} and {LOOK} (expand).
 typedef struct {
 	int tab, kind;
 	int label;                       // option.msg number of the name, -1: name
@@ -30,12 +26,8 @@ typedef struct {
 	int (*get)(const Options*);
 	void (*set)(Options*, int);
 	int page;                        // K_PAGE: PG_BRIGHT or PG_BUTTONS
-	int fig;                         // figures.h, beside a setting of two values
-	bool swatch;                     // Blood Color: its colours
 	const char* what;                // what the setting does
-	const char* const* lines;        // what each value does (lo..hi); NULL: the names alone
 	bool (*dim)(const Options*);     // another setting overrides it now
-	const char* (*note)(const Options*);
 	bool (*shown)(void);
 } Setting;
 
@@ -44,12 +36,10 @@ typedef struct {
 static Options* s_live;
 static Options s_old;            // as they were when the screen opened
 static OptHost s_host;
-static int s_state = ST_OFF, s_page, s_tab, s_sel, s_shown_tab, s_shown_sel, s_bright_sel, s_yes = 1;
+static int s_state = ST_OFF, s_page, s_tab, s_sel, s_yes = 1;
 static int s_tab_sel[TAB_N];     // the row last chosen on each tab (kept for the next opening)
 static const Setting* s_rows[MAX_ROWS];
 static int s_n;
-static u64 s_focus_ms;           // when the chosen row came up: its drawings start from there
-static int s_force_layout = -1;  // textcheck: the buttons of this layout in the texts
 
 static const char* msg(int n, const char* fallback)
 {
@@ -71,23 +61,15 @@ void opt_defaults(Options* o)
 	o->shot_light = 1;
 	o->bullet = 1;
 	o->ps2_flash = o->noise_ps2 = o->ps2_camera = o->cutscene_fov = 1;
-#ifdef SH2_VITA
 	o->fog_size = 1;             // a third each way (c3d_gl.c half_fog_begin)
-	o->shadow_q = 2;             // the Enhanced Edition's soft shadows (c3d_gl.c vita_soft_shadow)
+	o->shadow_q = 2;             // the Enhanced Edition's soft shadows (c3d_gl.c gfx_soft_shadow)
 	o->dbg_cone = 3;             // shadows inside 95 % of the beam's cone (shadow.c beam_clip)
 	o->dbg_watch = 1;            // a freeze writes stall.txt (perf.c)
-	o->dbg_guard = 1;            // the mixer leaves out a sound buffer added twice (ndsp.c)
+	o->dbg_guard = 1;            // the mixer leaves out a sound buffer added twice (snd.c)
 	o->filters = 1;
-#endif
 	o->hold_stomp = o->swap_attack = 1;
-	o->msg_top = 1;              // messages are the top screen's (port/UI.md)
-	o->stereo = 1;               // 3D follows the slider
 	o->control_type = 1;         // Directional Style: the stick points where James goes
-#ifdef SH2_VITA
 	o->view = 0;                 // View Control Normal, the PC's default (0x4f6ae0): held, not switched on
-#else
-	o->view = 1;                 // View Control Switch: Look is on the D-Pad, under the thumb that steers
-#endif
 	o->inf_stamina = 1;
 	o->lang = (u8)ev_system_language();   // 0x4f6cc0 when there is no language.ini
 }
@@ -101,25 +83,24 @@ static const Key s_keys[] = {
 	K("shadows", shadows, 0, 1), K("fog", fog, 0, 1), K("lensflare", lens_flare, 0, 1), K("shotlight", shot_light, 0, 1),
 	K("weaponcontrol", weapon, 0, 1),
 	K("mapzoom", map_zoom, 0, 1), K("walkrun", walk_run, 0, 2), K("viewcontrol", view, 0, 1),
-	K("bloodcolor", blood, 0, 3), K("bulletadjust", bullet, 1, 3), K("messagestop", msg_top, 0, 1),
-	K("stereo3d", stereo, 0, 1), K("picture", picture, 0, 1),
+	K("bloodcolor", blood, 0, 3), K("bulletadjust", bullet, 1, 3),
 	K("ps2flashlight", ps2_flash, 0, 1), K("ps2noise", noise_ps2, 0, 1), K("ps2camera", ps2_camera, 0, 1),
 	K("cutscenefov", cutscene_fov, 0, 1), K("togglerun", toggle_run, 0, 1), K("holdstomp", hold_stomp, 0, 1),
-	K("swapattack", swap_attack, 0, 1), K("hwprofile", hwprofile, 0, 2), K("quality", quality, 0, 2),
-	K("framerate", framerate, 0, 2), K("resolution", res, 0, 1), K("trilinear", trilinear, 0, 1), K("filters", filters, 0, 1), K("fogsize", fog_size, 0, 2), K("fogindoor", fog_indoor, 0, 1), K("shadowq", shadow_q, 0, 2), K("vitacam", vita_cam, 0, 2), K("ctrllayout", ctrllayout, 0, 2), K("infstamina", inf_stamina, 0, 1),
+	K("swapattack", swap_attack, 0, 1),
+	K("framerate", framerate, 0, 2), K("resolution", res, 0, 1), K("trilinear", trilinear, 0, 1), K("filters", filters, 0, 1), K("fogsize", fog_size, 0, 2), K("fogindoor", fog_indoor, 0, 1), K("shadowq", shadow_q, 0, 2), K("vitacam", vita_cam, 0, 2), K("infstamina", inf_stamina, 0, 1),
 	K("infammo", inf_ammo, 0, 1), K("camera", camera, 0, 1), K("setup", setup, 0, 1), K("ctlseen", ctl_seen, 0, 1),
 	K("debughud", dbg_hud, 0, 1), K("perflog", dbg_perflog, 0, 1), K("shadowdebug", dbg_shadows, 0, 6), K("shadowcone", dbg_cone, 0, 6), K("watchdog", dbg_watch, 0, 1), K("soundguard", dbg_guard, 0, 1),
 	K("diaglog", dbg_log, 0, 1),
 };
 
 // options.txt files written before these defaults (no "optver" line) take the new defaults of the
-// settings that changed: Directional Style and messages on the top screen; before version 3, View
+// settings that changed: Directional Style and messages on the screen; before version 3, View
 // Control's Switch (2026-10-31: Look moved to the D-Pad, so holding it left no thumb for the pad).
 #define OPT_VERSION 4
 
 void opt_load(Options* o, const char* path)
 {
-	FILE* f = fopen(path, "r");
+	FILE* f = sys_open(path, "r");
 	if (!f)
 		return;
 	char key[32];
@@ -140,20 +121,17 @@ void opt_load(Options* o, const char* path)
 		Options d;
 		opt_defaults(&d);
 		o->control_type = d.control_type;
-		o->msg_top = d.msg_top;
 	}
 	if (version < 3) {
 		Options d;
 		opt_defaults(&d);
 		o->view = d.view;
 	}
-#ifdef SH2_VITA
 	o->ps2_flash = o->cutscene_fov = 1;   // no rows for these on the Vita: always the Enhanced Edition's
-	// Version 4, the Vita: View Control back to Normal once. Switch, the 3DS's default, left the search view
+	// Version 4, the Vita: View Control back to Normal once. Switch, the default then, left the search view
 	// on from the first press of Look, and the camera swinging ahead of James in every room that lets it.
 	if (version < 4)
 		o->view = 0;
-#endif
 	if (!bgm && music >= 0)
 		o->bgm = music > 10 ? 15 : (music * 15 + 5) / 10;
 	if (!se && sound >= 0)
@@ -162,7 +140,7 @@ void opt_load(Options* o, const char* path)
 
 void opt_save(const Options* o, const char* path)
 {
-	FILE* f = fopen(path, "w");
+	FILE* f = sys_open(path, "w");
 	if (!f)
 		return;
 	fprintf(f, "optver %d\n", OPT_VERSION);
@@ -176,7 +154,6 @@ void opt_save(const Options* o, const char* path)
 static const short OFF_ON[2] = { 176, 177 };
 static const short CONTROL_TYPE[2] = { 85, 86 };      // Rotational Style, Directional Style
 static const short SPEAKER[3] = { 194, 195, 197 };    // Mono, Stereo, Surround
-static const short FOG[2] = { 179, 180 };             // Simple, Complex
 static const short NORMAL_SWITCH[2] = { 70, 47 };
 static const short ZOOM[2] = { 95, 96 };
 static const short WALK_RUN[4] = { 102, -1, 104, 103 };   // Walk, (Toggle), Analog, Run
@@ -185,58 +162,11 @@ static const short LANGUAGE[5] = { 79, 81, 80, 82, 83 }; // English, French, Ger
 static const short NOISE[3] = { 176, -1, -1 };        // Off, (PC, PS2)
 static const char* const WALK_RUN_T[4] = { NULL, "Toggle", NULL, NULL };
 static const char* const NOISE_T[3] = { NULL, "PC", "PS2" };
-#ifdef SH2_VITA
-#define STICK_NAME "the left stick"
-#else
-#define STICK_NAME "the Circle Pad"
-#endif
-static const char* const SCREENS[2] = { "Bottom Screen", "Top Screen" };
 static const char* const PC_PS2[2] = { "PC", "PS2" };
-static const char* const PICTURE[2] = { "Soft", "Sharp" };
-static const char* const FRAMING[2] = { "Full Width", "4:3" };
 static const char* const CAMERA[2] = { "Original", "Behind" };
 static const char* const HEAVY[2] = { "PC", "Hold {ACT}" };
 static const char* const OFF_ON_TEXT[2] = { "Off", "On" };
-// the hardware profile's rows (profile.c): three values each, Auto first
-static const char* const HARDWARE[3] = { "Auto", "Old 3DS", "New 3DS" };
-static const char* const QUALITY[3] = { "Auto", "Low", "High" };
-static const char* const FRAMES[3] = { "Auto", "30 fps", "60 fps" };
 
-static const char* const CAMERA_L[2] = { "The PC's own shots, framed for each room. They cut as James moves.",
-                                         "Follows James. {CAMTURN}" };
-static const char* const CONTROL_L[2] = { "Left and right turn James. Up walks ahead, down backs away.",
-                                          "Push the way you want James to go. It holds through camera cuts." };
-static const char* const CAMSPEED_L[2] = { "The PC's slower turns, which float and bounce.",
-                                           "Quicker, steadier turns, as on the PS2." };
-static const char* const WEAPON_L[2] = { "Hold {AIM} to keep the weapon up. Let go to lower it.",
-                                         "Press {AIM} to raise the weapon, and again to lower it." };
-static const char* const WALKRUN_L[4] = { "James walks. Hold {RUN} to run.", "Press {RUN} to run, until James stops.",
-                                          "Push " STICK_NAME " all the way to run.", "James runs. Hold {RUN} to walk." };
-static const char* const VIEW_L[2] = { "Hold {LOOK} to look ahead of James.",
-                                       "Press {LOOK} to look ahead of James, and again to stop." };
-static const char* const HEAVY_L[2] = { "Every press is heavy, as with a PC key: a downswing or a stomp.",
-                                        "Tap {ACT} to swing light or kick. Hold it to swing heavy or stomp." };
-static const char* const MAP_L[2] = { "Close up on where James is.", "The whole floor at once." };
-static const char* const BULLET_L[3] = { "As on the PC.", "Twice the rounds.", "Three times the rounds." };
-static const char* const STAMINA_L[2] = { "As on the PC: a long run tires James, sooner when he is hurt.",
-                                          "James runs for as long as you like." };
-static const char* const AMMO_L[2] = { "Every shot uses a round.", "Guns never run out." };
-static const char* const STEREO_L[2] = { "The top screen stays flat whatever the slider says.",
-                                         "The world gains depth. Text and menus stay on the screen." };
-static const char* const PICTURE_L[2] = { "Edges and texture grain smoothed, as the PC looks at this size.",
-                                          "Every pixel as the console draws it, crisper and grainier." };
-static const char* const MESSAGES_L[2] = { "On the touch screen, which keeps the picture clear.",
-                                           "In the PC's message window over the game." };
-static const char* const NOISE_L[3] = { "A clean picture, as the PC starts.", "The PC's light grain.",
-                                        "The PS2's darker grain, which the Enhanced Edition restores." };
-static const char* const FLASH_L[2] = { "A strong, short beam that washes walls out.",
-                                        "A softer beam that reaches further. Dark rooms stay dark." };
-static const char* const CUTFOV_L[2] = { "Scenes widen to the screen and show more at the sides.",
-                                         "Scenes keep the width they were framed with, a little closer." };
-static const char* const SHADOWS_L[2] = { "No character shadows. Lighter for the console.",
-                                          "Characters cast shadows, softened as in the Enhanced Edition." };
-static const char* const FOG_L[2] = { "Fog without drifting particles. Lighter for the console.",
-                                      "Drifting fog particles, as on the PC." };
 // the test views (main.c MAP_TEST_NAME, fog.c TEST_NAME), which the SELECT combinations used to step through
 static const char* const DBG_MAP_T[7] = { "Normal", "Nearest filter", "No texture", "No flashlight stage",
                                          "No fog", "Flat colour", "This room only" };
@@ -244,44 +174,8 @@ static const char* const DBG_FOG_T[13] = { "Normal", "No texture", "No depth tes
                                           "Nearest filter", "No screen layer", "No particles", "Simulation only",
                                           "No fog", "Drawn, not simulated", "Clip at edge", "Clip inside edge",
                                           "Constant colour" };
-static const char* const DBG_HUD_L[2] = { "No debug overlay.", "Frame time and test readouts on screen." };
-static const char* const DBG_CAM_L[2] = { "Set On to save.",
-                                          "Written to camtrace.txt now: the camera's last minute of play." };
-static const char* const DBG_PERF_L[2] = { "No performance log.",
-                                           "Frame times, loads and freezes written to perf.txt (and stall.txt)." };
 static const char* const DBG_SHD_T[7] = { "Off", "Volumes", "Drop", "None", "No Map", "No Props", "No Chars" };
-static const char* const DBG_SHD_L[7] = { "Shadows as in the game.", "Shadow volumes drawn in red, to see a broken one.",
-                                          "The lit rooms' drop shadows drawn in red.",
-                                          "No shadows at all: a dark shape that stays is not a shadow.",
-                                          "No shadows from the map's own walls and pillars.",
-                                          "No shadows from props (furniture, doors, objects).",
-                                          "No shadows from James or the other characters." };
 static const char* const DBG_CONE_T[7] = { "80%", "85%", "90%", "95%", "100%", "105%", "110%" };
-static const char* const DBG_CONE_L[7] = { "Shadows only well inside the beam.", "", "", "Shadows to near the beam's edge.", "",
-                                           "", "Shadows a little past the beam's edge." };
-static const char* const DBG_WATCH_L[2] = { "A freeze leaves no record.",
-                                             "A freeze of 3 s or more writes its last steps to stall.txt." };
-static const char* const DBG_GUARD_L[2] = { "Sound buffers as the game hands them.",
-                                             "A sound buffer added twice is left out, not looped for ever." };
-static const char* const DBG_LOG_L[2] = { "Only errors go to vita_log.txt.",
-                                          "Draw, memory, fog and audio statistics each second in vita_log.txt." };
-static const char* const SHOT_L[2] = { "Shots light nothing.", "The room and whoever is near flash with each shot, as in the original." };
-static const char* const FLARE_L[2] = { "Lamps show no glow.",
-                                        "A lamp facing the camera glows and throws streaks, as on the PC." };
-static const char* const SUBS_L[2] = { "Voices only.", "Spoken lines are written out as they play." };
-static const char* const SPEAKER_L[3] = { "One channel from both speakers.", "Left and right kept apart.",
-                                          "The 3DS's virtual surround." };
-static const char* const QUALITY_L[3] = { "This console picks {AUTOQ}.",
-                                          "Fewer fog particles and lights, no shadows, no supersampling.",
-                                          "Everything the port draws, supersampled while the frame rate holds." };
-static const char* const FRAMES_L[3] = { "Follows Quality: {AUTOFPS} fps on this console.",
-                                         "The steadiest motion, and the most room for supersampling.",
-                                         "Smoother, when the console keeps up." };
-static const char* const HARDWARE_L[3] = { "This console, a {CONSOLE} 3DS.",
-                                           "Lighter defaults for quality, frame rate and textures.",
-                                           "Full defaults for quality, frame rate and textures." };
-static const char* const LAYOUT_L[3] = { "This console's buttons.", "No ZL, ZR or C-Stick.",
-                                         "Adds ZL, ZR and the C-Stick, or a Circle Pad Pro." };
 
 // Walk/Run Control and the Enhanced Edition's toggle in one row: Walk, Toggle, Analog, Run. The
 // toggle wins over the other two in main.c, so they are never set together here.
@@ -305,168 +199,107 @@ static int heavy_get(const Options* o) { return o->hold_stomp; }
 static void heavy_set(Options* o, int v) { o->hold_stomp = o->swap_attack = (u8)v; }
 
 static bool behind(const Options* o) { return o->camera == 1; }
-static bool low(const Options* o) { (void)o; return profile_quality() == QUALITY_LOW; }
-static const char* camera_note(const Options* o) { (void)o; return "Scenes and scripted shots always use the PC's camera."; }
-static const char* scripted_note(const Options* o)
-{
-	return behind(o) ? "With the Behind camera, this only applies in scripted shots." : NULL;
-}
-static const char* view_note(const Options* o)
-{
-	return behind(o) ? "With the Behind camera, {LOOK} swings the camera behind James." : NULL;
-}
-static const char* noise_note(const Options* o) { (void)o; return "Brightness Level changes how strong the grain is."; }
-static const char* shadows_note(const Options* o) { return low(o) ? "Low quality turns shadows off." : NULL; }
-static const char* fog_note(const Options* o) { return low(o) ? "Low quality draws half as many particles." : NULL; }
 static bool cleared(void) { return s_host.cleared; }
 
-#ifdef SH2_VITA
-#define RIGHT_STICK_TURNS "The right stick turns it"
-#else
-#define RIGHT_STICK_TURNS (layout() == CONTROLS_LAYOUT_NEW ? "The C-Stick turns it" : "The D-Pad or a drag turns it")
-#endif
 static const char* const VITA_RES[2] = { "960 x 544", "720 x 416" };
-static const char* const VITA_RES_L[2] = { "The display's own, the sharpest.", "Fewer pixels for a steadier frame rate." };
 static const char* const VITA_FILTER[2] = { "Bilinear", "Trilinear" };
-static const char* const VITA_FILTER_L[2] = { "Lighter. A line can show where detail changes.", "Smoothest, and more work for the console." };
 static const char* const VITA_FOGSIZE[3] = { "High", "Medium", "Low" };
-static const char* const VITA_FOGSIZE_L[3] = { "A half of the screen's size each way.", "A third each way.", "A quarter each way: the lightest." };
 static const char* const VITA_SHQ[3] = { "Hard", "Soft Lite", "Soft" };
-static const char* const VITA_SHQ_L[3] = { "Hard edges, as the original game: the lightest.",
-                                           "Soft edges, blurred at a quarter size: a little more work.",
-                                           "Soft edges as the Enhanced Edition: the most work." };
-static const char* const VITA_FX_L[2] = { "Scenes play without their blur: a little lighter.", "The soft focus and motion blur some scenes use." };
 static const char* const VITA_FPS[2] = { "30", "60" };
-static const char* const VITA_FPS_L[2] = { "The steadiest motion.", "Smoother only where the console keeps up." };
-static const char* const VITA_FOG_L[2] = { "No drifting fog: much lighter, and far geometry shows.", "The game's drifting fog." };
 static const char* const VITA_INFOG[2] = { "Off", "Complex" };
-static const char* const VITA_INFOG_L[2] = { "No drifting fog inside: the lightest.",
-                                             "Fog in the rooms that have it, hidden by walls as in the original: more work." };
 #define AT(field) .off = offsetof(Options, field)
 static const Setting SETTINGS[] = {
 	// Controls: the camera and the Control Type first, as they change the most
-	{ .tab = TAB_CONTROLS, .label = -1, .name = "Camera", AT(camera), .hi = 1, .texts = CAMERA, .fig = FIG_CAMERA,
-	  .what = "How the game frames James while you play.", .lines = CAMERA_L, .note = camera_note },
+	{ .tab = TAB_CONTROLS, .label = -1, .name = "Camera", AT(camera), .hi = 1, .texts = CAMERA,
+	  .what = "How the game frames James while you play." },
 	{ .tab = TAB_CONTROLS, .label = 84, .name = "Control Type", AT(control_type), .hi = 1, .names = CONTROL_TYPE,
-	  .fig = FIG_MOVEMENT, .what = "How " STICK_NAME " steers James.", .lines = CONTROL_L, .dim = behind,
-	  .note = scripted_note },
+	  .what = "How the left stick steers James.", .dim = behind },
 	{ .tab = TAB_CONTROLS, .label = -1, .name = "Camera Speed", AT(ps2_camera), .hi = 1, .texts = PC_PS2,
-	  .what = "How quickly the PC camera turns and settles.", .lines = CAMSPEED_L, .dim = behind,
-	  .note = scripted_note },
+	  .what = "How quickly the PC camera turns and settles.", .dim = behind },
 	{ .tab = TAB_CONTROLS, .label = 44, .name = "Weapon Control", AT(weapon), .hi = 1, .names = NORMAL_SWITCH,
-	  .fig = FIG_AIM, .what = "How {AIM} raises the weapon.", .lines = WEAPON_L },
+	  .what = "How {AIM} raises the weapon." },
 	{ .tab = TAB_CONTROLS, .label = 57, .name = "Walk/Run Control", .hi = 3, .names = WALK_RUN, .texts = WALK_RUN_T,
-	  .get = walkrun_get, .set = walkrun_set, .what = "When James walks and when he runs.", .lines = WALKRUN_L },
+	  .get = walkrun_get, .set = walkrun_set, .what = "When James walks and when he runs." },
 	{ .tab = TAB_CONTROLS, .label = 53, .name = "View Control", AT(view), .hi = 1, .names = NORMAL_SWITCH,
-	  .fig = FIG_LOOK, .what = "How {LOOK} turns the view to where James faces.", .lines = VIEW_L, .dim = behind,
-	  .note = view_note },
+	  .what = "How {LOOK} turns the view to where James faces.", .dim = behind },
 	{ .tab = TAB_CONTROLS, .label = -1, .name = "Heavy Attack", .hi = 1, .texts = HEAVY, .get = heavy_get,
-	  .set = heavy_set, .what = "How {ACT} picks a light or a heavy attack.", .lines = HEAVY_L },
+	  .set = heavy_set, .what = "How {ACT} picks a light or a heavy attack." },
 	{ .tab = TAB_CONTROLS, .kind = K_PAGE, .label = -1, .name = "Buttons", .page = PG_BUTTONS,
 	  .what = "Choose the button for each action." },
 	// Game: the PC's Game Options and the port's cheats
-	{ .tab = TAB_GAME, .label = 94, .name = "Map", AT(map_zoom), .hi = 1, .names = ZOOM, .fig = FIG_MAP,
-	  .what = "How the map opens.", .lines = MAP_L },
-	{ .tab = TAB_GAME, .label = 48, .name = "Blood Color", AT(blood), .hi = 3, .names = BLOOD, .swatch = true,
+	{ .tab = TAB_GAME, .label = 94, .name = "Map", AT(map_zoom), .hi = 1, .names = ZOOM,
+	  .what = "How the map opens." },
+	{ .tab = TAB_GAME, .label = 48, .name = "Blood Color", AT(blood), .hi = 3, .names = BLOOD,
 	  .what = "The color of blood." },
 	{ .tab = TAB_GAME, .kind = K_TIMES, .label = 65, .name = "Bullet Adjust", AT(bullet), .lo = 1, .hi = 3,
-	  .what = "How many rounds a box of ammo holds.", .lines = BULLET_L, .shown = cleared },
+	  .what = "How many rounds a box of ammo holds.", .shown = cleared },
 	{ .tab = TAB_GAME, .label = -1, .name = "Infinite Stamina", AT(inf_stamina), .hi = 1, .texts = OFF_ON_TEXT,
-	  .fig = FIG_STAMINA, .what = "Whether running tires James.", .lines = STAMINA_L },
+	  .what = "Whether running tires James." },
 	{ .tab = TAB_GAME, .label = -1, .name = "Infinite Ammo", AT(inf_ammo), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Whether shots use up rounds.", .lines = AMMO_L },
+	  .what = "Whether shots use up rounds." },
 	// Display
 	{ .tab = TAB_DISPLAY, .kind = K_PAGE, .label = 2, .name = "Brightness Level", .page = PG_BRIGHT,
 	  .what = "How bright the game's darkness looks." },
-#ifndef SH2_VITA
-	{ .tab = TAB_DISPLAY, .label = -1, .name = "Picture", AT(picture), .hi = 1, .texts = PICTURE, .fig = FIG_PICTURE,
-	  .what = "How smooth the picture looks.", .lines = PICTURE_L },
-	{ .tab = TAB_DISPLAY, .label = -1, .name = "3D", AT(stereo), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Depth on the top screen with the 3D slider.", .lines = STEREO_L },
-	{ .tab = TAB_DISPLAY, .label = -1, .name = "Messages", AT(msg_top), .hi = 1, .texts = SCREENS, .fig = FIG_SCREENS,
-	  .what = "Where messages and subtitles appear.", .lines = MESSAGES_L },
-#endif
 	{ .tab = TAB_DISPLAY, .label = 97, .name = "Noise Effect", .hi = 2, .names = NOISE, .texts = NOISE_T,
-	  .get = noise_get, .set = noise_set_v, .what = "Film grain over the picture.", .lines = NOISE_L,
-	  .note = noise_note },
-#ifndef SH2_VITA
-	// (not on the Vita: both stay as the Enhanced Edition has them, opt_load sets them)
-	{ .tab = TAB_DISPLAY, .label = -1, .name = "Flashlight", AT(ps2_flash), .hi = 1, .texts = PC_PS2, .fig = FIG_BEAM,
-	  .what = "How James' flashlight lights a room.", .lines = FLASH_L },
-	{ .tab = TAB_DISPLAY, .label = -1, .name = "Cutscene View", AT(cutscene_fov), .hi = 1, .texts = FRAMING,
-	  .fig = FIG_FRAMING, .what = "How scenes fill the wide screen.", .lines = CUTFOV_L },
-#endif
+	  .get = noise_get, .set = noise_set_v, .what = "Film grain over the picture." },
 	{ .tab = TAB_DISPLAY, .label = 175, .name = "Shadows", AT(shadows), .hi = 1, .names = OFF_ON,
-	  .what = "Shadows that characters cast from the lights.", .lines = SHADOWS_L, .dim = low, .note = shadows_note },
-#ifndef SH2_VITA
-	{ .tab = TAB_DISPLAY, .label = 178, .name = "Fog", AT(fog), .hi = 1, .names = FOG,
-	  .what = "How the drifting fog is drawn.", .lines = FOG_L, .note = fog_note },
-#endif
+	  .what = "Shadows that characters cast from the lights." },
 	{ .tab = TAB_DISPLAY, .label = 192, .name = "Lens Flare", AT(lens_flare), .hi = 1, .names = OFF_ON,
-	  .what = "The glow round a lamp that faces the camera.", .lines = FLARE_L },
+	  .what = "The glow round a lamp that faces the camera." },
 	{ .tab = TAB_DISPLAY, .label = -1, .name = "Gunshot Light", AT(shot_light), .hi = 1, .names = OFF_ON,
-	  .what = "A shot lights the room for a moment.", .lines = SHOT_L },
+	  .what = "A shot lights the room for a moment." },
 	// Sound
 	{ .tab = TAB_SOUND, .label = 74, .name = "Subtitles", AT(subtitles), .hi = 1, .names = OFF_ON,
-	  .what = "Spoken lines written out on screen.", .lines = SUBS_L },
+	  .what = "Spoken lines written out on screen." },
 	{ .tab = TAB_SOUND, .label = 34, .name = "Speaker Config.", AT(speaker), .hi = 2, .names = SPEAKER,
-	  .what = "How sound is mixed for the speakers.", .lines = SPEAKER_L },
+	  .what = "How sound is mixed for the speakers." },
 	{ .tab = TAB_SOUND, .kind = K_BAR, .label = 40, .name = "BGM Volume", AT(bgm), .hi = 15,
 	  .what = "Music and ambient sound." },
 	{ .tab = TAB_SOUND, .kind = K_BAR, .label = 42, .name = "SE Volume", AT(se), .hi = 15,
 	  .what = "Sound effects and voices." },
-	// System: the language and the hardware profile (profile.c)
+	// System: the language and the display
 	{ .tab = TAB_SYSTEM, .label = 76, .name = "Language", AT(lang), .lo = 1, .hi = 5, .names = LANGUAGE,
 	  .what = "The language of the game's text." },
-#ifdef SH2_VITA
-	// The port's own, as on the 3DS: what the console draws, not in the PC's options
+	// The port's own: what the console draws, not in the PC's options
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Resolution", AT(res), .hi = 1, .texts = VITA_RES,
-	  .what = "How many pixels the world is drawn with.", .lines = VITA_RES_L },
+	  .what = "How many pixels the world is drawn with." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "FPS Cap", AT(framerate), .lo = 1, .hi = 2, .texts = VITA_FPS,
-	  .what = "The most frames a second the game draws.", .lines = VITA_FPS_L },
+	  .what = "The most frames a second the game draws." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Texture Filter", AT(trilinear), .hi = 1, .texts = VITA_FILTER,
-	  .what = "How textures blend with distance.", .lines = VITA_FILTER_L },
+	  .what = "How textures blend with distance." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Fog", AT(fog), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "The drifting fog.", .lines = VITA_FOG_L },
+	  .what = "The drifting fog." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Fog Detail", AT(fog_size), .hi = 2, .texts = VITA_FOGSIZE,
-	  .what = "How finely the fog is drawn.", .lines = VITA_FOGSIZE_L },
+	  .what = "How finely the fog is drawn." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Indoor Fog", AT(fog_indoor), .hi = 1, .texts = VITA_INFOG,
-	  .what = "The drifting fog in the rooms inside that have it.", .lines = VITA_INFOG_L },
+	  .what = "The drifting fog in the rooms inside that have it." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Shadow Quality", AT(shadow_q), .hi = 2, .texts = VITA_SHQ,
-	  .what = "How the flashlight's shadows are edged.", .lines = VITA_SHQ_L },
+	  .what = "How the flashlight's shadows are edged." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Filters", AT(filters), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "The blur in some scenes.", .lines = VITA_FX_L },
-#else
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Quality", AT(quality), .hi = 2, .texts = QUALITY,
-	  .what = "How much the console draws.", .lines = QUALITY_L },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Frame Rate", AT(framerate), .hi = 2, .texts = FRAMES,
-	  .what = "How often the picture is drawn.", .lines = FRAMES_L },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Hardware", AT(hwprofile), .hi = 2, .texts = HARDWARE,
-	  .what = "Which console the game tunes itself for.", .lines = HARDWARE_L },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Layout", AT(ctrllayout), .hi = 2, .texts = HARDWARE,
-	  .what = "Which buttons the controls may use.", .lines = LAYOUT_L },
-#endif
+	  .what = "The blur in some scenes." },
 	// Debug (the port's own): debug.txt's switches from the menu, for player reports
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Debug HUD", AT(dbg_hud), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Frame time and test readouts on screen.", .lines = DBG_HUD_L },
+	  .what = "Frame time and test readouts on screen." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Performance Log", AT(dbg_perflog), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Frame times and freezes, for a bug report.", .lines = DBG_PERF_L },
+	  .what = "Frame times and freezes, for a bug report." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Shadow Volumes", AT(dbg_shadows), .hi = 6, .texts = DBG_SHD_T,
-	  .what = "Draws the shadows' shapes in red, or turns them off.", .lines = DBG_SHD_L },
+	  .what = "Draws the shadows' shapes in red, or turns them off." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Shadow Cone", AT(dbg_cone), .hi = 6, .texts = DBG_CONE_T,
-	  .what = "How far from the beam's middle shadows show.", .lines = DBG_CONE_L },
+	  .what = "How far from the beam's middle shadows show." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Freeze Watchdog", AT(dbg_watch), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Records where the game stops if it freezes.", .lines = DBG_WATCH_L },
+	  .what = "Records where the game stops if it freezes." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Sound Buffer Guard", AT(dbg_guard), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Keeps a sound slip from freezing the game.", .lines = DBG_GUARD_L },
+	  .what = "Keeps a sound slip from freezing the game." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Diagnostic Log", AT(dbg_log), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Statistics in vita_log.txt each second.", .lines = DBG_LOG_L },
+	  .what = "Statistics in vita_log.txt each second." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Map Test", AT(dbg_maptest), .hi = 6, .texts = DBG_MAP_T,
 	  .what = "Takes one part of the room's drawing away." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Fog Test", AT(dbg_fogtest), .hi = 12, .texts = DBG_FOG_T,
 	  .what = "Takes one part of the fog's drawing away." },
+	{ .tab = TAB_DEBUG, .label = -1, .name = "Frame Burst", AT(dbg_burst), .hi = 1, .texts = OFF_ON_TEXT,
+	  .what = "Three seconds later, 16 frames in a row to frames.raw." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Save Camera Trace", AT(dbg_camtrace), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "The camera's last minute, to camtrace.txt.", .lines = DBG_CAM_L },
+	  .what = "The camera's last minute, to camtrace.txt." },
 };
 #define N_SETTINGS ((int)(sizeof SETTINGS / sizeof *SETTINGS))
 static const char* const TABS[TAB_N] = { "Controls", "Game", "Display", "Sound", "System", "Debug" };
@@ -483,12 +316,10 @@ static void set(const Setting* s, int v)
 }
 static bool is_lang(const Setting* s) { return !s->get && s->off == offsetof(Options, lang) && s->kind == K_LIST; }
 
-static int layout(void) { return s_force_layout >= 0 ? s_force_layout : (int)controls_layout(); }
-
 // the first button bound to an action, by name ("ZL"), or the action's own name when none is
 static const char* key_of(ControlsAction act, char* out, size_t n)
 {
-	u32 k = s_force_layout >= 0 ? controls_default((ControlsLayout)s_force_layout, act) : controls_keys(act);
+	u32 k = controls_keys(act);
 	if (!k) {
 		snprintf(out, n, "%s", controls_name(act));
 		return out;
@@ -507,19 +338,12 @@ static const char* expand(const char* src, char* out, size_t n)
 			out[k++] = *p++;
 			continue;
 		}
-		char tok[16], val[96] = "", key[24];
+		char tok[16], val[96] = "";
 		snprintf(tok, sizeof tok, "%.*s", (int)(e - p - 1), p + 1);
 		if (!strcmp(tok, "AIM")) key_of(ACT_AIM, val, sizeof val);
 		else if (!strcmp(tok, "RUN")) key_of(ACT_RUN, val, sizeof val);
 		else if (!strcmp(tok, "ACT")) key_of(ACT_ACTION, val, sizeof val);
 		else if (!strcmp(tok, "LOOK")) key_of(ACT_LOOK, val, sizeof val);
-		else if (!strcmp(tok, "CAMTURN"))   // tpcam.c: the C-Stick on the New 3DS layout, the D-Pad's free directions on the Old
-			snprintf(val, sizeof val, "%s, and %s puts it back.",
-			         RIGHT_STICK_TURNS,
-			         key_of(ACT_LOOK, key, sizeof key));
-		else if (!strcmp(tok, "AUTOQ")) snprintf(val, sizeof val, "%s", profile_new() ? "High" : "Low");
-		else if (!strcmp(tok, "AUTOFPS")) snprintf(val, sizeof val, "%d", profile_quality() == QUALITY_LOW ? 30 : 60);
-		else if (!strcmp(tok, "CONSOLE")) snprintf(val, sizeof val, "%s", profile_console_new() ? "New" : "Old");
 		k += snprintf(out + k, n - k, "%s", val);
 		k = k < n ? k : n - 1;
 		p = e + 1;
@@ -550,12 +374,12 @@ static const char* value_name(const Setting* s, int v, char* buf, int size)
 		i = 0;
 	if (s->names && s->names[i] >= 0)
 		return msg(s->names[i], "");
-	return expand(s->texts ? s->texts[i] : "", buf, size);
+	return expand(s->texts ? s->texts[i] : "", buf, (size_t)size);
 }
 
 static bool dimmed(const Setting* s) { return s->dim && s->dim(s_live); }
 
-// ---------------------------------------------------------------- the touch screen
+// ---------------------------------------------------------------- the rows
 
 static void build(void)
 {
@@ -572,87 +396,19 @@ static const char* page_title(int page)
 	return ev_language() == 1 ? "Options" : msg(23, "Options");   // "Option" in English
 }
 
-static int s_touch_answer;          // the question's row on the touch screen: 0 Yes, 1 No
-
-static void touch(void)
-{
-#ifdef SH2_VITA
-	// one screen: drawn on the game screen (draw_pc), its input is optmenu_update's own
-	s_touch_answer = s_yes ? 0 : 1;
-	touchui_menu_close(TOUI_OPTIONS);
-	touchui_box(NULL, NULL, 0);
-	return;
-#endif
-	static const TouiButton back[1] = { { "Back", KEY_B } };
-	touchui_box(NULL, NULL, 0);
-	if (s_state == ST_ASK) {
-		// the answers act on the first tap (port/UI.md)
-		static const TouiButton prompts[2] = { { "Select", KEY_A }, { "Back", KEY_B } };
-		const char* rows[2] = { msg(90, "Yes."), msg(91, "No.") };
-		s_touch_answer = s_yes ? 0 : 1;
-		touchui_menu_ex(TOUI_OPTIONS, msg(89, "Change the settings?"), rows, 2, &s_touch_answer, prompts, 2, 0,
-		                TOUI_ONE_TAP);
-		return;
-	}
-	static char text[MAX_ROWS][72];
-	const char* rows[MAX_ROWS];
-	if (s_page == PG_BRIGHT) {
-		snprintf(text[0], sizeof text[0], "Level   < %d >", s_live->bright);
-		rows[0] = text[0];
-		s_bright_sel = 0;
-		touchui_menu(TOUI_OPTIONS, page_title(PG_BRIGHT), rows, 1, &s_bright_sel, back, 1);
-		return;
-	}
-	TouiRow kinds[MAX_ROWS];
-	u64 dim = 0;
-	memset(kinds, 0, sizeof kinds);
-	for (int i = 0; i < s_n; i++) {
-		const Setting* s = s_rows[i];
-		char v[48];
-		if (s->kind == K_PAGE || s->kind == K_BAR)
-			snprintf(text[i], sizeof text[i], "%s", label(s));
-		else
-			snprintf(text[i], sizeof text[i], "%s   < %s >", label(s), value_name(s, get(s), v, sizeof v));
-		kinds[i] = (TouiRow){ s->kind == K_PAGE ? TOUI_ROW_PAGE : s->kind == K_BAR ? TOUI_ROW_BAR : TOUI_ROW_VALUE,
-		                      (u8)(s->kind == K_BAR ? get(s) : 0), (u8)(s->kind == K_BAR ? s->hi : 0) };
-		if (dimmed(s))
-			dim |= 1ull << i;
-		rows[i] = text[i];
-	}
-	const TouiMenuExtra extra = { TABS, TAB_N, &s_tab, kinds };
-	touchui_menu_full(TOUI_OPTIONS, NULL, rows, s_n, &s_sel, back, 1, dim, 0, &extra);
-}
-
-static void focus(void)
-{
-	s_shown_tab = s_tab;
-	s_shown_sel = s_sel;
-	s_tab_sel[s_tab] = s_sel;
-	s_focus_ms = osGetTime();
-}
-
 static void go_tab(int tab)
 {
 	s_page = PG_TABS;
 	s_tab = (tab % TAB_N + TAB_N) % TAB_N;
 	build();
 	s_sel = s_tab_sel[s_tab] < s_n ? s_tab_sel[s_tab] : 0;
-	focus();
-	touch();
 }
 
 static void go(int page)
 {
 	s_page = page;
-	if (page == PG_BUTTONS) {
-		// controls.c's Buttons page draws the bottom screen itself, in this screen's menu slot
-		touchui_box(NULL, NULL, 0);
-		controls_menu_slot(TOUI_OPTIONS);
+	if (page == PG_BUTTONS)
 		controls_menu_open();
-		controls_menu_draw();
-		return;
-	}
-	touch();
 }
 
 void optmenu_open(Options* live, const OptHost* host)
@@ -675,8 +431,6 @@ bool optmenu_noise_focus(void)
 static void close_screen(void)
 {
 	s_state = ST_OFF;
-	touchui_menu_close(TOUI_OPTIONS);
-	touchui_box(NULL, NULL, 0);
 }
 
 static void changed(void)
@@ -713,14 +467,11 @@ bool optmenu_update(u32 down)
 	if (s_state == ST_ASK) {
 		// "Change the settings?": Yes keeps them, No puts the old ones back (0x4630c0); B goes back
 		// to the menu
-		if ((s_touch_answer == 0) != (s_yes == 1) && (s_touch_answer == 0 || s_touch_answer == 1))
-			s_yes = s_touch_answer == 0;
-		if (down & (KEY_DLEFT | KEY_DRIGHT | KEY_DUP | KEY_DDOWN)) {
+		if (down & (PAD_LEFT | PAD_RIGHT | PAD_UP | PAD_DOWN)) {
 			s_yes ^= 1;
 			sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-			touch();
 		}
-		int pick = down & KEY_A ? s_yes : -1;
+		int pick = down & PAD_CROSS ? s_yes : -1;
 		if (pick == 1) {
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 			if (s_host.save)
@@ -736,89 +487,71 @@ bool optmenu_update(u32 down)
 			close_screen();
 			return false;
 		}
-		if (down & KEY_B) {
+		if (down & PAD_CIRCLE) {
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 			s_state = ST_MENU;
-			touch();
 		}
 		return true;
 	}
 	if (s_page == PG_BUTTONS) {
-		if (controls_menu_update(down))
-			controls_menu_draw();
-		else
+		if (!controls_menu_update(down))
 			go_tab(s_tab);
 		return true;
 	}
 	if (s_page == PG_BRIGHT) {
 		// 0x466c30: left and right from 0 to 7, back to the tab with either button
-		int v = s_live->bright + (down & KEY_DRIGHT ? 1 : 0) - (down & KEY_DLEFT ? 1 : 0);
+		int v = s_live->bright + (down & PAD_RIGHT ? 1 : 0) - (down & PAD_LEFT ? 1 : 0);
 		if (v >= 0 && v <= 7 && v != s_live->bright) {
 			s_live->bright = (u8)v;
 			changed();
-			touch();
 		}
-		if (down & (KEY_A | KEY_B)) {
+		if (down & (PAD_CROSS | PAD_CIRCLE)) {
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 			go_tab(s_tab);
 		}
 		return true;
 	}
-	if (s_tab != s_shown_tab) {          // a tab was tapped
+	if (down & (PAD_L | PAD_R)) {
 		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-		go_tab(s_tab);
+		go_tab(s_tab + (down & PAD_R ? 1 : -1));
 		return true;
 	}
-	if (down & (KEY_L | KEY_R)) {
+	if (s_n && (down & (PAD_UP | PAD_DOWN))) {
+		s_sel = (s_sel + (down & PAD_DOWN ? 1 : s_n - 1)) % s_n;
 		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-		go_tab(s_tab + (down & KEY_R ? 1 : -1));
-		return true;
-	}
-	bool redraw = false;
-	if (s_n && (down & (KEY_DUP | KEY_DDOWN))) {
-		s_sel = (s_sel + (down & KEY_DDOWN ? 1 : s_n - 1)) % s_n;
-		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-		redraw = true;
 	}
 	if (s_sel >= s_n)
 		s_sel = 0;
-	if (s_sel != s_shown_sel) {          // moved, or a row was tapped
-		focus();
-		redraw = true;
-	}
+	s_tab_sel[s_tab] = s_sel;
 	const Setting* r = s_n ? s_rows[s_sel] : NULL;
 	if (r && r->kind == K_PAGE) {
-		if (down & KEY_A) {
+		if (down & PAD_CROSS) {
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 			go(r->page);
 			return true;
 		}
-	} else if (r && (down & (KEY_DLEFT | KEY_DRIGHT | KEY_A))) {
-		step(r, down & KEY_DLEFT ? -1 : 1);
-		redraw = true;
+	} else if (r && (down & (PAD_LEFT | PAD_RIGHT | PAD_CROSS))) {
+		step(r, down & PAD_LEFT ? -1 : 1);
 	}
-	if (down & KEY_B) {
+	if (down & PAD_CIRCLE) {
 		if (memcmp(s_live, &s_old, sizeof s_old)) {
 			s_state = ST_ASK;
 			s_yes = 1;
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
-			touch();
 			return true;
 		}
 		sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 		close_screen();
 		return false;
 	}
-	if (redraw)
-		touch();
 	return true;
 }
 
-// ---------------------------------------------------------------- the top screen
+// ---------------------------------------------------------------- the screen
 
 static MapDrawFn s_draw;
 
-// The PC's text space (x 0..512, y 16..496, the 4:3 picture at 40..360 on the top screen).
+// The PC's text space (x 0..512, y 16..496, the 4:3 picture at 40..360 on the screen).
 static float sx(float x) { return 200.0f + (x - 256.0f) * 0.625f; }
 static float sy(float y) { return 120.0f + (y - 256.0f) * 0.46875f; }
 
@@ -869,118 +602,6 @@ static void brightness_screen(void)
 	arrow(322, 436, 1, 0x7e7e7eff);
 }
 
-// The explainer's layout, in top-screen pixels: the title at 8, what the setting does at 31, the
-// values from 50, a note at 223. Two values with a drawing go side by side (the drawings 176 x 104
-// at x 16 and 208, the names under them, their lines under the names); the rest are listed, name
-// on the left and what it does beside it, the chosen one on the band.
-#define EX_TOP 50.0f
-#define EX_NOTE 223.0f
-
-static void key_for(int fig, char* out, size_t n)
-{
-	ControlsAction act = fig == FIG_AIM ? ACT_AIM : fig == FIG_LOOK ? ACT_LOOK : ACT_RUN;
-	key_of(act, out, n);
-}
-
-static void explain_buttons(void)
-{
-	// the actions of the Buttons page with their buttons, in two columns
-	ControlsAction acts[16];
-	int n = controls_actions(acts, 16), half = (n + 1) / 2;
-	for (int i = 0; i < n; i++) {
-		float x = i < half ? 26.0f : 214.0f, y = EX_TOP + 4 + (i % half) * 21.0f;
-		char keys[48];
-		u32 k = s_force_layout >= 0 ? controls_default((ControlsLayout)s_force_layout, acts[i]) : controls_keys(acts[i]);
-		fig_text(controls_name(acts[i]), x, y + 2, 92, 1, false, FONT_LEFT, FIGC_LABEL);
-		fig_text(controls_key_text(k, keys, sizeof keys), x + 96, y, 66, 1, true, FONT_LEFT, k ? FIGC_WHITE : FIGC_DIM);
-	}
-}
-
-static void explain(const Setting* s, float t)
-{
-	char buf[200], name[64];
-	fig_title(label(s), 8);
-	fig_text(expand(s->what, buf, sizeof buf), 200, 31, 372, 1, false, FONT_CENTER, FIGC_GREY);
-	const char* note = s->note ? s->note(s_live) : NULL;
-	float bottom = note ? EX_NOTE - 5 : 234;
-	if (s->kind == K_PAGE && s->page == PG_BUTTONS) {
-		explain_buttons();
-	} else if (s->kind == K_PAGE) {
-		// the brightness screen's lines at the level now, and the PC's own line for it
-		for (int k = -190; k < 0xd2; k += 20)
-			fig_rect(200.0f + k * 0.625f, EX_TOP + 12, 201.0f + k * 0.625f, 170, 0x80808000u | (u32)(s_live->bright * 12));
-		fig_text(msg(4, "Adjust until vertical lines appear faint."), 200, 186, 372, 1, true, FONT_CENTER, FIGC_GREY);
-	} else if (s->kind == K_BAR) {
-		// the PC's fifteen two-tone blocks (0x45bf10), large
-		int v = get(s);
-		float x0 = 200.0f - (15 * 18 - 4) * 0.5f;
-		for (int i = 0; i < 15; i++) {
-			bool lit = i < v;
-			fig_rect(x0 + i * 18, 92, x0 + i * 18 + 14, 104, lit ? 0xb0b0b0ffu : 0x3a3a3affu);
-			fig_rect(x0 + i * 18, 104, x0 + i * 18 + 14, 118, lit ? 0x5a5a5affu : 0x2e2e2effu);
-		}
-		snprintf(buf, sizeof buf, "%d", v);
-		fig_text(buf, 200, 130, 60, 1, true, FONT_CENTER, FIGC_WHITE);
-	} else if (s->swatch) {
-		// the blood's colours (blood.c) as drops, the chosen one lit
-		static const u32 col[4] = { 0x6e0a0aff, 0x2e5a1cff, 0x4c2161ff, 0x161313ff };
-		for (int i = 0; i <= s->hi; i++) {
-			float cx = 200.0f + (i - 1.5f) * 88.0f;
-			bool on = get(s) == i;
-			fig_drop(cx, 104, 17, col[i], on);
-			fig_text(value_name(s, i, name, sizeof name), cx, 140, 84, 1, true, FONT_CENTER, on ? FIGC_WHITE : FIGC_LABEL);
-			if (on)
-				fig_rect(cx - 12, 156, cx + 12, 158, FIGC_RED);
-		}
-	} else if (s->fig && s->hi - s->lo == 1) {
-		char key[24];
-		key_for(s->fig, key, sizeof key);
-		for (int i = 0; i < 2; i++) {
-			float x = i ? 208.0f : 16.0f, cx = x + FIG_W * 0.5f;
-			bool on = get(s) == s->lo + i;
-			fig_draw(s->fig, i, x, EX_TOP, t, on, key);
-			fig_text(value_name(s, s->lo + i, name, sizeof name), cx, 158, 172, 1, true, FONT_CENTER,
-			         on ? FIGC_WHITE : FIGC_LABEL);
-			if (on)
-				fig_rect(cx - 12, 174, cx + 12, 176, FIGC_RED);
-			int max = (int)((bottom - 179) / font_line_px(FONT_SMALL));
-			fig_text(expand(s->lines[i], buf, sizeof buf), cx, 179, 172, max > 3 ? 3 : max, false, FONT_CENTER,
-			         on ? FIGC_GREY : FIGC_DIM);
-		}
-	} else {
-		int n = s->hi - s->lo + 1;
-		float rh = s->lines ? (n > 3 ? 30.0f : 36.0f) : 18.0f, y = EX_TOP + (bottom - EX_TOP - rh * n) * 0.5f;
-		y = y < EX_TOP ? EX_TOP : y;
-		for (int i = 0; i < n; i++, y += rh) {
-			int v = s->lo + i;
-			bool on = get(s) == v;
-			const char* nm = value_name(s, v, name, sizeof name);
-			if (s->lines) {
-				float h = font_line_px(FONT_BIG);
-				char line[200];
-				expand(s->lines[i], line, sizeof line);
-				FontFit f;
-				font_fit_px(line, 236, 2, false, &f);
-				float lh = f.n * font_line_px(FONT_SMALL);
-				h = lh > h ? lh : h;
-				if (on)
-					fig_band(14, y - 4, 386, y + h + 3);
-				fig_text(nm, 30, y, 104, 1, true, FONT_LEFT, on ? FIGC_WHITE : FIGC_LABEL);
-				fig_text(line, 142, y + 1, 236, 2, false, FONT_LEFT, on ? FIGC_WHITE : FIGC_GREY);
-			} else {
-				if (on)
-					fig_band(110, y - 3, 290, y + font_line_px(FONT_BIG) + 2);
-				fig_text(nm, 200, y, 170, 1, true, FONT_CENTER, on ? FIGC_WHITE : FIGC_LABEL);
-			}
-		}
-	}
-	if (note)
-		fig_text(expand(note, buf, sizeof buf), 200, EX_NOTE, 372, 1, false, FONT_CENTER, FIGC_LABEL);
-}
-
-// Over play the explainer has a darker ground than the paused game's half dim (main.c), so its
-// text reads over bright rooms.
-#ifdef SH2_VITA
 // One screen, in the look of the game's own option screens (0x461600, 0x4630c0, 0x467e70, and the
 // console's as shown in its screenshots, which the positions here follow, in pixels of 640 x 480): the
 // title in spaced capitals, an eight-sided grey panel with a blue edge, a line above the help, labels to
@@ -1118,7 +739,6 @@ static void draw_pc(void)
 		font_text(f, 70, 452, t, FONT_LEFT, full, full);
 	}
 }
-#endif
 
 static void scrim(void)
 {
@@ -1137,72 +757,5 @@ void optmenu_draw_top(MapDrawFn draw)
 	}
 	if (!optmenu_noise_focus())
 		scrim();
-#ifdef SH2_VITA
 	draw_pc();
-	return;
-#endif
-	fig_begin(1.0f);
-	if (s_page == PG_BUTTONS) {
-		// the chosen action and its buttons, "Press a button" while the page waits for one
-		const char* name;
-		char keys[48];
-		bool wait = controls_menu_focus(&name, keys, sizeof keys);
-		fig_title("Buttons", 8);
-		fig_text(name, 200, 96, 372, 1, true, FONT_CENTER, FIGC_WHITE);
-		fig_text(wait ? "Press a button" : keys, 200, 122, 372, 1, true, FONT_CENTER, wait ? FIGC_RED : FIGC_GREY);
-		if (wait)
-			fig_text("START keeps the button it had.", 200, EX_NOTE, 372, 1, false, FONT_CENTER, FIGC_LABEL);
-	} else if (s_state == ST_ASK) {
-		fig_text(msg(89, "Change the settings?"), 200, 110, 372, 2, true, FONT_CENTER, FIGC_WHITE);
-	} else if (s_sel < s_n) {
-		explain(s_rows[s_sel], (osGetTime() - s_focus_ms) / 1000.0f);
-	}
-	fig_end();
-}
-
-// ---------------------------------------------------------------- debug.txt "textcheck"
-
-int optmenu_textcheck(FILE* out, Options* live)
-{
-	static const char* const LANG[6] = { "", "English", "French", "German", "Italian", "Spanish" };
-	Options* keep = s_live;
-	int lang0 = ev_language(), cuts0 = fig_cuts();
-	for (int lang = 1; lang <= 5; lang++) {
-		if (!ev_language_available(lang))
-			continue;
-		ev_set_language(lang);
-		for (int lay = 0; lay < 2; lay++) {
-			s_force_layout = lay;
-			for (int i = 0; i < N_SETTINGS; i++) {
-				const Setting* s = &SETTINGS[i];
-				int vals = s->kind == K_PAGE ? 1 : s->hi - s->lo + 1;
-				for (int k = 0; k < vals; k++)
-					for (int side = 0; side < 2; side++) {
-						// side 1: the settings that bring the notes up (Behind, Low quality)
-						Options o = *live;
-						if (side)
-							o.camera = 1;
-						s_live = &o;
-						if (s->kind != K_PAGE)
-							set(s, s->lo + k);
-						char ctx[96], v[48];
-						snprintf(ctx, sizeof ctx, "%s %s layout, %s = %d", LANG[lang], lay ? "New" : "Old", s->name, s->lo + k);
-						fig_measure(out, ctx);
-						explain(s, 0.0f);
-						// the touch screen's row: the label and its value side by side (touchui.c
-						// draws a long label small, so this only notes the tight ones)
-						if (s->kind == K_LIST || s->kind == K_TIMES) {
-							float w = font_width_px(FONT_BIG, label(s)) + font_width_px(FONT_BIG, value_name(s, get(s), v, sizeof v));
-							if (w > 304 - 22 - 18 - 30)
-								fprintf(out, "tight %s: %s / %s\n", ctx, label(s), v);
-						}
-						fig_measure_end();
-					}
-			}
-		}
-	}
-	s_force_layout = -1;
-	ev_set_language(lang0);
-	s_live = keep;
-	return fig_cuts() - cuts0;
 }

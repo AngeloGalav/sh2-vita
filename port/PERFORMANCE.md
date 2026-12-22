@@ -1,5 +1,8 @@
 # Performance on the New 3DS
 
+*Measured for sh23ds on the 3DS, before the fork and its native renderer. The loading order, the workers and the
+debug switches are still the game's; the numbers and the GPU notes are not the Vita's.*
+
 This page records where the main loop spends its time, what was moved off it, and how the memory is
 split. The numbers come from Azahar (software renderer, New 3DS mode, headless through `lr3ds`),
 so treat them as estimates until someone repeats them on a console with the same debug switches.
@@ -217,7 +220,7 @@ buffer is in linear memory, and malloc held at most 3.7 MB in any measurement. `
 libctru's heap set-up and sizes malloc from the memory the process has: 32 MB in the 124 MB mode, which
 leaves the linear heap about 90.6 MB, and 15 MB in the Old 3DS's 64 MB mode (47.4 MB linear). The 32
 MB leave room for the tile reader's buffers (an `.s3m` of up to 1.6 MB plus textures per queued tile).
-The Old 3DS numbers are in `OLD3DS.md`.
+
 
 Free memory as `memtest 2` logged it (KB, right after each area change; the run ended during the
 second round, after seventeen doors):

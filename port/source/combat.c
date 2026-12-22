@@ -29,7 +29,6 @@
 //   grip offset (frame 4 of wp/jms_weapon.anm). They are drawn rigidly on bone 35.
 #include "combat.h"
 #include "shadow.h"
-#include "gpusync.h"
 #include "controls.h"
 #include <math.h>
 #include <stdint.h>
@@ -322,13 +321,13 @@ static bool s_rb_light;                 // the rebound plays back a light or com
 static int s_queue;                     // 0 none, 1 light, 2 heavy
 static float s_queue_t, s_qhold = -1.0f;
 static bool s_shot_queued;              // 0x544ac0: the next shot asked for during this one
-// 3DS-only: an Action press while the weapon comes up (Aim and Action pressed together, or close)
+// port-only: an Action press while the weapon comes up (Aim and Action pressed together, or close)
 // is kept and taken the frame it is ready, for every weapon. The PC drops it unless the Enhanced
 // Edition's 0.3 s tap buffer (melee, Swap Light/Heavy) still holds it as the raise ends.
 static bool s_raise_press, s_ready_press;
 static const AttackInfo* s_stomp_atk;   // ATK_KICK or ATK_STOMP while M_STOMP
 static float s_hold;                    // grab meter (DAT_01fbacd4): frame times of struggling left
-static int s_stick_dir;                 // last circle pad direction (0 centre, 1..4), for flicks
+static int s_stick_dir;                 // last left stick direction (0 centre, 1..4), for flicks
 static float s_invuln, s_dead_t, s_flash;
 static float s_lull;                    // 0x1fbacdc (combat_busy)
 static float s_shot_t = -1.0f;         // seconds since the last shot, < 0 once its light is out
@@ -337,7 +336,6 @@ static float s_tip[3], s_root[3];       // melee weapon's grip and far end in Ja
 static float s_prev_end[3];             // the blow's far end the frame before (0x543b10 keeps it at +0x128)
 static bool s_prev_ok;
 static float s_muzzle[3];               // gun muzzle in James' bind space
-static void* s_flash_vbo;               // linear memory, muzzle flash quads (S3C vertex layout)
 static char s_line[48];
 static const Collision* s_col;          // the room, for shots
 static Enemy* s_target;                 // the locked target (0x1fbacc4), see combat_scan
@@ -508,7 +506,7 @@ static void plank_segment(void)
 static void unload_weapon(void)
 {
 	if (s_wmodel_ok || s_anim_ok)
-		gpu_sync();      // the GPU may still read the old weapon this frame
+		gfx_finish();      // the GPU may still read the old weapon this frame
 	if (s_wmodel_ok)
 		chr_free(&s_wmodel);
 	if (s_anim_ok)
@@ -579,7 +577,7 @@ static void stage_motion_load(int stage)
 	if (!s_stgmot) {
 		char path[128];
 		snprintf(path, sizeof path, "%s/chr/jms/stgmot.txt", s_pack);
-		FILE* f = fopen(path, "rb");
+		FILE* f = sys_open(path, "rb");
 		if (!f)
 			return;
 		fseek(f, 0, SEEK_END);
@@ -625,7 +623,7 @@ static void stage_motion_load(int stage)
 	if (!anim_load(&extra, path))
 		return;
 	if (extra.bones == s_anim.bones) {
-		gpu_sync();
+		gfx_finish();
 		AnmKey* k = realloc(s_anim.keys, (size_t)s_anim.bones * (STG_FRAME + extra.frames) * sizeof(AnmKey));
 		if (k) {
 			memcpy(k + (size_t)s_anim.bones * STG_FRAME, extra.keys, (size_t)s_anim.bones * extra.frames * sizeof(AnmKey));
@@ -696,33 +694,12 @@ static bool load_weapon(int w)
 	return true;
 }
 
-static void flash_init(void)
-{
-	// two crossed quads, 140 units across, around the origin; moved to the muzzle when drawn
-	typedef struct { float x, y, z, u, v; u8 s[4], w[4]; s8 n[4]; } V;
-	static const float q[12][3] = {
-		{ -70, -70, 0 }, { 70, -70, 0 }, { 70, 70, 0 }, { -70, -70, 0 }, { 70, 70, 0 }, { -70, 70, 0 },
-		{ 0, -70, -70 }, { 0, -70, 70 }, { 0, 70, 70 }, { 0, -70, -70 }, { 0, 70, 70 }, { 0, 70, -70 },
-	};
-	s_flash_vbo = linearAlloc(12 * sizeof(V));
-	if (!s_flash_vbo)
-		return;
-	V* v = s_flash_vbo;
-	for (int i = 0; i < 12; i++) {
-		memset(&v[i], 0, sizeof v[i]);
-		v[i].x = q[i][0], v[i].y = q[i][1], v[i].z = q[i][2];
-		v[i].w[0] = 255;
-		v[i].n[2] = 127;
-	}
-}
-
 bool combat_init(const char* pack, Character* james)
 {
 	s_james = james;
 	snprintf(s_pack, sizeof s_pack, "%s", pack);
 	if (!load_weapon(W_PLANK) && !load_weapon(W_NONE))
 		return false;
-	flash_init();
 	s_ok = true;
 	combat_reset();
 	return true;
@@ -733,9 +710,6 @@ void combat_exit(void)
 	if (!s_ok)
 		return;
 	unload_weapon();
-	if (s_flash_vbo)
-		linearFree(s_flash_vbo);
-	s_flash_vbo = NULL;
 	s_ok = false;
 }
 
@@ -773,8 +747,6 @@ float combat_hp_max(void)
 	return easy ? 200.0f : 100.0f;
 }
 
-float combat_ground_speed(int gait) { return pdef()->speed[gait < 0 ? 0 : gait > 2 ? 2 : gait]; }
-
 // Main's player model is James' outside Born From a Wish (gChapterID 1) and Maria's in it; the
 // switch happens here on the first update of a chapter, so new game, continue and the title need
 // no hook. A new game also starts at full health and, for Maria, with ItemInit's (0x49e980) revolver
@@ -787,7 +759,7 @@ static void player_sync(void)
 	if (maria != s_maria) {
 		char dir[96], err[128];
 		unload_weapon();
-		gpu_sync();      // the GPU may still read the old model this frame
+		gfx_finish();      // the GPU may still read the old model this frame
 		chr_free(s_james);
 		s_maria = maria;
 		snprintf(dir, sizeof dir, "%s/chr/%s", s_pack, pdef()->dir);
@@ -829,8 +801,6 @@ void combat_set_hp(float hp)
 	s_hp = hp > 0.0f && hp <= JAMES_HP_MAX ? hp : JAMES_HP_MAX;
 	s_fresh = false;          // continue: keep the saved health and weapons
 }
-void combat_heal(float amount) { s_hp_recover += amount; }
-
 // Healing is not instant on the PC: items fill hp_recover and it flows into hp. The flow rate here
 // is provisional (the PC's recovery step was not traced).
 static void recover_update(float dt)
@@ -843,13 +813,6 @@ static void recover_update(float dt)
 	s_hp = s_hp + step_hp > JAMES_HP_MAX ? JAMES_HP_MAX : s_hp + step_hp;
 	if (s_hp >= JAMES_HP_MAX)
 		s_hp_recover = 0.0f;
-}
-
-void combat_set_equipped(bool on)
-{
-	if (s_mode != M_FREE || !s_ok)
-		return;
-	load_weapon(on ? (s_maria ? W_KNIFE : W_PLANK) : bare());
 }
 
 // Inventory "use" of a weapon item: equip it (using the equipped one again puts it away).
@@ -865,7 +828,7 @@ bool combat_equip_item(int item)
 	return false;
 }
 
-// L: next owned weapon (the PC switches from the item menu only; this is a 3DS shortcut).
+// L: next owned weapon (the PC switches from the item menu only; this is the port's shortcut).
 static void cycle_weapon(void)
 {
 	int first = pdef()->first, n = pdef()->last - first + 1;
@@ -915,7 +878,7 @@ float combat_low_health_alpha(float dt)
 }
 
 // Grabs (0x533d00 for attacks 0x35, 0x3c, 0x3f, 0x41, 0x44): James is held while the meter lasts.
-// Each new button press or flick of the circle pad takes one frame time off it (0x5565c0); on
+// Each new button press or flick of the left stick takes one frame time off it (0x5565c0); on
 // beginner it also drains by itself.
 void combat_grab_james(float meter)
 {
@@ -1401,7 +1364,7 @@ void combat_scan(const CombatBody* b)
 		if (clear && !s_stompable && enemy_is_down(e) && in_look(b, e->x, e->z) && d[i] < 600.0f)
 			s_stompable = e;
 	}
-	// 3DS-only: else a body he killed and has not walked away from (enemy_corpse_stompable)
+	// port-only: else a body he killed and has not walked away from (enemy_corpse_stompable)
 	for (int i = 0; i < enemy_count() && !s_stompable; i++) {
 		Enemy* e = enemy_get(i);
 		if (enemy_corpse_stompable(e) && dist3(b, e) < 600.0f && in_look(b, e->x, e->z) && clear_line(b, e))
@@ -1995,11 +1958,11 @@ static void maria_steps(const CombatBody* b, const JAnim* a)
 
 bool combat_own_footsteps(void) { return s_ok && s_maria; }
 
-static void free_moves(const CombatBody* b, const circlePosition* cp, u32 held, float dt)
+static void free_moves(const CombatBody* b, const Stick* cp, u32 held, float dt)
 {
 	// weapon carried: pick the stand / walk / run anime like player_update does
 	float fwd = cp->dy / 156.0f;
-	bool run = (held & KEY_B) && fwd > 0.15f;
+	bool run = (held & PAD_CIRCLE) && fwd > 0.15f;
 	const JAnim* want = fabsf(fwd) < 0.15f ? &J_STAND : run ? &J_RUN : &J_WALK;
 	if (want != s_cur)
 		play(want);
@@ -2087,9 +2050,9 @@ static const Enemy* enemy_ahead(const CombatBody* b)
 
 bool combat_auto_ready(const CombatBody* b, u32 held, u32 down, bool event_ahead)
 {
-	if (!s_ok || enemy_difficulty() >= 2 || !(held & KEY_A) || (held & KEY_R) || s_stompable)
+	if (!s_ok || enemy_difficulty() >= 2 || !(held & PAD_CROSS) || (held & PAD_R) || s_stompable)
 		return false;
-	if ((down & KEY_A) && event_ahead)
+	if ((down & PAD_CROSS) && event_ahead)
 		return false;
 	return enemy_ahead(b) != NULL;
 }
@@ -2108,12 +2071,12 @@ static void ee_queue_update(u32 held, bool action_down, float dt)
 		s_queue = 0;
 	if (action_down)
 		s_qhold = 0.0f;
-	else if (s_qhold >= 0.0f && (held & KEY_A))
+	else if (s_qhold >= 0.0f && (held & PAD_CROSS))
 		s_qhold += dt;
-	if (s_qhold >= HOLD_SECONDS && (held & KEY_A)) {
+	if (s_qhold >= HOLD_SECONDS && (held & PAD_CROSS)) {
 		s_queue = 2;
 		s_qhold = -1.0f;
-	} else if (s_qhold >= 0.0f && !(held & KEY_A)) {
+	} else if (s_qhold >= 0.0f && !(held & PAD_CROSS)) {
 		s_queue = 1;
 		s_queue_t = 0.3f;
 		s_qhold = -1.0f;
@@ -2125,9 +2088,9 @@ static void ee_queue_update(u32 held, bool action_down, float dt)
 // down undecided goes on being timed in M_READY.
 static void ee_queue_fire(const CombatBody* b, u32 held)
 {
-	if (s_queue && (held & KEY_R))
+	if (s_queue && (held & PAD_R))
 		start_swing(b, false, s_queue == 2);
-	else if (s_qhold >= 0.0f && (held & KEY_A))
+	else if (s_qhold >= 0.0f && (held & PAD_CROSS))
 		s_charge = s_qhold, s_charge_stomp = false;
 	s_queue = 0;
 	s_qhold = -1.0f;
@@ -2157,7 +2120,7 @@ static void gun_attack(const CombatBody* b, bool press)
 	}
 }
 
-bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, float dt,
+bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
                    const Collision* col, u32* held_out)
 {
 	recover_update(dt);
@@ -2185,20 +2148,20 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 	step(dt);
 	s_body_pos[0] = *b->x, s_body_pos[1] = *b->y, s_body_pos[2] = *b->z;
 	s_body_yaw = *b->yaw;
-	s_run_held = (held & KEY_B) != 0;
+	s_run_held = (held & PAD_CIRCLE) != 0;
 	// 0x52e110 keeps ten frames of the keys: Action held through all of them gives 0x533ff0 a
 	// pressure again (0x1fbab0f), so holding it attacks again, light, as each attack ends. On
 	// beginner and easy letting go of it drops a queued attack (0x1fbad13, 0x1fbad14).
-	bool action_down = (down & KEY_A) != 0 || s_ready_press;
+	bool action_down = (down & PAD_CROSS) != 0 || s_ready_press;
 	s_ready_press = false;
-	if (!(held & KEY_A))
+	if (!(held & PAD_CROSS))
 		s_action_held = -1.0f;
 	else if (action_down || s_action_held < 0.0f)
 		s_action_held = 0.0f;
 	else
 		s_action_held += dt;
 	bool action_again = !action_down && s_action_held >= 8.5f / 30.0f;
-	if (enemy_difficulty() < 2 && !(held & KEY_A))
+	if (enemy_difficulty() < 2 && !(held & PAD_CROSS))
 		s_combo_req = false;
 	if (s_weapon == W_CSAW && (s_mode == M_FREE || s_mode == M_LOWER) && sfx_playing(11044)) {
 		sfx_stop(11044);                // 0x549e20: the engine dies down once the saw is lowered
@@ -2207,14 +2170,14 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 	const WeaponDef* w = wdef();
 	switch (s_mode) {
 	case M_FREE:
-		if (down & KEY_L) {
+		if (down & PAD_L) {
 			cycle_weapon();
 			return false;
 		}
 		// 0x557100: the weapon comes up from standing, and from every walk, back-off, strafe and run (it
 		// ORs 0x4000000 into their rows itself for a grip whose flags have bit 1 or 2, and with the weapon
 		// down those are 0xff); not from the quick turn
-		if ((held & KEY_R) && move_can_aim()) {
+		if ((held & PAD_R) && move_can_aim()) {
 			lock_on(b);                      // 0x533ca0: locked as he readies
 			s_raise_press = action_down;
 			if (is_bare()) {
@@ -2236,7 +2199,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		// With Hold to Stomp, the EE's tap and 0.2 s hold decide which.
 		if (s_free_charge >= 0.0f) {
 			s_free_charge += dt;
-			bool hold = (held & KEY_A) != 0;
+			bool hold = (held & PAD_CROSS) != 0;
 			if (!hold || s_free_charge >= HOLD_SECONDS) {
 				s_free_charge = -1.0f;
 				if (s_stompable) {
@@ -2275,7 +2238,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		}
 		break;
 	case M_READY:
-		if (!(held & KEY_R)) {
+		if (!(held & PAD_R)) {
 			s_charge = -1.0f;
 			s_target = NULL;                 // 0x557100: upper status 0x1b drops the lock
 			if (is_bare()) { s_mode = M_FREE; s_attack_seq = false; play(&J_STAND); return false; }
@@ -2294,7 +2257,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		if (s_charge >= 0.0f) {
 			// tap or hold (EE timers): decided on release, or once A has been held 0.2 s
 			s_charge += dt;
-			bool hold = (held & KEY_A) != 0;
+			bool hold = (held & PAD_CROSS) != 0;
 			if (!hold || s_charge >= HOLD_SECONDS) {
 				s_charge = -1.0f;
 				if (s_charge_stomp)
@@ -2352,7 +2315,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		if (s_end) {
 			s_mode = M_READY;
 			play(&w->aim);
-			if (s_shot_queued && (held & KEY_R))
+			if (s_shot_queued && (held & PAD_R))
 				gun_attack(b, false);
 			s_shot_queued = false;
 		}
@@ -2370,7 +2333,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		}
 		aim_turn(b, dt);
 		if (s_end) {
-			s_mode = (held & KEY_R) ? M_READY : M_LOWER;
+			s_mode = (held & PAD_R) ? M_READY : M_LOWER;
 			if (s_mode == M_LOWER)
 				s_target = NULL;
 			play(s_mode == M_READY ? &w->aim : &w->lower);
@@ -2404,7 +2367,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 			}
 		}
 		if (s_end) {
-			s_mode = (held & KEY_R) ? M_READY : M_FREE;
+			s_mode = (held & PAD_R) ? M_READY : M_FREE;
 			if (s_mode == M_READY && !is_bare()) {
 				s_mode = M_RAISE;
 				play(is_melee() ? &md()->raise[s_side] : &w->raise);
@@ -2452,7 +2415,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 				s_mode = M_READY;
 				play(&m->ready[s_side]);
 			} else if (m->kind == MK_CSAW) {
-				if (s_combo_req && (held & KEY_R) && s_cur == &m->light[s_side]) {
+				if (s_combo_req && (held & PAD_R) && s_cur == &m->light[s_side]) {
 					start_swing(b, true, false);   // pressed again while sawing: the thrust
 				} else {
 					s_mode = M_READY;
@@ -2461,7 +2424,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 			} else if (s_atk_heavy || s_cur == &m->extra[s_side] || !m->recover[s_side].end) {
 				s_mode = M_READY;
 				play(&m->ready[s_side]);
-			} else if (s_combo_req && (held & KEY_R)) {
+			} else if (s_combo_req && (held & PAD_R)) {
 				// 0x5569b0: with the button pressed again during a swing (DAT_01fbad19) the next
 				// attack is the short swing (attack 13 for the plank, 16 for the pipe) from the other
 				// shoulder, without the follow-through in between
@@ -2482,7 +2445,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 			s_combo_req = true;
 		if (s_end) {
 			s_atk = NULL;
-			if (s_combo_req && (held & KEY_R)) {
+			if (s_combo_req && (held & PAD_R)) {
 				start_swing(b, true, false);
 			} else {
 				s_mode = M_READY;
@@ -2507,7 +2470,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		// 0x545260: the can empties in real time while the spray is out; normal and hard cost James
 		// health as well
 		const AttackInfo* a = s_cur == &S_AGAIN ? &ATK_SPRAY[1] : &ATK_SPRAY[0];
-		if (held & KEY_A)
+		if (held & PAD_CROSS)
 			s_spray_again = true;
 		else
 			s_spray_again = false;
@@ -2530,12 +2493,12 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 			return false;
 		}
 		if (s_end) {
-			if (s_spray_again && s_cur != &S_EMPTY && (held & KEY_R)) {
+			if (s_spray_again && s_cur != &S_EMPTY && (held & PAD_R)) {
 				memset(s_hit, 0, sizeof s_hit);
 				play(&S_AGAIN);
 			} else {
 				sfx_stop(11047);
-				s_mode = (held & KEY_R) ? M_READY : M_LOWER;
+				s_mode = (held & PAD_R) ? M_READY : M_LOWER;
 				if (s_mode == M_LOWER)
 					s_target = NULL;
 				play(s_mode == M_READY ? &w->aim : &w->lower);
@@ -2553,14 +2516,14 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 				play(&J_GUARD);
 			break;
 		}
-		if (s_guard_key && (held & KEY_R) && abs(cp->dx) < 40 && abs(cp->dy) < 40)
+		if (s_guard_key && (held & PAD_R) && abs(cp->dx) < 40 && abs(cp->dy) < 40)
 			break;
 		if (is_bare()) {
-			s_mode = (held & KEY_R) ? M_READY : M_FREE;
+			s_mode = (held & PAD_R) ? M_READY : M_FREE;
 			play(&J_STAND);
 			return s_mode == M_READY;
 		}
-		s_mode = (held & KEY_R) ? M_READY : M_LOWER;
+		s_mode = (held & PAD_R) ? M_READY : M_LOWER;
 		if (s_mode == M_LOWER)
 			s_target = NULL;
 		play(s_mode == M_READY ? (is_melee() ? &md()->ready[s_side] : &w->aim)
@@ -2568,7 +2531,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		break;
 	case M_LOWER:
 		step_in(b, dt);
-		if (held & KEY_R) {
+		if (held & PAD_R) {
 			lock_on(b);
 			s_mode = M_RAISE;
 			play(is_melee() ? &md()->raise[s_side] : &w->raise);
@@ -2588,8 +2551,8 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		int dir = 0;
 		if (cp->dx * cp->dx + cp->dy * cp->dy > 80 * 80)
 			dir = abs(cp->dx) > abs(cp->dy) ? (cp->dx > 0 ? 1 : 2) : (cp->dy > 0 ? 3 : 4);
-		int presses = __builtin_popcount(down & (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R |
-		                                         KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT));
+		int presses = __builtin_popcount(down & (PAD_CROSS | PAD_CIRCLE | PAD_TRIANGLE | PAD_SQUARE | PAD_L | PAD_R |
+		                                         PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT));
 		if (dir && dir != s_stick_dir)
 			presses++;
 		s_stick_dir = dir;
@@ -2628,7 +2591,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		aim_turn(b, dt);                 // 0x558bd0: the upper attack keeps him on the lock
 	// the run key stays the legs' while they walk under the weapon (combat_legs)
 	CombatLegs lg;
-	*held_out = held & ~(combat_legs(&lg) ? KEY_A : (KEY_A | KEY_B));
+	*held_out = held & ~(combat_legs(&lg) ? PAD_CROSS : (PAD_CROSS | PAD_CIRCLE));
 	return true;
 }
 
@@ -2652,35 +2615,36 @@ bool combat_james_anim(const Anim** anim, float* frame, int loop[2])
 	return true;
 }
 
-static void draw_flash(int uBones)
+static void draw_flash(void)
 {
-	if (s_flash <= 0.0f || !s_flash_vbo || !is_gun())
+	if (s_flash <= 0.0f || !is_gun())
 		return;
-	// the quads sit on the muzzle and follow the hand bone
-	C3D_FVec* u = C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, uBones, 3);
+	// two crossed quads, 140 units across; they sit on the muzzle and follow the hand bone
+	static const float q[12][3] = {
+		{ -70, -70, 0 }, { 70, -70, 0 }, { 70, 70, 0 }, { -70, -70, 0 }, { 70, 70, 0 }, { -70, 70, 0 },
+		{ 0, -70, -70 }, { 0, -70, 70 }, { 0, 70, 70 }, { 0, -70, -70 }, { 0, 70, 70 }, { 0, 70, -70 },
+	};
 	const Mtx34* m = &s_james->skin[pdef()->hand];
-	for (int r = 0; r < 3; r++) {
-		float t = m->m[r][0] * s_muzzle[0] + m->m[r][1] * s_muzzle[1] + m->m[r][2] * s_muzzle[2] + m->m[r][3];
-		u[r] = FVec4_New(m->m[r][0], m->m[r][1], m->m[r][2], t);
+	GfxSkinVert v[12];
+	memset(v, 0, sizeof v);
+	for (int i = 0; i < 12; i++) {
+		v[i].x = s_muzzle[0] + q[i][0], v[i].y = s_muzzle[1] + q[i][1], v[i].z = s_muzzle[2] + q[i][2];
+		v[i].weight[0] = 255;
+		v[i].n[2] = 127;
 	}
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, s_flash_vbo, CHR_VERTEX_SIZE, 5, 0x43210);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
-	C3D_TexEnvColor(env, 0xFF60D0FF);               // ABGR: warm yellow
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE, GPU_ONE, GPU_ONE);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-	C3D_DrawArrays(GPU_TRIANGLES, 0, 12);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+	gfx_program(GFX_SKIN);
+	gfx_vertices(v);
+	gfx_bones(m->m, 1);
+	gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, 0xFF60D0FF);   // ABGR: warm yellow
+	gfx_alpha_test(false);
+	gfx_blend(GFX_ADD);
+	gfx_depth(GFX_DEPTH_TEST);
+	gfx_draw(GFX_TRIANGLES, 0, 12);
+	gfx_blend(GFX_OPAQUE);
+	gfx_depth(GFX_DEPTH_WRITE);
 }
 
-void combat_draw_weapon(int uBones)
+void combat_draw_weapon(void)
 {
 	// Enhanced Edition "CutsceneUnequip" (Patches/RemoveWeaponFromCutscene.cpp, zlib licence): the
 	// PC leaves the weapon in James' hand in scenes that use the gameplay James, where it hangs
@@ -2690,19 +2654,19 @@ void combat_draw_weapon(int uBones)
 		return;
 	for (u32 i = 0; i < s_wmodel.n_bones && i < CHR_MAX_BONES; i++)
 		s_wmodel.skin[i] = s_james->skin[pdef()->hand];
-	chr_draw(&s_wmodel, uBones);
-	draw_flash(uBones);
+	chr_draw(&s_wmodel);
+	draw_flash();
 }
 
 // 0x48fed0: in the rooms with a mirror (0x493430 sets 0x934d94 bit 0x10 for rooms 1, 0x24, 0xd5) the
 // weapon has a copy behind it too, kind 0x820 + the weapon, beside James' (0x120 / 0x121). Drawn with
 // the mirrored model-view main.c has set; the weapon only, no muzzle flash.
-void combat_draw_weapon_mirrored(int uBones)
+void combat_draw_weapon_mirrored(void)
 {
 	if (!s_ok || !s_wmodel_ok || demo_active())
 		return;
 	chr_set_mirrored(true);
-	chr_draw(&s_wmodel, uBones);         // skin already taken from his hand by combat_draw_weapon
+	chr_draw(&s_wmodel);         // skin already taken from his hand by combat_draw_weapon
 	chr_set_mirrored(false);
 }
 
@@ -2809,13 +2773,6 @@ void combat_restore_weapon(int item)
 }
 
 void combat_set_infinite_ammo(bool on) { s_inf_ammo = on; }
-
-bool combat_weapon_rounds(int* in_gun, int* spare_rounds)
-{
-	*in_gun = is_gun() ? loaded() : 0;
-	*spare_rounds = is_gun() ? spare() : 0;
-	return is_gun();
-}
 
 // The item screen's Reload (0x471590), on a gun or on its ammo: the gun's rounds up to its clip from
 // its ammo item. The moves' own reload stays on an empty gun's Action.

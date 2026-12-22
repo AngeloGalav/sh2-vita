@@ -98,11 +98,11 @@ static int s30_coc_room_lock(Prog* p)
 	case 8: {
 		const u8* goal = p_puzzle() + PZ_PANEL;
 		u8* got = (u8*)&p->work[3];
-		if (p->down & KEY_DLEFT) p->work[1] = (p->work[1] + 8) % 9;
-		if (p->down & KEY_DRIGHT) p->work[1] = (p->work[1] + 1) % 9;
-		if (p->down & KEY_DUP) p->work[1] = (p->work[1] + 6) % 9;
-		if (p->down & KEY_DDOWN) p->work[1] = (p->work[1] + 3) % 9;
-		if ((p->down & KEY_A) && p->work[2] < 3 && p_flag(269)) {
+		if (p->down & PAD_LEFT) p->work[1] = (p->work[1] + 8) % 9;
+		if (p->down & PAD_RIGHT) p->work[1] = (p->work[1] + 1) % 9;
+		if (p->down & PAD_UP) p->work[1] = (p->work[1] + 6) % 9;
+		if (p->down & PAD_DOWN) p->work[1] = (p->work[1] + 3) % 9;
+		if ((p->down & PAD_CROSS) && p->work[2] < 3 && p_flag(269)) {
 			got[p->work[2]++] = (u8)p->work[1];
 			p_se(10000);
 		}
@@ -125,7 +125,7 @@ static int s30_coc_room_lock(Prog* p)
 			if (got[0] == goal[0] && got[1] == goal[1] && got[2] == goal[2])
 				p_clear(269);           // FLAGW_256 &= ~0x2000
 			p_se(p_flag(269) ? 18000 : 0x4651);
-		} else if (!(p->down & KEY_B)) {
+		} else if (!(p->down & PAD_CIRCLE)) {
 			return 0;
 		}
 		// fallthrough
@@ -435,10 +435,10 @@ static int s34_control_cube(Prog* p)
 	{
 		gamecam_event(eye, at, 0.2f, 400.0f);
 		bool sa = ta == (float)a, sb = tb == (float)b;
-		if (sa && (p->down & KEY_DUP)) { a = (a + 1) & 3; p_se(0x4970); p_se(0x4972); }
-		else if (sa && (p->down & KEY_DDOWN)) { a = (a + 3) & 3; p_se(0x4970); p_se(0x4972); }
-		if (sb && (p->down & KEY_DRIGHT)) { b = (b + 1) & 3; p_se(0x4971); p_se(0x4972); }
-		else if (sb && (p->down & KEY_DLEFT)) { b = (b + 3) & 3; p_se(0x4971); p_se(0x4972); }
+		if (sa && (p->down & PAD_UP)) { a = (a + 1) & 3; p_se(0x4970); p_se(0x4972); }
+		else if (sa && (p->down & PAD_DOWN)) { a = (a + 3) & 3; p_se(0x4970); p_se(0x4972); }
+		if (sb && (p->down & PAD_RIGHT)) { b = (b + 1) & 3; p_se(0x4971); p_se(0x4972); }
+		else if (sb && (p->down & PAD_LEFT)) { b = (b + 3) & 3; p_se(0x4971); p_se(0x4972); }
 		ev_flag_set(317, a & 1);
 		ev_flag_set(318, a >> 1 & 1);
 		ev_flag_set(319, b & 1);
@@ -456,7 +456,7 @@ static int s34_control_cube(Prog* p)
 		}
 		stagemdl_turn(0x521, ta * 1.5707964f, tb * 1.5707964f, 0.0f);
 		stagemdl_turn(0x522, 0.0f, tb * 1.5707964f, 0.0f);
-		if (!(p->down & KEY_B) || ta != (float)a || tb != (float)b)
+		if (!(p->down & PAD_CIRCLE) || ta != (float)a || tb != (float)b)
 			return 0;
 		p_place(sv[0], sv[1], sv[2], sv_yaw);
 	}
@@ -653,7 +653,7 @@ static int s36_use_false_charge_key(Prog* p)
 		p->timer = 0.0f;
 	// the open manacles fade in over two seconds (prog_overlay.c) and stay until a button
 	PROG_STEP(p, 0x10, (prog_overlay_manacles(p->timer * 0.5f), p_wait(p, 2.0f)))
-	PROG_STEP(p, 8, (p->down & (KEY_A | KEY_B)) != 0)
+	PROG_STEP(p, 8, (p->down & (PAD_CROSS | PAD_CIRCLE)) != 0)
 		p_set(367);                     // FLAGW_352 |= 0x8000
 		prog_overlay_manacles(0.0f);
 		p_picture_hide();

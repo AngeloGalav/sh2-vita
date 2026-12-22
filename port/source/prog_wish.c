@@ -23,7 +23,7 @@ static int s53_wish_start(Prog* p)
 {
 	switch (p->step) {
 	case 0: {
-		// static: p_choice keeps the array for the touch screen's menu while the question is up
+		// static: p_choice keeps the array for the menu while the question is up
 		static const char* labels[2];
 		labels[0] = ev_stage_message(0), labels[1] = ev_stage_message(1);
 		if (!labels[0]) labels[0] = "Yes.";
@@ -195,7 +195,7 @@ static int s55_board_puzzle(Prog* p)
 			return 0;
 		PROG_JUMP(p, 8);
 	case 8:
-		if (!(p->down & (KEY_A | KEY_B)))   // the still stays up until a button
+		if (!(p->down & (PAD_CROSS | PAD_CIRCLE)))   // the still stays up until a button
 			return 0;
 		if (p_flag(704))
 			PROG_JUMP(p, 0x1f);
@@ -391,8 +391,8 @@ static int s56_sound_2(Prog* p) { (void)p; p_se(0x428e); return 1; }
 // 0x8c62e4). 0x49fe30 is the subtitle manager's set (table, first message, voice; its other callers
 // are the piano, the videotape and the voice through the wall), not a BGM change as the port had it.
 // The packed tracks are pack/demo/voice_571860.voc and voice_571880.voc.
-static int s56_voice_1(Prog* p) { (void)p; demo_voice_free("sdmc:/3ds/sh23ds", "voice_571860"); return 1; }
-static int s56_voice_2(Prog* p) { (void)p; demo_voice_free("sdmc:/3ds/sh23ds", "voice_571880"); return 1; }
+static int s56_voice_1(Prog* p) { (void)p; demo_voice_free(DATA_DIR, "voice_571860"); return 1; }
+static int s56_voice_2(Prog* p) { (void)p; demo_voice_free(DATA_DIR, "voice_571880"); return 1; }
 
 // 0x5718a0: James held, then Maria's voice 0xeaf3 (subtitle 0x39, table 0x8c62ec) and up to three
 // seconds (_DAT_0062ede0) or a press. Not ported: the sound 0x3f4 (0x514d60) at the start and the end,
@@ -401,9 +401,9 @@ static int s56_music_room(Prog* p)
 {
 	PROG_BEGIN(p)
 		p_lock(p, true);
-		demo_voice_free("sdmc:/3ds/sh23ds", "voice_5718a0");
+		demo_voice_free(DATA_DIR, "voice_5718a0");
 		p->timer = 0.0f;
-	PROG_STEP(p, 10, p_wait(p, 3.0f) || (p->down & (KEY_A | KEY_B | KEY_START)))
+	PROG_STEP(p, 10, p_wait(p, 3.0f) || (p->down & (PAD_CROSS | PAD_CIRCLE | PAD_START)))
 		p_lock(p, false);
 	PROG_END(p)
 }

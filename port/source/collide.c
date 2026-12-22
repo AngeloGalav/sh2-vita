@@ -27,7 +27,7 @@ static bool version_ok(const u32* head) { return !memcmp(head, "S3L1", 4) && hea
 bool col_load(Collision* c, const char* path)
 {
 	memset(c, 0, sizeof *c);
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return false;
 	u32 head[4];

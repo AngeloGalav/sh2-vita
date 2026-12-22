@@ -467,7 +467,7 @@ static float s_area_ext[4];      // the area's floors: min x, min z, max x, max 
 
 static void load_s3l_append(const char* path)
 {
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return;
 	u32 h[4];
@@ -495,7 +495,7 @@ static bool load_area(const char* area)
 	for (const char* f = area; *f;) {
 		size_t fl = strcspn(f, ",");
 		char dir[64];
-		snprintf(dir, sizeof dir, "sdmc:/3ds/sh23ds/bg/%.*s", (int)fl, f);
+		snprintf(dir, sizeof dir, DATA_DIR "/bg/%.*s", (int)fl, f);
 		DIR* d = opendir(dir);
 		if (d) {
 			struct dirent* de;

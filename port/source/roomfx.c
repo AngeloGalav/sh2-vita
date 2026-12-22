@@ -1,10 +1,9 @@
 #include "roomfx.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <tex3ds.h>
 #include "demo.h"
-#include "stereo.h"
 
 // The PC's Effect2 classes for the burning stairs and the lake (see roomfx.h), from the Director's
 // Cut exe. Class numbers are indexes into the class list at 0x893798 ({prefix, main, suffix,
@@ -27,9 +26,9 @@
 #define MAX_INST     48
 #define MAX_PART     100                   // HH_Object_Flame_03.Particle[100]
 #define MAX_QUADS    2048
-#define MAX_VERTS    (MAX_QUADS * 6 + 4)
+#define MAX_VERTS    (MAX_QUADS * 6)
 
-typedef struct { float x, y, z, u, v; u8 c[4]; s8 n[4]; } V;   // the world program's vertex
+typedef GfxVert V;
 
 // Flame_Initialize_Parameter (0x5c bytes)
 typedef struct {
@@ -158,11 +157,10 @@ static const Row FIXED[16] = {
 static const float FLARE_FROM[3] = { -5426.0f, 1150.0f, -114753.0f };
 static const float FLARE_AT[3] = { -12338.0f, 1150.0f, -19510.0f };
 
-static RoomFxBindFn s_bind;
-static C3D_Tex s_tex[3];                 // fire, smoke, flare
+static Texture s_tex[3];                 // fire, smoke, flare
 static bool s_tex_ok[3];
-static V* s_verts[2];
-static int s_buf, s_drawn;
+static V* s_verts;                       // the frame's, built as they are drawn
+static int s_drawn;
 static Inst s_inst[MAX_INST];
 static int s_next_id = 1;
 static int s_row_st[23], s_row_h[23][2], s_fix_st[16];
@@ -460,78 +458,43 @@ static void autopost(int room)
 
 // ---------------------------------------------------------------- setup
 
-static bool load(C3D_Tex* tex, const char* pack_dir, const char* name)
+static bool load(Texture* tex, const char* pack_dir, const char* name)
 {
 	char path[128];
 	snprintf(path, sizeof path, "%s/effect/%s.t3x", pack_dir, name);
-	FILE* f = fopen(path, "rb");
-	if (!f)
-		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, tex, NULL, false);
-	fclose(f);
-	if (!t)
-		return false;
-	Tex3DS_TextureFree(t);
-	C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
-	C3D_TexSetWrap(tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-	return true;
+	return tex_load_path(tex, path);
 }
 
 // Port only, no PC counterpart (port/STATUS.md section 3): a soft additive glow that enemy.c posts
 // for the frame (Pyramid Head behind the bars, red_bars_glow). A camera-facing quad of a 64x64
 // alpha blob (1 - r^2)^3 made here, tested against the scene's depth without writing it, so the bars,
 // the walls and the figure in front of it cut it, and fogged like the map.
-static C3D_Tex s_glow_tex;
+static Texture s_glow_tex;
 static bool s_glow_ok, s_glow_on;
 static float s_glow_at[3], s_glow_r[2], s_glow_rgba[4];
-static V* s_glow_v;                      // 4 sets of 4 vertices, one per draw in turn
-static int s_glow_n;
 
 static bool make_glow(void)
 {
-	if (!C3D_TexInit(&s_glow_tex, 64, 64, GPU_A8))
+	if (!tex_new(&s_glow_tex, 64, 64, TEX_A8))
 		return false;
-	static const u8 m[8] = { 0, 1, 4, 5, 16, 17, 20, 21 };
-	u8* d = (u8*)s_glow_tex.data;
 	for (int y = 0; y < 64; y++)
 		for (int x = 0; x < 64; x++) {
 			float u = (x + 0.5f) / 32.0f - 1.0f, v = (y + 0.5f) / 32.0f - 1.0f, a = 1.0f - (u * u + v * v);
 			a = a < 0.0f ? 0.0f : a * a * a;
-			d[((y >> 3) * 8 + (x >> 3)) * 64 + (m[x & 7] | m[y & 7] << 1)] = (u8)(a * 255.0f);
+			s_glow_tex.pixels[y * 64 + x] = (u8)(a * 255.0f);
 		}
-	C3D_TexFlush(&s_glow_tex);
-	C3D_TexSetFilter(&s_glow_tex, GPU_LINEAR, GPU_LINEAR);
-	C3D_TexSetWrap(&s_glow_tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-	s_glow_v = linearAlloc(16 * sizeof(V));
-	return s_glow_v != NULL;
+	tex_changed(&s_glow_tex);
+	return true;
 }
 
-bool roomfx_init(const char* pack_dir, RoomFxBindFn bind)
+bool roomfx_init(const char* pack_dir)
 {
-	s_bind = bind;
 	static const char* names[3] = { "fire", "smoke", "flare" };
 	for (int i = 0; i < 3; i++)
 		s_tex_ok[i] = load(&s_tex[i], pack_dir, names[i]);
-	for (int i = 0; i < 2; i++)
-		s_verts[i] = linearAlloc(MAX_VERTS * sizeof(V));
+	s_verts = malloc(MAX_VERTS * sizeof(V));
 	s_glow_ok = make_glow();
-	return s_tex_ok[0] && s_tex_ok[1] && s_tex_ok[2] && s_verts[0] && s_verts[1];
-}
-
-void roomfx_exit(void)
-{
-	for (int i = 0; i < 3; i++)
-		if (s_tex_ok[i])
-			C3D_TexDelete(&s_tex[i]);
-	for (int i = 0; i < 2; i++)
-		linearFree(s_verts[i]);
-	memset(s_tex_ok, 0, sizeof s_tex_ok);
-	s_verts[0] = s_verts[1] = NULL;
-	if (s_glow_ok)
-		C3D_TexDelete(&s_glow_tex);
-	linearFree(s_glow_v);
-	s_glow_v = NULL;
-	s_glow_ok = s_glow_on = false;
+	return s_tex_ok[0] && s_tex_ok[1] && s_tex_ok[2] && s_verts;
 }
 
 void roomfx_glow(const float at[3], float half_w, float half_h, const float rgba[4])
@@ -578,41 +541,21 @@ void roomfx_update(float dt, int room)
 
 // ---------------------------------------------------------------- drawing
 
-static void begin(const C3D_Mtx* proj, const C3D_Mtx* view, C3D_Tex* tex, bool additive)
+static void begin(const Mat4* proj, const Mat4* view, Texture* tex, bool additive)
 {
-	s_bind(proj, view);
-	C3D_DepthMap(true, -1.0f, 0.0f);
+	gfx_program(GFX_FLAT);
+	gfx_projection(proj);
+	gfx_modelview(view);
 	// the flames are tested against the scene but leave the depth alone; the light lies in front
 	// of everything
-	C3D_DepthTest(!additive, GPU_GREATER, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_CullFace(GPU_CULL_NONE);
-	C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);    // D3DRS_FOGENABLE 0
-	if (additive)                    // 0x4db440: SRCALPHA, ONE
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_SRC_ALPHA, GPU_ONE);
-	else                             // 0x4ec920 / 0x4ecad0: SRCALPHA, INVSRCALPHA
-		C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA,
-		               GPU_ONE_MINUS_SRC_ALPHA);
-	// D3DTOP_MODULATE2X for the colour, D3DTOP_MODULATE for the alpha
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
-	C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-	C3D_TexEnvScale(env, C3D_RGB, GPU_TEVSCALE_2);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexEnvInit(C3D_GetTexEnv(2));
-	C3D_TexBind(0, tex);
-}
-
-static void flush(V* first, V* end, GPU_Primitive_t prim)
-{
-	int n = (int)(end - first);
-	if (n <= 0)
-		return;
-	C3D_BufInfo* bi = C3D_GetBufInfo();
-	BufInfo_Init(bi);
-	BufInfo_Add(bi, first, sizeof(V), 4, 0x3210);
-	C3D_DrawArrays(prim, 0, n);
+	gfx_depth(additive ? GFX_DEPTH_OFF : GFX_DEPTH_TEST);
+	gfx_alpha_test(false);
+	gfx_cull(GFX_CULL_NONE);
+	gfx_fog(NULL);                   // D3DRS_FOGENABLE 0
+	gfx_blend(additive ? GFX_ADD_ALPHA : GFX_ALPHA);   // 0x4db440; 0x4ec920, 0x4ecad0
+	gfx_material(GFX_RGB_TEX_VERTEX, GFX_A_TEX_VERTEX, 0xffffffff);
+	gfx_rgb_double(true);            // D3DTOP_MODULATE2X for the colour, D3DTOP_MODULATE for the alpha
+	gfx_texture(tex);
 }
 
 // the PC's colour bytes are ftol of the floats, low byte (0x56e3b0)
@@ -654,49 +597,40 @@ static void sprite_uv(bool smoke, int k, float uv[4][2])
 
 // roomfx_glow's quad (port only): the colour is the vertex colour, the blob only its alpha, added
 // as SRCALPHA, ONE
-static void draw_glow(const C3D_Mtx* proj, const C3D_Mtx* view)
+static void draw_glow(const Mat4* proj, const Mat4* view, const GfxFog* fog)
 {
-	if (!s_glow_on || !s_glow_ok || !s_bind)
+	if (!s_glow_on || !s_glow_ok)
 		return;
-	s_glow_on = false;                   // posted again for the next frame (and the second eye)
+	s_glow_on = false;                   // posted again for the next frame
 	float rt[3] = { view->r[0].x, view->r[0].y, view->r[0].z };
 	float dn[3] = { -view->r[1].x, -view->r[1].y, -view->r[1].z };
 	static const float corner[4][2] = { { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } };
-	V* v = s_glow_v + 4 * (s_glow_n++ & 3);
+	V v[4];
 	for (int n = 0; n < 4; n++) {
 		float q[3];
 		for (int k = 0; k < 3; k++)
 			q[k] = s_glow_at[k] + corner[n][0] * rt[k] * s_glow_r[0] + corner[n][1] * dn[k] * s_glow_r[1];
 		v[n] = vert(q, corner[n][0] * 0.5f + 0.5f, 0.5f - corner[n][1] * 0.5f, s_glow_rgba);
 	}
-	GSPGPU_FlushDataCache(v, 4 * sizeof(V));
-	s_bind(proj, view);
-	C3D_DepthMap(true, -1.0f, 0.0f);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
-	C3D_AlphaTest(false, GPU_ALWAYS, 0);
-	C3D_CullFace(GPU_CULL_NONE);
-	// the room's fog, still bound from the scene: black where the glow is used, so it fades the glow
-	// with the distance as it does the map
-	C3D_FogGasMode(GPU_FOG, GPU_PLAIN_DENSITY, false);
-	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
-	C3D_TexEnv* env = C3D_GetTexEnv(0);
-	C3D_TexEnvInit(env);
-	C3D_TexEnvSrc(env, C3D_RGB, GPU_PRIMARY_COLOR, 0, 0);
-	C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
-	C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, 0);
-	C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
-	C3D_TexEnvInit(C3D_GetTexEnv(1));
-	C3D_TexEnvInit(C3D_GetTexEnv(2));
-	C3D_TexBind(0, &s_glow_tex);
-	flush(v, v + 4, GPU_TRIANGLE_STRIP);
+	gfx_program(GFX_FLAT);
+	gfx_projection(proj);
+	gfx_modelview(view);
+	gfx_depth(GFX_DEPTH_TEST);
+	gfx_alpha_test(false);
+	gfx_cull(GFX_CULL_NONE);
+	gfx_fog(fog);                        // black where the glow is used: it fades with the distance as the map does
+	gfx_blend(GFX_ADD_ALPHA);
+	gfx_material(GFX_RGB_VERTEX, GFX_A_TEX_VERTEX, 0xffffffff);
+	gfx_texture(&s_glow_tex);
+	gfx_vertices(v);
+	gfx_draw(GFX_STRIP, 0, 4);
 }
 
-void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
+void roomfx_draw(const Mat4* proj, const Mat4* view, const GfxFog* fog)
 {
-	if (!s_bind || !s_verts[0] || !s_verts[1])
+	if (!s_verts)
 		return;
-	s_buf ^= 1;
-	V* base = s_verts[s_buf];
+	V* base = s_verts;
 	V* v = base;
 	V* end = base + MAX_QUADS * 6;
 	// the inverse view's rows (0x4ca050): screen right and screen down in the world
@@ -734,23 +668,21 @@ void roomfx_draw(const C3D_Mtx* proj, const C3D_Mtx* view)
 		}
 		if (v > first) {
 			begin(proj, view, &s_tex[tex], false);
-			flush(first, v, GPU_TRIANGLES);
+			gfx_vertices(first);
+			gfx_draw(GFX_TRIANGLES, 0, (int)(v - first));
 		}
 	}
 	s_drawn = (int)(v - base) / 6;
-	if (v > base)
-		GSPGPU_FlushDataCache(base, (u32)((u8*)v - (u8*)base));
-	draw_glow(proj, view);
-	C3D_DepthMap(true, -1.0f, 0.0f);
+	draw_glow(proj, view, fog);
 }
 
 // 0x4db6d0: a quad of +-10 pixels times the size, turned with the camera's yaw (vc_work
 // cam_mat_ang.y), at the light's place on the screen, at depth 0.01; colour (64, 64, 64), alpha the
 // brightness plus 12 (0x6bc194). The PC's pixels are those of a 480-line picture; the port keeps the
 // same share of the screen's height.
-void roomfx_draw_flare(const C3D_Mtx* proj, const C3D_Mtx* view)
+void roomfx_draw_flare(const Mat4* proj, const Mat4* view)
 {
-	if (!s_bind || !s_tex_ok[2] || !s_verts[0])
+	if (!s_tex_ok[2])
 		return;
 	Inst* in = NULL;
 	for (int i = 0; i < MAX_INST; i++)
@@ -761,14 +693,14 @@ void roomfx_draw_flare(const C3D_Mtx* proj, const C3D_Mtx* view)
 	// the camera's place and look direction from the view (rows: right, up, back; eye = -R^T t)
 	float cam[3], fwd[3];
 	for (int k = 0; k < 3; k++) {
-		cam[k] = -(view->r[0].c[3 - k] * view->r[0].w + view->r[1].c[3 - k] * view->r[1].w +
-		           view->r[2].c[3 - k] * view->r[2].w);
-		fwd[k] = -view->r[2].c[3 - k];
+		cam[k] = -(view->r[0].c[k] * view->r[0].w + view->r[1].c[k] * view->r[1].w +
+		           view->r[2].c[k] * view->r[2].w);
+		fwd[k] = -view->r[2].c[k];
 	}
 	flare_state(in, cam);
-	C3D_Mtx clip;
-	Mtx_Multiply(&clip, proj, view);
-	C3D_FVec p = Mtx_MultiplyFVec4(&clip, FVec4_New(FLARE_AT[0], FLARE_AT[1], FLARE_AT[2], 1.0f));
+	Mat4 clip;
+	mat4_mul(&clip, proj, view);
+	Vec4 p = mat4_apply(&clip, vec4(FLARE_AT[0], FLARE_AT[1], FLARE_AT[2], 1.0f));
 	if (p.w < 0.0f)                  // behind the camera
 		return;
 	// The PC draws it on the screen, so the far plane never cuts it; the light is 80000 units away
@@ -777,25 +709,12 @@ void roomfx_draw_flare(const C3D_Mtx* proj, const C3D_Mtx* view)
 	float near = p.w > 1000.0f ? 1000.0f / p.w : 1.0f;
 	for (int i = 0; i < 3; i++)
 		at[i] = cam[i] + (FLARE_AT[i] - cam[i]) * near;
-	if (stereo_eyes() == 2 && p.w > 1.0f) {
-		// 3D (stereo.h, the port's own): 1000 units out the glow would float far in front of the
-		// light, so in each eye it slides across the view (keeping its distance) onto the light's
-		// own place in that eye's picture, which shows it at the light's depth
-		const float rx[3] = { view->r[0].x, view->r[0].y, view->r[0].z };
-		C3D_FVec a = Mtx_MultiplyFVec4(&clip, FVec4_New(at[0], at[1], at[2], 1.0f));
-		C3D_FVec b = Mtx_MultiplyFVec4(&clip, FVec4_New(at[0] + rx[0], at[1] + rx[1], at[2] + rx[2], 1.0f));
-		float gx = b.x / b.w - a.x / a.w, gy = b.y / b.w - a.y / a.w;    // one unit to the right
-		float ex = p.x / p.w - a.x / a.w, ey = p.y / p.w - a.y / a.w;    // to the light
-		float g2 = gx * gx + gy * gy, k = g2 > 0.0f ? (ex * gx + ey * gy) / g2 : 0.0f;
-		for (int i = 0; i < 3; i++)
-			at[i] += rx[i] * k;
-	}
-	p = Mtx_MultiplyFVec4(&clip, FVec4_New(at[0], at[1], at[2], 1.0f));
+	p = mat4_apply(&clip, vec4(at[0], at[1], at[2], 1.0f));
 	// world units for one 480-line pixel at the light's distance: measure a step along the
 	// screen's up direction in the 240-line picture
 	float up[3] = { view->r[1].x, view->r[1].y, view->r[1].z };
 	float d = fabsf(p.w) > 1.0f ? fabsf(p.w) : 1.0f;
-	C3D_FVec p2 = Mtx_MultiplyFVec4(&clip, FVec4_New(at[0] + up[0] * d * 0.01f, at[1] + up[1] * d * 0.01f,
+	Vec4 p2 = mat4_apply(&clip, vec4(at[0] + up[0] * d * 0.01f, at[1] + up[1] * d * 0.01f,
 	                                                at[2] + up[2] * d * 0.01f, 1.0f));
 	if (p2.w <= 0.0f)
 		return;
@@ -814,7 +733,7 @@ void roomfx_draw_flare(const C3D_Mtx* proj, const C3D_Mtx* view)
 	const float rgba[4] = { 64.0f, 64.0f, 64.0f, a };
 	static const float corner[4][2] = { { -10, -10 }, { -10, 10 }, { 10, -10 }, { 10, 10 } };
 	static const float uv[4][2] = { { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } };
-	V* v = s_verts[s_buf] + MAX_QUADS * 6;   // the four spare vertices after the particles
+	V v[4];
 	for (int n = 0; n < 4; n++) {
 		// D3DXMatrixRotationZ on the scaled corner (row vector, Y down on the screen)
 		float x = corner[n][0] * in->scale, y = corner[n][1] * in->scale;
@@ -824,10 +743,9 @@ void roomfx_draw_flare(const C3D_Mtx* proj, const C3D_Mtx* view)
 			q[k] = at[k] + (rx * rt[k] + ry * dn[k]) * px;
 		v[n] = vert(q, uv[n][0], uv[n][1], rgba);
 	}
-	GSPGPU_FlushDataCache(v, 4 * sizeof(V));
 	begin(proj, view, &s_tex[2], true);
-	flush(v, v + 4, GPU_TRIANGLE_STRIP);
-	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
+	gfx_vertices(v);
+	gfx_draw(GFX_STRIP, 0, 4);
 }
 
 const char* roomfx_status(void)

@@ -10,7 +10,7 @@
   <a href="LICENSE"><img alt="License: GPLv3" src="https://img.shields.io/badge/license-GPLv3-5b7083?style=flat-square"></a>
 </p>
 
-sh2-vita plays Silent Hill 2 from the PC version's own data, as native code on the Vita's CPU and GPU. It is based heavily on [sh23ds](https://github.com/ankushKun/sh23ds), the New 3DS port by ankushKun: the game logic, camera, lighting and events are that project's work, rebuilt from the PC executable. Here they run on a citro3d and libctru compatibility layer over [vitaGL](https://github.com/Rinnegatamante/vitaGL), with the Vita's own rendering, menus and controls on top.
+sh2-vita plays Silent Hill 2 from the PC version's own data, as native code on the Vita's CPU and GPU. It is based heavily on [sh23ds](https://github.com/ankushKun/sh23ds), the New 3DS port by ankushKun: the game logic, camera, lighting and events are that project's work, rebuilt from the PC executable. Here it runs as native Vita code on [vitaGL](https://github.com/Rinnegatamante/vitaGL), with a renderer, menus and controls of its own.
 
 **sh2-vita contains no game data.** You need your own copy of the PC game, which you convert on your computer.
 
@@ -21,7 +21,7 @@ sh2-vita plays Silent Hill 2 from the PC version's own data, as native code on t
 
 - The main scenario (*Letter from Silent Heaven*) and *Born From a Wish*, with the movies, the scenes' voices and the subtitles
 - Runs at the display's 960 x 544, at a steady 30 fps in most of the game (60 can be chosen in the options, where the console keeps up)
-- Single-screen menus: title, pause, items, options, save and load, map, drawn after the original game's
+- Single-screen menus: title, pause, items, options, save and load, map, drawn after the original game's, in the game's five languages (the console's to start with)
 - Enemies, combat, camera and puzzles ported from the PC's code, compared with the original game running side by side
 - The Enhanced Edition's fixes, high resolution font, art, maps and picture set, and its soft shadows
 - Textures in DXT straight from the PC's pixels, with their mipmaps
@@ -131,8 +131,9 @@ The game is ported by reading the PC executable in Ghidra and translating its fu
 
 | Doc | What's in it |
 | --- | --- |
-| [port/vita/README.md](port/vita/README.md) | How the Vita layer works |
+| [port/vita/README.md](port/vita/README.md) | The Vita build: how it is laid out, install, logs |
 | [port/STATUS.md](port/STATUS.md) | What works and what differs from the PC |
+| [port/TESTING.md](port/TESTING.md) | The PC test build, the playthrough scripts and the model check |
 | [port/CONTROLS.md](port/CONTROLS.md), [port/UI.md](port/UI.md) | Controls and the interface |
 | [port/ENEMIES.md](port/ENEMIES.md), [port/PROGRAMS.md](port/PROGRAMS.md) | Enemies and combat; stage programs and puzzles |
 | [port/PERFORMANCE.md](port/PERFORMANCE.md) | Frame budget and streaming, from the 3DS work |

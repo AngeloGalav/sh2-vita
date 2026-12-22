@@ -1,7 +1,7 @@
 #pragma once
 #include "room.h"
 
-// Rays against the rooms' drawn geometry, for the behind camera (tpcam.c), a 3DS-only system. The
+// Rays against the rooms' drawn geometry, for the behind camera (tpcam.c), a port-only system. The
 // collision (collide.h) is where James can walk: it has no ceilings, and its walls go as high as
 // the room's tallest, so a stairwell or a lowered ceiling let the camera rise through them. These
 // rays meet the triangles the player sees: the opaque batches of the rooms set here, not the

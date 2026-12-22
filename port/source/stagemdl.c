@@ -8,7 +8,6 @@
 #include "prog_int.h"
 #include "playtest.h"
 #include "perf.h"
-#include "stereo.h"
 #include "bgm.h"
 #include "stream.h"
 #include <math.h>
@@ -16,14 +15,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 
 // The placed models of the current stage (pack/events/stagemdl.txt, tools/sh2conv/stagemodels.py):
 // the PC loads those in James' room (0x493430); the port draws the ones within SM_RANGE of him
 // (fog hides the rest), keeping at most SM_LOADED models and dropping the one unused longest. The
 // ones in range where James arrives load with the room, behind the fade (stagemdl_preload); one
 // that comes into range later is read by the stream thread from SM_RANGE + SM_AHEAD on and set up
-// once its files are in, one a frame, so no frame of play waits for the SD card. The whole list is
+// once its files are in, one a frame, so no frame of play waits for the memory card. The whole list is
 // read once, at the first stage, so a stage change does not read it again.
 // The stage's pickups (drinks, kits, ampoules, rounds) are places too, as the room loader 0x490080
 // puts their models down from the pickup list: the item's model from pack/events/itemmdl.txt, shown
@@ -186,7 +185,7 @@ static void read_list(void)
 	if (s_nall >= 0)
 		return;
 	s_nall = 0;
-	FILE* f = fopen(PACK_DIR "/events/stagemdl.txt", "r");
+	FILE* f = sys_open(PACK_DIR "/events/stagemdl.txt", "r");
 	if (!f)
 		return;
 	s_all = malloc(SM_ALL * sizeof *s_all);
@@ -217,7 +216,7 @@ static int item_model(int item)
 {
 	if (s_nitemmdl < 0) {
 		s_nitemmdl = 0;
-		FILE* f = fopen(PACK_DIR "/events/itemmdl.txt", "r");
+		FILE* f = sys_open(PACK_DIR "/events/itemmdl.txt", "r");
 		char line[96];
 		while (f && fgets(line, sizeof line, f) && s_nitemmdl < 96) {
 			int it;
@@ -373,7 +372,7 @@ static bool load_model(Model* m)
 	Character* c = malloc(sizeof *c);
 	char dir[64], err[64];
 	snprintf(dir, sizeof dir, PACK_DIR "/chr/%s", m->folder);   // chr_load takes what the reader read
-	u64 t0 = svcGetSystemTick();
+	u64 t0 = sys_time();
 	if (!c || !chr_load(c, dir, m->name, err, sizeof err)) {
 		free(c);
 		m->failed = true;
@@ -381,7 +380,7 @@ static bool load_model(Model* m)
 	}
 	m->chr = c;
 	perf_event("stagemdl", "%s/%s set up in %.1f ms, %d of %d loaded, %.0f away", m->folder, m->name,
-	           perf_ms(svcGetSystemTick() - t0), loaded + 1, s_nmodels, s_dist);
+	           perf_ms(sys_time() - t0), loaded + 1, s_nmodels, s_dist);
 	return true;
 }
 
@@ -504,16 +503,6 @@ static bool npc_shown(int i, int stage, float x, float z)
 	return dx * dx + dz * dz <= SM_RANGE * SM_RANGE;
 }
 
-bool stagemdl_npc_placed(int kind)
-{
-	float me[3], yaw;
-	p_player(me, &yaw);
-	for (int i = 0; i < N_NPC; i++)
-		if (k_npc[i].kind == kind && npc_shown(i, ev_stage(), me[0], me[2]))
-			return true;
-	return false;
-}
-
 static bool npc_load(int i)
 {
 	const Npc* n = &k_npc[i];
@@ -542,19 +531,17 @@ static bool npc_load(int i)
 	return true;
 }
 
-static void npc_draw(const C3D_Mtx* view, int uModelView, int uBones)
+static void npc_draw(const Mat4* view)
 {
 	float me[3], yaw;
 	p_player(me, &yaw);
 	int stage = ev_stage();
 	float dt = 0.0f;
-	if (!stereo_eye()) {             // once a frame, not once an eye (stereo.h)
-		u64 now = osGetTime();
-		dt = (float)(now - s_npc_ms) / 1000.0f;
-		if (dt > 0.1f)
-			dt = 1.0f / 30.0f;       // the first frame, or one after a menu
-		s_npc_ms = now;
-	}
+	u64 now = sys_time() / 1000;
+	dt = (float)(now - s_npc_ms) / 1000.0f;
+	if (dt > 0.1f)
+		dt = 1.0f / 30.0f;       // the first frame, or one after a menu
+	s_npc_ms = now;
 	s_npc_clock = fmodf(s_npc_clock + dt, 3600.0f);
 	// A placed character a scene takes over is the scene's until it ends (demo_takes_chara, 0x4a0b30); the
 	// others go on with their own motion, as the PC leaves them alone. (The port used to let a placed copy
@@ -565,20 +552,18 @@ static void npc_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		if (!npc_shown(i, stage, me[0], me[2])) {
 			if (s_npc[i].loaded)
 				npc_free(i);
-			if (n->stage != stage)
-				s_npc[i].failed = false;   // a missing file is asked for once a stage, not once a frame
 			continue;
 		}
 		if (demo_takes_chara(n->kind, 0) || !npc_load(i))
 			continue;                // CharaCreate(kind, 0, ...): the scene has this very chara
-		C3D_Mtx model, mv;
-		Mtx_Identity(&model);
-		Mtx_Translate(&model, n->pos[0], n->pos[1], n->pos[2], true);
-		Mtx_RotateY(&model, n->yaw, true);
+		Mat4 model, mv;
+		mat4_identity(&model);
+		mat4_translate(&model, n->pos[0], n->pos[1], n->pos[2]);
+		mat4_rotate_y(&model, n->yaw);
 		if (!n->anim && stay_turned(n->kind))
-			Mtx_RotateY(&model, 3.1415927f, true);
-		Mtx_Multiply(&mv, view, &model);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
+			mat4_rotate_y(&model, 3.1415927f);
+		mat4_mul(&mv, view, &model);
+		gfx_modelview(&mv);
 		if (n->anim) {
 			const Anim* a = &s_npc[i].anim;
 			float len = (float)(a->frames ? a->frames : 1);
@@ -593,7 +578,7 @@ static void npc_draw(const C3D_Mtx* view, int uModelView, int uBones)
 			pose(&s_npc[i].chr, n->kind, -1.0f);
 		}
 		chrlight_at(n->pos, false);
-		chr_draw(&s_npc[i].chr, uBones);
+		chr_draw(&s_npc[i].chr);
 	}
 }
 
@@ -695,23 +680,19 @@ void stagemdl_preload(int stage, float x, float z)
 	}
 }
 
-void stagemdl_draw(const C3D_Mtx* view, int uModelView, int uBones)
+void stagemdl_draw(const Mat4* view)
 {
-	// the second eye of a 3D frame draws what the first one did and loads nothing (stereo.h)
-	bool second = stereo_eye() != 0;
-	if (!second)
-		stagemdl_update(ev_stage());
-	npc_draw(view, uModelView, uBones);
+	stagemdl_update(ev_stage());
+	npc_draw(view);
 	if (!s_nplaces)
 		return;
-	if (!second)
-		s_frame++;
+	s_frame++;
 	float me[3], yaw;
 	p_player(me, &yaw);
-	bool loaded_one = second;
+	bool loaded_one = false;
 	const float ahead = (SM_RANGE + SM_AHEAD) * (SM_RANGE + SM_AHEAD);
 	// first the loaded models in range or about to be: none of them is the one a load drops
-	for (int i = 0; i < s_nplaces && !second; i++) {
+	for (int i = 0; i < s_nplaces; i++) {
 		float d2;
 		if (s_models[s_places[i].model].chr && shown(&s_places[i], me[0], me[2], &d2) && d2 <= ahead)
 			s_models[s_places[i].model].used = s_frame;
@@ -744,33 +725,33 @@ void stagemdl_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		m->used = s_frame;
 		if (d2 > SM_RANGE * SM_RANGE)
 			continue;
-		C3D_Mtx model, mv;
-		Mtx_Identity(&model);
-		Mtx_Translate(&model, p->pos[0], p->pos[1] + place_lift(i), p->pos[2], true);
+		Mat4 model, mv;
+		mat4_identity(&model);
+		mat4_translate(&model, p->pos[0], p->pos[1] + place_lift(i), p->pos[2]);
 		float r[3] = { p->rot[0], p->rot[1], p->rot[2] };
 		for (int k = 0; k < 8; k++)
 			if (s_turn[k].kind == p->kind)
 				r[0] += s_turn[k].r[0], r[1] += s_turn[k].r[1], r[2] += s_turn[k].r[2];
-		Mtx_RotateZ(&model, r[2], true);
-		Mtx_RotateY(&model, r[1], true);
-		Mtx_RotateX(&model, r[0], true);
+		mat4_rotate_z(&model, r[2]);
+		mat4_rotate_y(&model, r[1]);
+		mat4_rotate_x(&model, r[0]);
 		float k = stay_scale(p->kind);
 		if (k != 1.0f)
-			Mtx_Scale(&model, k, k, k);
+			mat4_scale(&model, k, k, k);
 		if (stay_turned(p->kind))
-			Mtx_RotateY(&model, 3.1415927f, true);
-		Mtx_Multiply(&mv, view, &model);
-		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uModelView, &mv);
+			mat4_rotate_y(&model, 3.1415927f);
+		mat4_mul(&mv, view, &model);
+		gfx_modelview(&mv);
 		pose(m->chr, p->kind, s_play);
 		shadow_cast_placed(m->chr, &model, p->kind);   // its .kg1's shadow, as the PC's characters (shadow.c)
 		chrlight_at(p->pos, false);
 		// 0x50d680: the televisions' pictures (0x557 in Woodside's 208, 0x558 in the hotel's 312) take the
 		// film grain's texture, whose colour is 0xde99, once 0x50b340 has set their bit: 69 and 476, which
 		// also show them
-		C3D_Tex* grain = p->kind == 0x557 || p->kind == 0x558 ? noise_screen() : NULL;
+		Texture* grain = p->kind == 0x557 || p->kind == 0x558 ? noise_screen() : NULL;
 		if (grain)
-			chr_draw_screen(m->chr, uBones, grain, 0xded2ce);
+			chr_draw_screen(m->chr, grain, 0xded2ce);
 		else
-			chr_draw(m->chr, uBones);
+			chr_draw(m->chr);
 	}
 }

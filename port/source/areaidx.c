@@ -35,7 +35,7 @@ bool areaidx_load(const char* pack_dir, const char* area)
 	if (I.data) {
 		ok = size >= 16;
 	} else {
-		FILE* f = fopen(path, "rb");
+		FILE* f = sys_open(path, "rb");
 		if (!f)
 			return false;
 		fseek(f, 0, SEEK_END);

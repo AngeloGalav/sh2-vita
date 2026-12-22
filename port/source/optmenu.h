@@ -1,19 +1,17 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include "map.h"
 #include <stdio.h>
 
 // The PC's options screens (0x469ad0 runs them, 0x461600 / 0x464eb0 draw them, the texts are
-// data/etc/message/option_msg_?.mes, pack/events/option.msg), regrouped for the 3DS (port/UI.md,
-// "Options"): the PC's settings, its value names and defaults, the Enhanced Edition's and the
-// port's own, in five tabs on the touch screen (Controls, Game, Display, Sound, System; L and R or a
-// tap switch them), with the PC's Brightness Level screen and the port's Buttons page the only
-// screens a row opens. The PC's pages (Game, Advanced and Control Options) and the Vibration row,
-// which has nothing to set on the 3DS, are gone; the regrouping is the port's (STATUS.md section 3).
+// data/etc/message/option_msg_?.mes, pack/events/option.msg), regrouped (port/UI.md,
+// "Options"): the PC's settings, its value names and defaults, the Enhanced Edition's and the port's
+// own, in six tabs (Controls, Game, Display, Sound, System, Debug; L and R switch them), with the
+// PC's Brightness Level screen and the port's Buttons page the only screens a row opens. The PC's
+// pages (Game, Advanced and Control Options) and the Vibration row, which has nothing to set on the
+// Vita, are gone; the regrouping is the port's (STATUS.md section 3).
 //
-// The top screen explains the chosen setting: what it does, each value and what it changes in play
-// (a drawing beside the two values where one helps, figures.c), and a note when another setting
-// overrides it. Values change at once; leaving with changes asks "Change the settings?" as the PC
+// Values change at once; leaving with changes asks "Change the settings?" as the PC
 // does, and No puts the old values back. See PROGRAMS.md "Options".
 
 typedef struct {
@@ -21,7 +19,7 @@ typedef struct {
 	u8 control_type;     // gControlType: 0 Rotational Style (3D tank), 1 Directional Style
 	u8 lang;             // 0x1dbec06: 1 English, 2 French, 3 German, 4 Italian, 5 Spanish
 	u8 subtitles;        // 0x1dbec07: 0 Off, 1 On
-	u8 speaker;          // 0x1dbebfb on the PC; here 0 Mono, 1 Stereo, 2 Surround (the 3DS's modes)
+	u8 speaker;          // 0x1dbebfb on the PC; here 0 Mono, 1 Stereo, 2 Surround (as stereo: audio.c)
 	u8 bgm, se;          // 0x1dbebfc / 0x1dbebfd: 0..15, 12 by default
 	// ADVANCED OPTIONS
 	u8 bright;           // 0x1dbebf6: 0..7, 3 by default
@@ -37,9 +35,6 @@ typedef struct {
 	u8 blood;            // 0x1dbebff: 0 Normal, 1 Green, 2 Violet, 3 Black
 	u8 bullet;           // 0x1dbec05: Bullet Adjust 1..3
 	// the port's own: display and Enhanced Edition settings (all EE ones on by default as in the EE)
-	u8 msg_top;          // messages and subtitles on the top screen
-	u8 stereo;           // stereoscopic 3D on the top screen (stereo.h), on by default
-	u8 picture;          // Picture: 0 Soft (the default), 1 Sharp (picture.h)
 	u8 ps2_flash;        // EE "PS2FlashlightBrightness"
 	u8 noise_ps2;        // EE "PS2StyleNoiseFilter"
 	u8 ps2_camera;       // EE PS2 camera speed
@@ -47,11 +42,7 @@ typedef struct {
 	u8 toggle_run;       // EE "EnableToggleSprint"
 	u8 hold_stomp;       // EE hold A to stomp
 	u8 swap_attack;      // EE light and heavy attacks swapped
-	// the hardware profile (profile.c, port/OLD3DS.md): 0 Auto, then Old 3DS / Low / 30 fps or
-	// New 3DS / High / 60 fps
-	u8 hwprofile;        // Advanced Options "Hardware"
-	u8 quality;          // Advanced Options "Quality"
-	u8 framerate;        // Advanced Options "Frame Rate"
+	u8 framerate;        // 1: an even 30 fps, 2: 60
 	u8 res;              // the Vita: 0 the display's 960 x 544, 1 720 x 416
 	u8 trilinear;        // the Vita: 0 bilinear within a level, 1 trilinear between levels
 	u8 fog_size;         // the Vita: the fog's target, a half, a third or a quarter of the view each way
@@ -60,7 +51,6 @@ typedef struct {
 	u8 filters;          // the Vita: the PC's 2D filters in the scenes that use them (main.c filters_frame)
 	u8 shot_light;       // the room lit by a gunshot (0x509f40), on as the PC has it; the row is the port's
 	u8 vita_cam;         // the Vita: 2, the camera was put back on Original after a build moved it
-	u8 ctrllayout;       // Control Options "Layout"
 	u8 camera;           // Control Options "Camera": 0 the PC's, 1 the port's behind camera (tpcam.c)
 	// Cheats (the port's): Infinite Stamina on by default, the rest off
 	u8 inf_stamina;      // James runs without tiring
@@ -72,9 +62,10 @@ typedef struct {
 	// and the Vita's periodic diagnostics in vita_log.txt (off: nothing written to the card in play)
 	u8 dbg_hud, dbg_perflog, dbg_shadows, dbg_log;
 	u8 dbg_watch;        // Debug tab Freeze Watchdog: 1 on (perf.c)
-	u8 dbg_guard;        // Debug tab Sound Buffer Guard: 1 on (the Vita mixer, ndsp.c)
+	u8 dbg_guard;        // Debug tab Sound Buffer Guard: 1 on (snd.c)
 	u8 dbg_cone;         // Debug tab Shadow Cone: 80 % .. 110 % of the cone in steps of 5 (3: 95 %)
 	u8 dbg_maptest, dbg_fogtest;   // the map and fog test views; not saved
+	u8 dbg_burst;                  // On keeps 16 frames three seconds later (gfx_burst), then goes Off
 	u8 dbg_camtrace;               // On writes the camera's last minute to camtrace.txt, then goes Off
 } Options;
 
@@ -93,12 +84,9 @@ bool optmenu_active(void);
 bool optmenu_update(u32 down);           // true while it is open
 // The brightness screen is up: the caller draws the scene undimmed so the level can be judged.
 bool optmenu_brightness(void);
-// Inside a C3D frame on the top screen, after the scene: the panels through draw (main.c's 2D
+// Inside a frame, after the scene: the panels through draw (main.c's 2D
 // service), the text through font.c (the caller flushes it).
 void optmenu_draw_top(MapDrawFn draw);
 void optmenu_panel(MapDrawFn draw, const char* title);   // the Vita: the options' panel and title, for other lists
 // Noise Effect is the chosen row: the title draws the grain under the explainer, so it can be seen.
 bool optmenu_noise_focus(void);
-// debug.txt "textcheck": every setting's explainer and row laid out in every language the pack has
-// and both button layouts, each text that had to be cut written to out; the number cut.
-int optmenu_textcheck(FILE* out, Options* live);

@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 #include "envlight.h"
 
 // The stages' light and fog functions (Stage_Data +0x34, the second of its five): the PC runs the stage's

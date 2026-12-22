@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 #include "chr.h"
 
 // Character and map shadows as the PC draws them: stencil shadow volumes built on the CPU from each
@@ -12,7 +11,6 @@
 // Characters themselves receive no shadow, as on the PC. See LIGHTING.md section 11.
 
 bool shadow_init(void);
-void shadow_exit(void);
 
 // Before the characters are drawn: the light and how dark a shadowed pixel gets (0 = no shadows,
 // 1 = black). Off when strength <= 0.
@@ -51,17 +49,15 @@ void shadow_map_off(int map, int obj);
 // A stage-placed model (stagemdl.c) after its pose: the PC adds kinds 0x400..0x5ff with a .kg1 to
 // its shadow characters like the others (0x50b5d0 -> 0x50b210 -> 0x5a5c70), save a few by the
 // room (0x5abcd0). The pickups (0x7xx) cast none.
-void shadow_cast_placed(const Character* c, const C3D_Mtx* model, int kind);
+void shadow_cast_placed(const Character* c, const Mat4* model, int kind);
 bool shadow_is_drop(void);           // this frame's are drop shadows
-void shadow_cast_scene(const Character* c, const C3D_Mtx* model, float floor_y, const float* light);
+void shadow_cast_scene(const Character* c, const Mat4* model, float floor_y, const float* light);
 // Around character draws: their pixels are marked so the darkening pass leaves them alone.
 void shadow_mark_begin(void);
 void shadow_mark_end(void);
 // After the characters: counts the volumes in the stencil buffer and darkens the shadowed pixels.
-void shadow_draw(const C3D_Mtx* proj, const C3D_Mtx* view, const C3D_Mtx* ortho);
+void shadow_draw(const Mat4* proj, const Mat4* view);
 
-// The stencil value the frame must be cleared to (C3D_RenderTargetClear's depth word, top byte).
-#define SHADOW_STENCIL_CLEAR 0x80000000u
 
 // Enhanced Edition EnableSoftShadows opacity (of 255) for a room (bgm_room_id) and chapter.
 int shadow_ee_opacity(int room_id, bool born_from_a_wish);

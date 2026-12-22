@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 
 // The blood a fight leaves (the PC's Effect2 "impact queue" classes, 0x4ca720 registers them):
 //   hit splash   0x4c7d40 posts class 5 (0x4eac00) at the hit enemy: for half a second it follows
@@ -15,13 +14,10 @@
 // colours (0x4c7bd0 hands the option to the classes), so floors darken towards the blood's colour.
 // See PROGRAMS.md "Blood".
 
-// Sets the program for world-space triangles with the vertex colour passed through (main.c).
-typedef void (*BloodBindFn)(const C3D_Mtx* proj, const C3D_Mtx* view);
 // The floor under (x, z) near y_ref (Y down) from the room's collision; false: none known.
 typedef bool (*BloodFloorFn)(float x, float z, float y_ref, float* y);
 
-bool blood_init(const char* pack_dir, BloodBindFn bind, BloodFloorFn floor);
-void blood_exit(void);
+bool blood_init(const char* pack_dir, BloodFloorFn floor);
 void blood_clear(void);                  // a new room: nothing carries over
 void blood_set_color(int color);         // Blood Color 0 Normal, 1 Green, 2 Violet, 3 Black
 
@@ -40,8 +36,7 @@ void blood_footstep(const float foot[3], float yaw);
 void blood_forget(const float* owner);
 
 void blood_update(float dt);
-// After the opaque scene, with the light environment unbound. fog_start, fog_end: the room's fog
-// (D3DRS_FOGSTART / FOGEND), near, far: the depth range, for the blood's own fog table. It leaves the
-// fog colour black and its table bound: the caller puts the room's back.
-void blood_draw(const C3D_Mtx* proj, const C3D_Mtx* view, float fog_start, float fog_end, float near, float far);
+// After the opaque scene. fog: the PC's for the blood, black from the room's D3DRS_FOGSTART to FOGEND, or
+// NULL when the room has none.
+void blood_draw(const Mat4* proj, const Mat4* view, const GfxFog* fog);
 const char* blood_status(void);          // debug HUD line

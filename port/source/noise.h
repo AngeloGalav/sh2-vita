@@ -1,6 +1,5 @@
 #pragma once
-#include <3ds.h>
-#include <citro3d.h>
+#include "vita/gfx.h"
 
 // The PC's "Noise Effect" (Advanced Options, Playing_Info byte 0x1dbec0b, off by default): a film
 // grain over the picture. Every frame 0x478520 fills a 128x128 DXT1 texture with random 4x4 blocks
@@ -11,23 +10,19 @@
 // The Enhanced Edition's "PS2StyleNoiseFilter" (Patches/PS2NoiseFilter.cpp, zlib licence) makes
 // the grey 7.4 times darker and the grain stronger, which darkens the picture like the PS2.
 //
-// Here the texture is 4-bit luminance with the same four levels and tint, refilled every frame
-// (two textures in turn so the GPU never reads one being written), and drawn one texel per
-// pixel across the top screen.
+// Here the texture is a grey one with the same four levels, refilled every frame (two in turn, so the
+// GPU never reads one being written), and drawn one texel per unit of the 400 x 240 layout.
 
 bool noise_init(void);
-void noise_exit(void);
 // on: the option; level: brightness 0..7; ps2: the Enhanced Edition's PS2 style.
 void noise_set(bool on, int level, bool ps2);
 bool noise_on(void);
-// Draws the grain over the top screen. The caller has bound the 2D program (vertices in
-// top-screen pixels, y up, as main.c's ui_draw) and turned the depth test off.
+// Draws the grain over the screen.
 void noise_draw(void);
 // The same whether the option is on or not (the game over's grain, gameover.c).
 void noise_draw_always(void);
 // A texture of fresh grain every frame, for the televisions' screens (0x50d680 draws the models 0x557 and
 // 0x558 with 0x478520's texture in place of their own). NULL without memory.
-C3D_Tex* noise_screen(void);
-// Over a movie (movie.c's program: float x, y and float u, v, an ortho projection, y up), on the
-// picture only (x0, y0)-(x1, y1) as the Enhanced Edition keeps it off the black bars.
+Texture* noise_screen(void);
+// Over a movie, on the picture only (x0, y0)-(x1, y1) as the Enhanced Edition keeps it off the black bars.
 void noise_draw_movie(float x0, float y0, float x1, float y1);

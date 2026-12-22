@@ -14,9 +14,8 @@ pt ev 21
 pt ev 13
 pt expect stage 26
 pt evgo 25
-pt until panel 20
-pt press DOWN
-pt press A
+pt until picture 20
+pt cursor 57 -75
 pt idle
 pt until stage 24 20
 pt ev 3
@@ -26,10 +25,8 @@ pt expect item 38 1
 pt ev 8
 pt expect stage 26
 pt evgo 25
-pt until panel 20
-pt press DOWN
-pt press DOWN
-pt press A
+pt until picture 20
+pt cursor 57 -128
 pt idle
 pt until stage 25 20
 pt ev 17
@@ -54,9 +51,8 @@ pt ev 16
 pt ev 37
 pt expect stage 26
 pt evgo 25
-pt until panel 20
-pt press DOWN
-pt press A
+pt until picture 20
+pt cursor 57 -75
 pt idle
 pt until stage 24 20
 pt expect flag 232 1
@@ -67,10 +63,8 @@ pt ev 13
 pt ev 8
 pt expect stage 26
 pt evgo 25
-pt until panel 20
-pt press DOWN
-pt press DOWN
-pt press A
+pt until picture 20
+pt cursor 57 -128
 pt idle
 pt until stage 25 20
 pt ev 1

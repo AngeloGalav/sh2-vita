@@ -1,5 +1,5 @@
 #pragma once
-#include <3ds.h>
+#include "vita/sys.h"
 
 // Subtitles of the PC game's movies. The movie loop's subtitle step (0x43de10) shows message base + i
 // of the loaded stage's message file while the movie's frame number lies between the two frames of

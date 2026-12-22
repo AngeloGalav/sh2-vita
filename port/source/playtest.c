@@ -9,6 +9,7 @@
 #include "combat.h"
 #include "events.h"
 #include "prog.h"
+#include "prog_int.h"
 #include "playnav.h"
 #include "stagewalls.h"
 #include "chrlight.h"
@@ -20,7 +21,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define PACK_DIR "sdmc:/3ds/sh23ds"
+#define PACK_DIR DATA_DIR
 #define LOG_PATH PACK_DIR "/ptlog.txt"
 #define MAX_CMDS 512
 
@@ -55,7 +56,7 @@ static int s_ev_stage;                   // the stage an "ev" started in
 static int s_target_stage = -1;          // the stage whose event an "ev" is about (walking may leave it)
 
 // ---------------------------------------------------------------- walking ("walk 1")
-// With walk mode on, "ev" walks James to the trigger with the Circle Pad (playnav.c picks the way
+// With walk mode on, "ev" walks James to the trigger with the left stick (playnav.c picks the way
 // over the loaded collision) and takes the doors on the way (a breadth-first search over the
 // stage's door events that pass their flags now) instead of warping and placing him.
 static bool s_walkmode;
@@ -263,7 +264,7 @@ static int walk_update(const PtState* st, float dt)
 		s_wpad[0] = fmaxf(-1.0f, fminf(1.0f, diff * 2.5f));
 		s_wpad[1] = d < 250.0f ? 0.6f : 1.0f;
 		if (d > 1500.0f && fabsf(diff) < 0.25f)
-			s_wheld = KEY_B;                        // run on the long stretches
+			s_wheld = PAD_CIRCLE;                        // run on the long stretches
 	}
 	return 0;
 }
@@ -484,7 +485,7 @@ bool playtest_fast(void) { return s_fast; }
 void playtest_log(const char* fmt, ...)
 {
 	if (!s_log) {
-		s_log = fopen(LOG_PATH, "w");
+		s_log = sys_open(LOG_PATH, "w");
 		if (!s_log)
 			return;
 	}
@@ -546,9 +547,9 @@ static void press(u32 keys, int hold, int gap)
 static u32 parse_keys(const char* s)
 {
 	static const struct { const char* n; u32 k; } K[] = {
-		{ "A", KEY_A }, { "B", KEY_B }, { "X", KEY_X }, { "Y", KEY_Y }, { "L", KEY_L }, { "R", KEY_R },
-		{ "ZL", KEY_ZL }, { "ZR", KEY_ZR }, { "START", KEY_START }, { "SELECT", KEY_SELECT },
-		{ "UP", KEY_DUP }, { "DOWN", KEY_DDOWN }, { "LEFT", KEY_DLEFT }, { "RIGHT", KEY_DRIGHT },
+		{ "A", PAD_CROSS }, { "B", PAD_CIRCLE }, { "X", PAD_TRIANGLE }, { "Y", PAD_SQUARE }, { "L", PAD_L }, { "R", PAD_R },
+		{ "ZL", PAD_REAR_L }, { "ZR", PAD_REAR_R }, { "START", PAD_START }, { "SELECT", PAD_SELECT },
+		{ "UP", PAD_UP }, { "DOWN", PAD_DOWN }, { "LEFT", PAD_LEFT }, { "RIGHT", PAD_RIGHT },
 	};
 	u32 k = 0;
 	char buf[64];
@@ -578,18 +579,18 @@ static void auto_advance(const PtState* st)
 		// the results go on with START; the clear data question and slot screen are left with B
 		// (scripts that want the clear data saved use "press")
 		static int alt;
-		press(alt++ & 1 ? KEY_B : KEY_START, 2, 8);
+		press(alt++ & 1 ? PAD_CIRCLE : PAD_START, 2, 8);
 	} else if (st->state != PT_GAME) {
 		return;
 	} else if (st->demo) {
 		if (s_skip)
-			press(KEY_START, 2, 20);
+			press(PAD_START, 2, 20);
 	} else if (st->message) {
-		press(KEY_A, 2, 6);
+		press(PAD_CROSS, 2, 6);
 	} else if (st->save_prompt) {
-		press(KEY_B, 2, 6);
+		press(PAD_CIRCLE, 2, 6);
 	} else if (st->paused) {
-		press(KEY_START, 2, 6);
+		press(PAD_START, 2, 6);
 	} else if (st->prog && prog_choice_waiting()) {
 		int k = 0;
 		if (s_nanswers) {
@@ -598,10 +599,10 @@ static void auto_advance(const PtState* st)
 		}
 		playtest_log("answer %d of %d", k, prog_choice_waiting());
 		for (int i = 0; i < k; i++)
-			press(KEY_DDOWN, 2, 4);
-		press(KEY_A, 2, 6);
+			press(PAD_DOWN, 2, 4);
+		press(PAD_CROSS, 2, 6);
 	} else if (st->picture && st->prog && !st->panel) {
-		press(KEY_A, 2, 6);          // a still waiting for a button
+		press(PAD_CROSS, 2, 6);          // a still waiting for a button
 	} else {
 		return;
 	}
@@ -819,10 +820,10 @@ static bool event_pose(const EvInfo* e, const PtState* st, float pos[3], float* 
 
 static bool copy_file(const char* from, const char* to)
 {
-	FILE* a = fopen(from, "rb");
+	FILE* a = sys_open(from, "rb");
 	if (!a)
 		return false;
-	FILE* b = fopen(to, "wb");
+	FILE* b = sys_open(to, "wb");
 	if (!b) {
 		fclose(a);
 		return false;
@@ -934,6 +935,13 @@ static void step(const PtState* st)
 		next();
 		return;
 	}
+	if (!strcmp(op, "cursor") && sscanf(arg, "%f %f", &f[0], &f[1]) == 2) {
+		// "cursor X Y": the cursor over a puzzle's still put there (p_cursor), then CROSS
+		p_cursor_x = f[0], p_cursor_y = f[1];
+		press(PAD_CROSS, 2, 6);
+		next();
+		return;
+	}
 	if (!strcmp(op, "press")) {
 		char keys[64] = "";
 		int hold = 2;
@@ -947,9 +955,9 @@ static void step(const PtState* st)
 		int n = 1;
 		sscanf(arg, "%d", &n);
 		for (int k = 0; k < n && k < 8; k++) {
-			press(KEY_R, 20, 0);
-			press(KEY_R | KEY_A, 2, 0);
-			press(KEY_R, 40, 0);
+			press(PAD_R, 20, 0);
+			press(PAD_R | PAD_CROSS, 2, 0);
+			press(PAD_R, 40, 0);
 		}
 		press(0, 1, 10);
 		next();
@@ -1167,7 +1175,7 @@ static void step(const PtState* st)
 				next();
 				return;
 			}
-			press(KEY_A, 2, 4);
+			press(PAD_CROSS, 2, 4);
 			s_phase = 2;
 			s_frames = 0;
 			return;
@@ -1243,7 +1251,7 @@ static void step(const PtState* st)
 				float p2[3] = { st->pos[0], st->pos[1], st->pos[2] };
 				H->place(p2, atan2f(s_aim[0] - p2[0], s_aim[1] - p2[2]));
 			}
-			press(KEY_A, 2, 4);
+			press(PAD_CROSS, 2, 4);
 			s_phase = 3;
 			s_frames = 0;
 			return;
@@ -1263,18 +1271,19 @@ static void step(const PtState* st)
 		return;
 	}
 	if (!strcmp(op, "cube") && sscanf(arg, "%d %d", &a, &b) == 2) {
-		// "cube A B": in the cube room's control (EvProgControlCube, its panel up), Up turns the outer
+		// "cube A B": in the cube room's control (EvProgControlCube), Up turns the outer
 		// ring and Right the inner one a quarter until they read A and B (flags 317..320), then B
 		if (s_npress)
 			return;
 		int ra = ev_flag(317) | ev_flag(318) << 1, rb = ev_flag(319) | ev_flag(320) << 1;
 		if (ra != (a & 3))
-			press(KEY_DUP, 2, 6);
+			press(PAD_UP, 2, 6);
 		else if (rb != (b & 3))
-			press(KEY_DRIGHT, 2, 6);
+			press(PAD_RIGHT, 2, 6);
 		else {
 			playtest_log("cube: rings %d %d, ways %d %d", ra, rb, ev_flag(325), ev_flag(326));
-			press(KEY_B, 2, 10);
+			press(0, 1, 60);             // the game takes B once the rings have stopped
+			press(PAD_CIRCLE, 2, 10);
 			next();
 		}
 		return;
@@ -1364,8 +1373,8 @@ static void step(const PtState* st)
 		}
 		if (combat_held()) {
 			if (!s_npress) {
-				press(KEY_A, 1, 1);
-				press(KEY_B, 1, 1);
+				press(PAD_CROSS, 1, 1);
+				press(PAD_CIRCLE, 1, 1);
 			}
 		} else if (combat_hp() < 0.4f * JAMES_HP_MAX && (heal_t -= s_dt) <= 0.0f) {
 			heal_t = 2.0f;                  // the smallest item that does
@@ -1419,7 +1428,7 @@ static void step(const PtState* st)
 				float rd = remainderf(run_dir - st->yaw, 2.0f * (float)M_PI);
 				s_wpad[0] = fabsf(rd) > 0.3f ? (rd > 0 ? -1.0f : 1.0f) : -rd * 2.0f;
 				s_wpad[1] = fabsf(rd) < 0.9f ? 1.0f : 0.0f;
-				s_wheld = KEY_B;               // run
+				s_wheld = PAD_CIRCLE;               // run
 				if (nd > keep + 400.0f)
 					back_t = 0.0f;             // far enough: turn and shoot
 			} else if (!gun && nd > 600.0f) {
@@ -1432,7 +1441,7 @@ static void step(const PtState* st)
 				// facing away (after a run): turn first, the ready turn only reaches 100 degrees
 				s_wpad[0] = diff > 0 ? -1.0f : 1.0f;
 			} else {
-				s_wheld = KEY_R;               // ready: the game turns James to the nearest enemy
+				s_wheld = PAD_R;               // ready: the game turns James to the nearest enemy
 				if (gun && nd < keep * 0.8f)
 					back_t = 0.0f;              // (the next frame runs again)
 				// the plank up: step in (it reaches about 200); the weapon comes up only once the
@@ -1441,7 +1450,7 @@ static void step(const PtState* st)
 					s_wpad[1] = 0.7f;
 				if (++a_gap >= (gun ? 10 : 24) && !s_npress) {
 					a_gap = 0;
-					press(KEY_R | KEY_A, 2, 0);
+					press(PAD_R | PAD_CROSS, 2, 0);
 				}
 			}
 		}
@@ -1488,8 +1497,8 @@ static void step(const PtState* st)
 		}
 		auto_advance(st);
 		if (combat_held() && !s_npress) {
-			press(KEY_A, 1, 1);          // held by an enemy: struggle free as a player does
-			press(KEY_B, 1, 1);
+			press(PAD_CROSS, 1, 1);          // held by an enemy: struggle free as a player does
+			press(PAD_CIRCLE, 1, 1);
 		}
 		static int dead_frames;
 		dead_frames = alive || s_frames == 1 ? 0 : dead_frames + 1;
@@ -1539,12 +1548,12 @@ static void step(const PtState* st)
 	if (!strcmp(op, "idle"))
 		sscanf(arg, "%f", &limit);
 	else if (!strcmp(op, "until"))
-		sscanf(arg, !strncmp(arg, "flag", 4) ? "%*s %*d %*d %f" : !strncmp(arg, "panel", 5) ? "%*s %f" : "%*s %*d %f", &limit);
+		sscanf(arg, !strncmp(arg, "flag", 4) ? "%*s %*d %*d %f" : !strncmp(arg, "panel", 5) || !strncmp(arg, "picture", 7) ? "%*s %f" : "%*s %*d %f", &limit);
 	if (s_phase == 0) {
 		auto_advance(st);
 		if (combat_held() && !s_npress && st->state == PT_GAME) {
-			press(KEY_A, 1, 1);
-			press(KEY_B, 1, 1);
+			press(PAD_CROSS, 1, 1);
+			press(PAD_CIRCLE, 1, 1);
 		}
 		bool title_ok = !strcmp(op, "idle") && strstr(arg, "title") && st->state == PT_TITLE;
 		if (!strcmp(op, "until")) {
@@ -1555,6 +1564,8 @@ static void step(const PtState* st)
 			           idle(st)) {
 				result(true, c);
 				next();
+			} else if (!strcmp(word, "picture") && st->picture && !st->message && !s_npress) {
+				next();                // the same with a still and the cursor on it ("cursor")
 			} else if (!strcmp(word, "panel") && st->panel && !st->message && !s_npress) {
 				next();                // a puzzle or choice panel is up: the script plays it
 			} else if (s_cmd_t > limit) {
@@ -1773,7 +1784,7 @@ static void step(const PtState* st)
 			EvInfo d;
 			ev_info(s_route_door, &d);
 			if (d.kind == 2 || d.kind == 3 || d.kind == 7 || d.kind == 10)
-				press(KEY_A, 2, 2);
+				press(PAD_CROSS, 2, 2);
 			s_in_stage = st->stage, s_in_ev = s_route_door;
 			s_doors_taken++;
 			s_phase = 22;
@@ -1831,7 +1842,7 @@ static void step(const PtState* st)
 					H->use_item(e.item);
 				s_changes = 0;
 			} else if (e.kind == 2 || e.kind == 7 || e.kind == 10) {
-				press(KEY_A, 2, 2);
+				press(PAD_CROSS, 2, 2);
 				s_changes = 0;
 			}
 			s_phase = 3;
@@ -1942,28 +1953,14 @@ static void step(const PtState* st)
 		}
 		return;
 	}
-	// "combine A B [C]": through the item list as a player does it: Y opens it, the D-pad goes to
-	// each item, R marks the first ones, A uses the last
+	// "combine A B [C]": what the item screen's Combine does with them
 	if (!strcmp(op, "combine")) {
 		int it[3] = { 0, 0, 0 }, n = sscanf(arg, "%d %d %d", &it[0], &it[1], &it[2]);
 		if (s_phase == 1) {
-			int cur = 0;
-			press(KEY_Y, 2, 6);
-			for (int k = 0; k < n; k++) {
-				int row = H->inv_index ? H->inv_index(it[k]) : -1;
-				if (row < 0) {
-					char what[64];
-					snprintf(what, sizeof what, "combine: James does not have item %d", it[k]);
-					result(false, what);
-					s_npress = 0;
-					next();
-					return;
-				}
-				for (; cur < row; cur++)
-					press(KEY_DDOWN, 2, 4);
-				for (; cur > row; cur--)
-					press(KEY_DUP, 2, 4);
-				press(k + 1 < n ? KEY_R : KEY_A, 2, 6);
+			if (n < 1 || !H->combine || !H->combine(it, n)) {
+				result(false, "combine: James does not have them all");
+				next();
+				return;
 			}
 			s_phase = 2;
 			s_frames = 0;
@@ -2045,7 +2042,7 @@ void playtest_frame(const PtState* st, u32* down, u32* held, float dt)
 
 bool playtest_steering(void) { return s_active && s_wpad_on; }
 
-void playtest_pad(circlePosition* cp)
+void playtest_pad(Stick* cp)
 {
 	if (!s_active)
 		return;

@@ -3,22 +3,15 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
-#include <tex3ds.h>
 
 #define MAX_CODE 0x200
 #define MAX_GLYPHS 1024      // per frame: a full results screen is about 450
 
-// An atlas texel in the 400 x 240 layout's units, and the pixel it snaps to. The 3DS's atlas holds
-// the glyphs one texel per pixel of that layout; the Vita's (ui.py) one texel per pixel of 960 x 544.
-#ifdef SH2_VITA
+// An atlas texel in the 400 x 240 layout's units, and the pixel it snaps to. The atlas (ui.py)
+// holds the glyphs one texel per pixel of 960 x 544.
 #define GLYPH_SX (400.0f / 960.0f)
 #define GLYPH_SY (240.0f / 544.0f)
 #define GLYPH_PEN 0.0f       // the atlas' box starts where the PC's starts one pixel in (ui.py FONT_INSET)
-#else
-#define GLYPH_SX 1.0f
-#define GLYPH_SY 1.0f
-#define GLYPH_PEN 1.0f
-#endif
 static inline float snap_x(float v) { return floorf(v / GLYPH_SX + 0.5f) * GLYPH_SX; }
 static inline float snap_y(float v) { return floorf(v / GLYPH_SY + 0.5f) * GLYPH_SY; }
 
@@ -26,17 +19,12 @@ static inline float snap_y(float v) { return floorf(v / GLYPH_SY + 0.5f) * GLYPH
 // CustomFontCharHeight) where the PC's lines are 30 apart (NormalFontHeight), on a 4:3 picture of 1.25 x 1.07
 // pixels a unit. The Vita's layout is 1.5 x 1.0625 display pixels a font unit, which made the text wide: the glyphs
 // stand this much taller about the middle of their cell, the lines' spacing and the widths staying the PC's.
-#ifdef SH2_VITA
 #define GLYPH_TALL ((1.5f / 1.0625f) / (1.25f / (480.0f / 448.0f)) * (32.0f / 30.0f))   // about 1.29
 // and all of it a little smaller, both ways and the pen's steps with it (asked for; port's own)
 #define GLYPH_SIZE 0.9f
-#else
-#define GLYPH_TALL 1.0f
-#define GLYPH_SIZE 1.0f
-#endif
 
 typedef struct {
-	u16 x, y; u8 w, h, adv;      // atlas rectangle (3DS pixels), advance (PC units)
+	u16 x, y; u8 w, h, adv;      // atlas rectangle (texels), advance (PC units)
 	u8 ix0, iy0, ix1, iy1;       // the ink inside the rectangle (font_ink_px), ix1 = 0: none
 } Glyph;
 
@@ -47,7 +35,7 @@ static struct {
 	s16 index[MAX_CODE];      // code -> glyph, -1 when the font has none
 	Glyph* glyphs;
 } s_font[2];
-static C3D_Tex s_tex;
+static Texture s_tex;
 static bool s_ready;
 static FontDrawFn s_draw;
 static FontVert s_verts[MAX_GLYPHS * 6];
@@ -63,7 +51,7 @@ bool font_init(const char* pack_dir, FontDrawFn draw)
 		return true;
 	char path[160];
 	snprintf(path, sizeof path, "%s/ui/font.bin", pack_dir);
-	FILE* f = fopen(path, "rb");
+	FILE* f = sys_open(path, "rb");
 	if (!f)
 		return false;
 	char magic[4];
@@ -94,30 +82,21 @@ bool font_init(const char* pack_dir, FontDrawFn draw)
 	if (!ok)
 		return false;
 	snprintf(path, sizeof path, "%s/ui/font.t3x", pack_dir);
-	f = fopen(path, "rb");
-	if (!f)
+	if (!tex_load_path(&s_tex, path))
 		return false;
-	Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_tex, NULL, false);
-	fclose(f);
-	if (!t)
-		return false;
-	Tex3DS_TextureFree(t);
-	C3D_TexSetFilter(&s_tex, GLYPH_SX < 1.0f ? GPU_LINEAR : GPU_NEAREST, GLYPH_SX < 1.0f ? GPU_LINEAR : GPU_NEAREST);
-	C3D_TexSetWrap(&s_tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+	tex_nearest(&s_tex, GLYPH_SX >= 1.0f);
 	ink_boxes();
 	s_ready = true;
 	return true;
 }
 
-// Where each glyph's ink is inside its rectangle, read once from the atlas (LA4: alpha in the low
-// nibble, 8x8 tiles in Morton order, rows in the order font.c's v coordinates count them, which
-// measuring the rings on screen settled). The rectangles are
+// Where each glyph's ink is inside its rectangle, read once from the atlas. The rectangles are
 // whole cells, so centring on them leaves a letter off centre inside a button's ring.
 static void ink_boxes(void)
 {
-	const u8* px = (const u8*)s_tex.data;
+	const u8* px = s_tex.pixels;       // still here: nothing has been drawn with it yet
 	int W = s_tex.width, H = s_tex.height;
-	if (!px || s_tex.fmt != GPU_LA4)
+	if (!px || s_tex.format != TEX_LA8)
 		return;
 	for (int k = 0; k < 2; k++)
 		for (int i = 0; s_font[k].glyphs && i < MAX_CODE; i++) {
@@ -130,8 +109,7 @@ static void ink_boxes(void)
 					int u = g->x + x, r = g->y + y;
 					if (u >= W || r >= H)
 						continue;
-					u32 m = (u & 1) | (r & 1) << 1 | (u & 2) << 1 | (r & 2) << 2 | (u & 4) << 2 | (r & 4) << 3;
-					u8 a = px[((r >> 3) * (W >> 3) + (u >> 3)) * 64 + m] & 15;
+					u8 a = px[(r * W + u) * 2 + 1] >> 4;
 					if (a >= 4) {
 						x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1;
 						y0 = y < y0 ? y : y0, y1 = y > y1 ? y : y1;
@@ -231,7 +209,7 @@ static void put_glyph(int font, const Glyph* g, float x, float y, u32 top, u32 b
 	if (!g->w || s_nverts + 6 > MAX_GLYPHS * 6)
 		return;
 	// The PC draws the cell at (x, y) with the glyph one pixel in (0x480ea0). The atlas holds the
-	// glyph at its 3DS size, so it goes on whole pixels one texel per pixel.
+	// glyph at its size on the display, so it goes on whole pixels one texel per pixel.
 	float x0 = snap_x(200.0f + (x + GLYPH_PEN - 256.0f) * 0.625f);
 	float y0 = snap_y(120.0f + (y + 1.0f - 256.0f) * 0.46875f);
 	float x1 = x0 + g->w * GLYPH_SX * GLYPH_SIZE, y1 = y0 + g->h * GLYPH_SY;
@@ -294,84 +272,10 @@ float font_width(int font, const char* s)
 	return best;
 }
 
-C3D_Tex* font_texture(void) { return s_ready ? &s_tex : NULL; }
 float font_line_px(int font) { return s_font[font & 1].cell_h * 0.46875f; }
 float font_width_px(int font, const char* s) { return font_width(font, s) * 0.625f; }
 
-bool font_ink_px(int font, const char* s, float* x0, float* y0, float* x1, float* y1)
-{
-	if (!s_ready || !s)
-		return false;
-	font &= 1;
-	float pen = 0.0f, bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
-	u16 line[128];
-	int n = line_codes(&s, line, sizeof line / sizeof *line);
-	for (int i = 0; i < n; i++) {
-		const Glyph* g = glyph(font, line[i]);
-		if (g && g->ix1) {
-			float gx = snap_x(pen + GLYPH_PEN * 0.625f); // as font_layout_px places it
-			bx0 = fminf(bx0, gx + g->ix0 * GLYPH_SX * GLYPH_SIZE), bx1 = fmaxf(bx1, gx + g->ix1 * GLYPH_SX * GLYPH_SIZE);
-			float iy0 = g->iy0 * GLYPH_SY, iy1 = g->iy1 * GLYPH_SY;
-			tall(font, 0.0f, &iy0, &iy1);
-			by0 = fminf(by0, iy0), by1 = fmaxf(by1, iy1);
-		}
-		pen += advance(font, line[i]) * 0.625f;
-	}
-	if (bx1 < bx0)
-		return false;
-	*x0 = bx0, *y0 = by0, *x1 = bx1, *y1 = by1;
-	return true;
-}
-
-int font_layout_px(int font, float x, float y, const char* s, int align, u32 top, u32 bottom, FontVert* out, int max)
-{
-	if (!s_ready || !s)
-		return 0;
-	font &= 1;
-	int n = 0;
-	u16 line[128];
-	while (*s) {
-		int k = line_codes(&s, line, sizeof line / sizeof *line);
-		float pen = x;
-		if (align == FONT_CENTER)
-			pen -= line_width(font, line, k) * 0.625f * 0.5f;
-		else if (align == FONT_RIGHT)
-			pen -= line_width(font, line, k) * 0.625f;
-		for (int i = 0; i < k; i++) {
-			const Glyph* g = glyph(font, line[i]);
-			if (g && g->w && n + 6 <= max) {
-				float x0 = snap_x(pen + GLYPH_PEN * 0.625f), y0 = snap_y(y);
-				float x1 = x0 + g->w * GLYPH_SX * GLYPH_SIZE, y1 = y0 + g->h * GLYPH_SY;
-				tall(font, y0, &y0, &y1);
-				float u0 = g->x / (float)s_tex.width, v0 = g->y / (float)s_tex.height;
-				float u1 = (g->x + g->w) / (float)s_tex.width, v1 = (g->y + g->h) / (float)s_tex.height;
-				FontVert a = { x0, y0, u0, v0, top }, b = { x1, y0, u1, v0, top };
-				FontVert c = { x0, y1, u0, v1, bottom }, d = { x1, y1, u1, v1, bottom };
-				FontVert* v = &out[n];
-				v[0] = a, v[1] = c, v[2] = d, v[3] = a, v[4] = d, v[5] = b;
-				n += 6;
-			}
-			pen += advance(font, line[i]) * 0.625f;
-		}
-		if (*s == '\n')
-			s++;
-		y += s_font[font].cell_h * 0.46875f;
-	}
-	return n;
-}
-
-void font_image(C3D_Tex* tex, float x0, float y0, float x1, float y1, u32 rgba)
-{
-	if (!s_draw || !tex)
-		return;
-	float a0 = 200.0f + (x0 - 256.0f) * 0.625f, b0 = 120.0f + (y0 - 256.0f) * 0.46875f;
-	float a1 = 200.0f + (x1 - 256.0f) * 0.625f, b1 = 120.0f + (y1 - 256.0f) * 0.46875f;
-	FontVert tl = { a0, b0, 0, 0, rgba }, tr = { a1, b0, 1, 0, rgba }, bl = { a0, b1, 0, 1, rgba }, br = { a1, b1, 1, 1, rgba };
-	const FontVert v[6] = { tl, bl, br, tl, br, tr };
-	s_draw(tex, v, 6);
-}
-
-void font_quad_px(C3D_Tex* tex, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+void font_quad_px(Texture* tex, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
                   const u32 rgba[4])
 {
 	if (!s_draw)
@@ -382,17 +286,7 @@ void font_quad_px(C3D_Tex* tex, float x0, float y0, float x1, float y1, float u0
 	s_draw(tex, v, 6);
 }
 
-void font_quad_uv_px(C3D_Tex* tex, float x0, float y0, float x1, float y1, const float uv[8], const u32 rgba[4])
-{
-	if (!s_draw)
-		return;
-	FontVert tl = { x0, y0, uv[0], uv[1], rgba[0] }, tr = { x1, y0, uv[2], uv[3], rgba[1] };
-	FontVert bl = { x0, y1, uv[4], uv[5], rgba[2] }, br = { x1, y1, uv[6], uv[7], rgba[3] };
-	const FontVert v[6] = { tl, bl, br, tl, br, tr };
-	s_draw(tex, v, 6);
-}
-
-void font_tris_px(C3D_Tex* tex, const FontVert* v, int n)
+void font_tris_px(Texture* tex, const FontVert* v, int n)
 {
 	if (s_draw && n > 0)
 		s_draw(tex, v, n);
@@ -447,8 +341,6 @@ static int wrap_px(int font, const char* s, float w, FontFit* out, bool* wide)
 }
 
 static int s_cuts;
-int font_fit_cuts(void) { return s_cuts; }
-
 bool font_fit_px(const char* s, float w, int max, bool big, FontFit* out)
 {
 	memset(out, 0, sizeof *out);
