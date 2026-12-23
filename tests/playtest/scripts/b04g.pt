@@ -45,24 +45,17 @@ pt ev 22
 pt ev 7
 pt evgo 1
 pt until panel 20
-pt press DOWN
-pt press DOWN
-pt press DOWN
-pt press DOWN
-pt press A
+pt cursor 171 -7
 pt press A
 pt idle
 pt evgo 2
 pt until panel 20
-pt press DOWN
-pt press A
+pt cursor -88 -10
 pt press A
 pt idle
 pt evgo 3
 pt until panel 20
-pt press DOWN
-pt press DOWN
-pt press A
+pt cursor -2 -9
 pt press A
 pt idle
 pt expect flag 142 1

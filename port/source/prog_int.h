@@ -45,6 +45,7 @@ void prog_overlay_init(const ProgHost* host);
 void prog_overlay_picture(const char* pic);     // a still went up (NULL: down)
 void prog_overlay_frame(int extra);             // every frame while a program runs                // prog_hotel.c: stage per-frame code
 void prog_overlay_manacles(float alpha);        // the open manacles over the closed ones (0x57fd50)
+bool prog_overlay_lock(int pressed, float dt);  // the prison's panel lock (0x586350)
 void prog_overlay_incar(float alpha);           // the map on the car seat (0x5a0b80)
 void prog_wallet_insert(void);                  // prog_apart.c: the safe code as inserted values 0..3
 
@@ -83,10 +84,15 @@ bool p_motion_done(void);                           // 0x5394c0
 int p_bend(Prog* p);                                // 0x53adb0 0x4e21 + 0x53ad70: James bends down and stays
 int p_rise(Prog* p);                                // 0x539490 + 0x5394c0: and stands up
 void p_lock(Prog* p, bool on);                      // JmsEventMode
+void p_shelf_all(void);                             // prog_hotel.c, for the scripts
+void p_puzzle_input(void);                                // a puzzle without the cursor reads the buttons this frame
 void p_cursor_start(void);                          // the cursor over a still, in its middle
 void p_cursor(Prog* p);                             // 0x4a25c0: one frame of it, every frame it shows
 extern float p_cursor_x, p_cursor_y;
-void p_picture_hide(void);                          // 0x4a24e0
+// The first of n places the cursor is on (x counted wide times, within r), -1 for none
+int p_cursor_on(const float (*at)[2], int n, float wide, float r);
+void p_picture_hide(void);
+bool p_shelf(void (*put)(int item));                // the item screen with "Put on shelf"; true once closed                          // 0x4a24e0
 void p_se(int id);
 void p_filter(int f);                                // the scene's 2D filter, PROG_FILTER_* (prog.h)
 void p_demo_number(int n);                          // DAT_01f7d3c4 = n, every frame the program wants it

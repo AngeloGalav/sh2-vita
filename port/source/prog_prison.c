@@ -81,15 +81,16 @@ static int s30_get_spiral_key(Prog* p)
 	PROG_END(p)
 }
 
-// 0x587470 EvProgCocRoomLock (logic 0x586350 / 0x586ae0): nine panels, three of them light up
-// (0x1f7da74..76); pressing those three in order clears flag 269, the lock.
+// 0x587470 EvProgCocRoomLock (logic 0x586350 / 0x586ae0): nine panels, three of them lit (0x1f7da74..76);
+// pressing those three in their order, which the PC does not tell, clears flag 269, the lock.
 static int s30_coc_room_lock(Prog* p)
 {
 	switch (p->step) {
 	case 0:
 		p_lock(p, true);
-		p->work[1] = 0;
+		p_cursor_start();
 		p->work[2] = 0;
+		p->timer = 0.0f;
 		p->step = 2, p->sub = 0;
 		// fallthrough
 	case 2:
@@ -99,39 +100,37 @@ static int s30_coc_room_lock(Prog* p)
 	case 8: {
 		const u8* goal = p_puzzle() + PZ_PANEL;
 		u8* got = (u8*)&p->work[3];
-		if (p->down & PAD_LEFT) p->work[1] = (p->work[1] + 8) % 9;
-		if (p->down & PAD_RIGHT) p->work[1] = (p->work[1] + 1) % 9;
-		if (p->down & PAD_UP) p->work[1] = (p->work[1] + 6) % 9;
-		if (p->down & PAD_DOWN) p->work[1] = (p->work[1] + 3) % 9;
+		p_cursor(p);
 		if ((p->down & PAD_CROSS) && p->work[2] < 3 && p_flag(269)) {
-			got[p->work[2]++] = (u8)p->work[1];
-			p_se(10000);
-		}
-		char buf[300];
-		int n = snprintf(buf, sizeof buf, "\n");
-		for (int r = 0; r < 3; r++) {
-			n += snprintf(buf + n, sizeof buf - n, "        ");
-			for (int c = 0; c < 3; c++) {
-				int k = r * 3 + c, lit = 0;
-				for (int i = 0; i < 3; i++)
-					if (goal[i] == k) lit = i + 1;
-				n += snprintf(buf + n, sizeof buf - n, "%c%c%c ", p->work[1] == k ? '[' : ' ',
-				              lit ? '0' + lit : '.', p->work[1] == k ? ']' : ' ');
+			// 0x586350: three rows from y -6, 34 apart, and columns from x -31, 29 apart (the PC's whole units)
+			int x = (int)p_cursor_x, y = (int)p_cursor_y;
+			int row = y < -6 || y > 95 ? -1 : y < 28 ? 0 : y < 62 ? 1 : 2, col = x < -31 || x > 55 ? -1 : (x + 31) / 29;
+			if (row >= 0 && col >= 0) {
+				got[p->work[2]++] = (u8)(row * 3 + (col < 2 ? col : 2));
+				p_se(10000);
 			}
-			n += snprintf(buf + n, sizeof buf - n, "\n");
 		}
-		snprintf(buf + n, sizeof buf - n, "\n Pressed %d of 3\n\n D-pad: panel  A: press  B: leave", p->work[2]);
-		p_panel(buf);
+		if (!prog_overlay_lock(p->work[2], p->dt)) {
+			char lit[16];                       // an older pack cannot light the panels: their numbers instead
+			int n = 0;
+			for (int k = 0; k < 9; k++)
+				if (goal[0] == k || goal[1] == k || goal[2] == k)
+					n += snprintf(lit + n, sizeof lit - n, "%s%d", n ? "  " : "", k + 1);
+			p_panel(lit);
+		}
 		if (p->work[2] >= 3) {
+			if (!p_wait(p, 20.0f / 60.0f))      // 0x69f3c0: 20 ticks of 1/60 s (0x44791a)
+				return 0;
 			if (got[0] == goal[0] && got[1] == goal[1] && got[2] == goal[2])
 				p_clear(269);           // FLAGW_256 &= ~0x2000
-			p_se(p_flag(269) ? 18000 : 0x4651);
+			p_se(p_flag(269) ? 0x4651 : 18000);
 		} else if (!(p->down & PAD_CIRCLE)) {
 			return 0;
 		}
 		// fallthrough
 	}
 	default:
+		prog_overlay_lock(0, 1.0f);
 		p_panel(NULL);
 		p_picture_hide();
 		p_lock(p, false);

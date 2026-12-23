@@ -1,10 +1,10 @@
 #include "setup.h"
 #include "controls.h"
 #include "events.h"
-#include "figures.h"
 #include "font.h"
+#include "optmenu.h"
 #include "sfx.h"
-#include "lists.h"
+#include <stdio.h>
 #include <string.h>
 
 enum { STEP_CAMERA, STEP_MOVEMENT, STEP_CONTROLS, STEP_N };
@@ -14,7 +14,7 @@ static void (*s_apply)(const Options*);
 static void (*s_save)(const Options*);
 static bool s_on, s_only_controls;
 static int s_step, s_sel, s_shown;
-static u64 s_open_ms, s_step_ms;
+static u64 s_open_ms;
 
 static const char* msg(int n, const char* fallback)
 {
@@ -38,25 +38,11 @@ static void texts(int step, const char* names[2], const char* lines[2])
 	}
 }
 
-static void touch(void)
-{
-	const char *names[2], *lines[2];
-	texts(s_step, names, lines);
-	lists_choices(names, lines, &s_sel);
-}
-
 static void go(int step)
 {
 	s_step = step;
-	s_step_ms = sys_time() / 1000;
-	if (step == STEP_CONTROLS) {
-		lists_choices(NULL, NULL, NULL);
-		lists_box("Every button can be changed\nin Options, Controls.");
-		return;
-	}
-	lists_box(NULL);
-	s_sel = s_shown = *field(step) ? 1 : 0;
-	touch();
+	if (step != STEP_CONTROLS)
+		s_sel = s_shown = *field(step) ? 1 : 0;
 }
 
 void setup_open(Options* live, void (*apply)(const Options*), void (*save)(const Options*), bool only_controls)
@@ -79,7 +65,6 @@ static void choose(int v)
 	if (s_apply)
 		s_apply(s_live);
 	sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-	touch();
 }
 
 void setup_update(u32 down)
@@ -108,8 +93,6 @@ void setup_update(u32 down)
 			s_apply(s_live);
 		if (s_save)
 			s_save(s_live);
-		lists_choices(NULL, NULL, NULL);
-		lists_box(NULL);
 		s_on = false;
 		return;
 	}
@@ -119,81 +102,54 @@ void setup_update(u32 down)
 	}
 }
 
-// The buttons as they are bound now (controls.c), in two columns: the left stick, the face buttons,
-// the shoulders and START, then the D-Pad. An action with no button is left
-// out. Action checks and picks up; it attacks while Aim is held, which the Aim row says.
+// The buttons as they are bound now (controls.c), as the Options' rows. An action with no button is left out.
 typedef struct { int act; const char* name; } Row;
-static const Row ROWS[2][8] = {
-	{ { -1, "Move" }, { ACT_ACTION, "Check, pick up" }, { ACT_RUN, "Run" }, { ACT_AIM, NULL },
-	  { ACT_TURN180, "Quick turn" },
-	  { ACT_FLASHLIGHT, "Flashlight" }, { ACT_ITEMS, "Items" }, { ACT_PAUSE, "Pause" } },
-	{ { ACT_LOOK, "Look" }, { ACT_WEAPON_NEXT, "Next weapon" }, { ACT_HEAL, "Quick heal" }, { ACT_MAP, "Map" },
-	  { ACT_STRAFE_LEFT, "Strafe left" }, { ACT_STRAFE_RIGHT, "Strafe right" }, { ACT_TARGET_LEFT, "Target left" },
-	  { ACT_TARGET_RIGHT, "Target right" } },
+static const Row ROWS[] = {
+	{ -1, "Move" }, { ACT_ACTION, "Check, pick up" }, { ACT_AIM, "Aim" }, { ACT_ACTION, "Attack while aiming" },
+	{ ACT_RUN, "Run" }, { ACT_TURN180, "Quick turn" }, { ACT_FLASHLIGHT, "Flashlight" }, { ACT_ITEMS, "Items" },
+	{ ACT_MAP, "Map" }, { ACT_WEAPON_NEXT, "Next weapon" }, { ACT_PAUSE, "Pause" },
 };
-
-static const char* row_name(const Row* r)
-{
-	if (r->name)
-		return r->name;
-	static char aim[32];
-	char k[16];
-	u32 act = controls_keys(ACT_ACTION);
-	snprintf(aim, sizeof aim, "Aim, then %s attacks", controls_key_text(act & -act, k, sizeof k));
-	return aim;
-}
-
-// A D-Pad direction: the cross, the arm pressed lit
-static void dpad_glyph(float cx, float cy, u32 key, u32 dim, u32 lit)
-{
-	fig_rect(cx - 2.5f, cy - 8.0f, cx + 2.5f, cy + 8.0f, dim);
-	fig_rect(cx - 8.0f, cy - 2.5f, cx + 8.0f, cy + 2.5f, dim);
-	if (key == PAD_UP) fig_rect(cx - 2.5f, cy - 8.0f, cx + 2.5f, cy - 2.5f, lit);
-	if (key == PAD_DOWN) fig_rect(cx - 2.5f, cy + 2.5f, cx + 2.5f, cy + 8.0f, lit);
-	if (key == PAD_LEFT) fig_rect(cx - 8.0f, cy - 2.5f, cx - 2.5f, cy + 2.5f, lit);
-	if (key == PAD_RIGHT) fig_rect(cx + 2.5f, cy - 2.5f, cx + 8.0f, cy + 2.5f, lit);
-}
 
 static void draw_controls(void)
 {
-	fig_title("Controls", 14);
-	for (int col = 0; col < 2; col++) {
-		float x = col ? 212.0f : 20.0f, y = 58.0f;
-		for (int i = 0; i < 8; i++) {
-			const Row* r = &ROWS[col][i];
-			u32 k = r->act < 0 ? 1 : controls_keys((ControlsAction)r->act);
-			if (!k)
-				continue;
-			k &= -k;                         // the first of its buttons
-			if (r->act < 0) {
-				fig_ring(x + 34.0f, y, "Stick", FIGC_GREY);
-			} else if (k & (PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT)) {
-				dpad_glyph(x + 34.0f, y, k, FIGC_DIM, FIGC_WHITE);
-			} else {
-				char name[24];
-				fig_ring(x + 34.0f, y, controls_key_text(k, name, sizeof name), FIGC_GREY);
-			}
-			fig_text(row_name(r), x + 80.0f, y - 6.0f, 104.0f, 1, false, 0, FIGC_WHITE);
-			y += 22.0f;
-		}
+	const u32 full = 0xfefefeffu, soft = 0xa8a8a8ffu;
+	int y = 74;
+	for (u32 i = 0; i < sizeof ROWS / sizeof *ROWS; i++) {
+		u32 k = ROWS[i].act < 0 ? 1 : controls_keys((ControlsAction)ROWS[i].act);
+		if (!k)
+			continue;
+		char name[24];
+		const char* key = ROWS[i].act < 0 ? "Left stick" : controls_key_text(k & -k, name, sizeof name);
+		font_text(FONT_BIG, 262, y, ROWS[i].name, FONT_RIGHT, soft, soft);
+		font_text(FONT_BIG, 292, y, key, FONT_LEFT, full, full);
+		y += 28;
 	}
+	font_text(FONT_SMALL, 256, y + 10, "Every button can be changed in Options, Controls.", FONT_CENTER, soft, soft);
 }
 
-void setup_draw_top(void)
+// On the Options' panel (optmenu.c), with the game's text: the two choices, and what the chosen one does under them
+void setup_draw_top(MapDrawFn draw)
 {
 	if (!s_on || !font_ready())
 		return;
-	u64 now = sys_time() / 1000;
-	float in = (now - s_open_ms) / 600.0f, t = (now - s_step_ms) / 1000.0f;
-	fig_begin(in);
 	if (s_step == STEP_CONTROLS) {
+		optmenu_panel(draw, "Controls");
 		draw_controls();
-		fig_end();
 		return;
 	}
-	fig_title(s_step == STEP_CAMERA ? "Camera" : "Movement", 14);
-	int fig = s_step == STEP_CAMERA ? FIG_CAMERA : FIG_MOVEMENT;
-	for (int i = 0; i < 2; i++)
-		fig_draw(fig, i, i ? 208.0f : 16.0f, 82.0f, t, s_sel == i);
-	fig_end();
+	optmenu_panel(draw, s_step == STEP_CAMERA ? "Camera" : "Control Type");
+	const char *names[2], *lines[2];
+	texts(s_step, names, lines);
+	for (int i = 0; i < 2; i++) {
+		bool on = i == s_sel;
+		u32 c = on ? 0xfefefeffu : 0xa8a8a8ffu;
+		int y = 170 + 40 * i;
+		if (on)
+			font_text(FONT_BIG, 258, y + 2, names[i], FONT_CENTER, 0x000000c0u, 0x000000c0u);
+		font_text(FONT_BIG, 256, y, names[i], FONT_CENTER, c, c);
+	}
+	FontFit f;
+	font_fit_px(lines[s_sel], 280.0f, 3, false, &f);
+	for (int k = 0; k < f.n; k++)
+		font_text(FONT_SMALL, 256, 290 + 26 * k, f.line[k], FONT_CENTER, 0xc8c8c8ffu, 0xc8c8c8ffu);
 }

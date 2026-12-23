@@ -418,7 +418,7 @@ live in Playing_Info (0x1dbeb80, the PS2 beta's struct of the same name has the 
 in the config block at 0xa35fa8; 0x4f6ae0 and 0x4f6c70 set the defaults and 0x469ad0 copies them to
 `options.ini` on the way out. `optmenu.c` ports the settings: START's pause menu has "Options" and
 the title an "Options" row (the PC's title has OPTIONS too). The PC's pages are regrouped into five
-tabs for the 3DS (port/UI.md, "Options"; the regrouping and the top screen's explainer are the
+tabs (port/UI.md, "Options"; the regrouping and the explainer are the
 port's own, STATUS.md section 3). Each setting below keeps the PC's name, values, field and default.
 
 * The PC's first page: Control Type (Rotational Style = the port's tank controls, Directional
@@ -475,8 +475,8 @@ the top corners cut), the description box below it and the dark blue outline aro
 the fading band under the chosen row. Values change at once; leaving with changes asks "Change the
 settings?" (89) with Yes. and No. at (170, 240) and (280, 240) over rows 3 to 6, and No. restores
 what was set when the screen opened. The port keeps the question and its answers; the rest of this
-layout is the PC's, for reference: the port lists a tab's rows on the touch screen (a tap on a
-row's arrows changes it) and explains the chosen one on the top screen (port/UI.md). The D-pad and
+layout is the PC's, for reference: the port lists a tab's rows and explains the chosen one
+(port/UI.md). The D-pad and
 A / B work as on the PC's pad, L and R change the tab.
 
 `options.txt` keeps every setting by name (`opt_load` / `opt_save`); the earlier `musicvol` and
@@ -666,59 +666,12 @@ full-width codes the cell width + 2; centred and right-aligned lines measure wit
 coloured with the PC's colour table (0x47eca0), top and bottom colour per glyph. All glyphs of a
 frame go out in one draw call.
 
-The Options' "Messages" setting (Display tab, (`options.txt` `messagestop`, top screen by default since
-the two-screen split in `UI.md`)) puts messages and cutscene subtitles on the top screen the way the PC's message window places them when
+The game puts messages and cutscene subtitles on the screen the way the PC's message window places them when
 the message gives no position (0x47ff50): the big font, the lines left-aligned in a block centred
 on the widest one, the first line at 476 - (lines + 4) * 15, half a line higher for each line
 past three. The pack's message text no longer carries the PC's position words (0xfa00 / 0xf800
 codes), so every message uses that place. A one-pixel dark shadow, which the PC does not draw,
-keeps the text readable over bright rooms. The touch screen then keeps the play page with a "Next"
-prompt, and choices and the puzzle panels stay on the touch screen.
-
-## Touch screen
-
-The bottom screen is drawn with citro3d by `touchui.c` (port/ROADMAP.md workstream 2) in the
-game's font (font.c lays the glyphs out in screen pixels, `font_layout_px`) and colours: the
-labels in the PC's white to grey fade, the chosen row in yellow on a dark red bar. The libctru
-console still exists but writes into a buffer of its own; SELECT twice shows it as the debug page
-(and the room viewer always does), so nothing of the console is seen in play.
-
-main.c tells touchui what is up where it used to print it, and touchui turns taps into the buttons
-those screens already take, so the game logic did not move:
-
-* in play: James' condition as a heartbeat line in its colour (Fine green, Caution yellow, Danger
-  red, the help screen's thresholds of 70 and 35 percent), the equipped weapon and its rounds, and
-  Items (Y), Map (the tap goes through as before), Light (X) and Pause (START);
-* menus (title, New Game levels, pause, items): a tap chooses a row, a second tap takes it, and on
-  a "< value >" row the ends step the value; the item list has Use (A), Examine (X) and Close (B);
-* message boxes, subtitles (with Skip), the save question (Save / Cancel), the results' lines with
-  Continue and the clear data save's questions;
-* the stage programs' panels and the map and memo screens' text with the D-pad and A / B as
-  buttons; a movie shows a Skip button.
-
-In play the screen also shows the map James is on (`map_mini` in map.c): centred on him with his
-arrow turned as the map screen turns it and the red markings whose flags are set, at the map
-screen's zoomed-out size or twice that (the Zoom button), sharing the map screen's textures. A tap
-on it opens the map screen as the map key does, and it says "Too dark to read" where the map key
-would refuse (a dark room without the flashlight). While the map screen is up the touch screen has
-its buttons: the floors above and below, the other maps, zoom and close; zoomed in, the arrows
-scroll while held. The memo list is a touch menu (Read, Close), the memo's still on the top
-screen and its text below. The item screen turns the selected item's model the way the PC's item
-menu does (`itemview.c`, the skinning shader under its own light): the PC gives item i the model
-of kind 0x892640[i] from the model table at 0x88d4f8 or, for the drinks, kits and rounds, the
-table at 0x88d2b8; `tools/sh2conv/stagemodels.py` converts them (70 items have one) and writes
-`pack/events/itemmdl.txt`. Mark (R) chooses up to two items to use together with the chosen one
-(main.c's combining, PC 0x46a790 and 0x49e900); the marked items show a "+" and the Use button
-reads Combine while any are marked. The options' BGM Volume and SE Volume (see Options) set the
-music on channel 0, and the cutscene voices and the sound effects (`audio_set_gains`,
-`sfx_set_gain`).
-
-The screen is redrawn only when something it shows changed (the condition, the weapon line, a
-menu row, a message, the small map's picture: another map, James a pixel further, a new mark),
-from one vertex buffer allocated once, so a frame without a change costs a few comparisons, which
-matters on the Old 3DS; only the turning item model redraws continuously (every other frame) while
-the item screen is up. The Old 3DS profile's rows (Quality, Frame Rate, Hardware, Layout) are on
-the Options' System tab.
+keeps the text readable over bright rooms.
 
 ## Item use and item names
 ## Item use and item names
@@ -1546,9 +1499,6 @@ case, collision and a floor under James. What stood out:
   ending score), but James' weapons cannot hit her, so the damage he does her stays 0.
 * The boat (see Stage 38) has no oar splashes (Effect2 water class 0x12) and no hand set for the
   oars; the lake's ambient sound and the hotel pier's fixed camera (0x57eeb0) are not ported.
-* The hotel elevators, the trunk and the tombstone take the D-pad for the PC's cursor; their
-  layouts (which button is which on the still) follow the PC's button tables but were not checked
-  against the pictures.
 * Stages 57 and 58 are reconstructed (see above); if the decrypted code is ever available, check
   which message the two look events in ma77 should give.
 * The save screen has the PC's picture, texts and file rows but not the delete option nor the

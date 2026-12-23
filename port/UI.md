@@ -1,126 +1,34 @@
 # The interface
 
-On the Vita everything is on the one screen, drawn after the PC's own menus: the title and its menus
-(`titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0), pause (`pausemenu.c`, 0x407310 / 0x407620), items
-(`itemmenu.c`, 0x472e80, 0x475230), options (`optmenu.c`, 0x4630c0, 0x467e70, with the port's tabs), save files
-(`savescreen.c`, 0x4537b0), the map (`map.c`), and in the same style but from no PC function the memo list, the
-stage panels and the first run (`touchui_draw_pc`). Texts come from the PC's message files in the player's
-language. The "game data not found" page (`nodata.c`) is the port's own.
+Everything is on the one screen, after the PC's own menus: the title and its menus (`titlemenu.c`,
+0x496280, 0x4968c0, 0x496490, 0x497fc0), pause (`pausemenu.c`, 0x407310 / 0x407620), items (`itemmenu.c`,
+0x472e80, 0x475230), options (`optmenu.c`, 0x4630c0, 0x467e70, with the port's tabs), save files
+(`savescreen.c`, 0x4537b0), the map (`map.c`), the memo list (`main.c` `memos_draw_top`, 0x499c30, 0x498cf0)
+and the puzzles. Texts come from the PC's message files in the player's language. sh23ds's touch screen, its
+lists and its drawings are gone.
 
-The rest of this page is sh23ds's design for the 3DS's two screens. The code no longer draws them; the
-wording and the button rules still hold.
+## Puzzles
 
-# The two screens
+A puzzle is the PC's still with the PC's sprites over it (`prog_overlay.c`) and its cursor (0x4a25c0, carsol's
+arrow; `p_cursor` in `prog.c`), with no text of the port's. The left stick or the D-pad moves the cursor, Cross
+presses what is under it, Circle leaves. The zones are the PC's, cited where each puzzle reads them. The
+clock and the safe have no cursor on the PC either: the direction keys turn them. The hotel's shelf opens the
+item screen with "Put on shelf" as its first command (`itemmenu_shelf`).
 
-How the port splits the game's interface between the top screen and the touch screen, and how the
-touch screen looks. Code: `touchui.c` (the bottom screen and its kit) and the `*_draw_top`
-functions of each screen. Decided 2026-10-19.
+A question's answers and every message are in the PC's message window.
 
-## The rule: the list below, the subject above
+## Memo list
 
-Every list the player picks from lives only on the touch screen, where it can be tapped or walked
-with the D-Pad. The top screen shows the thing itself: the world, the item, the memo, the map, the
-save file, the setting being changed. Nothing is drawn on both screens.
-
-| Screen | Top screen | Touch screen |
-| --- | --- | --- |
-| Play | the game | the map around James, condition, weapon, quick slots, prompts |
-| Message, subtitle | the PC's message window (Messages: Top, the default) | the play page with an "A Next" prompt; a tap anywhere is A |
-| Question ("Save the game?") | the question in the message window | the answers as rows that act on one tap |
-| Cutscene, movie | the scene | black, START Skip |
-| Pause | the dimmed world, PAUSED, where James is and the play time | Resume, Save Game, Load Game, Options, Quit, Map, Memos |
-| First run | the step's name and its two drawings, the chosen one lit; then the buttons as bound | the two choices side by side, Back and Choose; then Back and Start |
-| Options | the chosen setting explained: what it does, each value and what it changes, a note when another setting overrides it; the brightness picture | five tabs, the tab's rows with their values |
-| Buttons page | the chosen action and its buttons, "press a button" while waiting | the actions and their buttons |
-| Save and load | James' picture framed as on the PC at the right, its left edge mirrored to fill the width, slowly drifting, with the chosen file in full at the lower left (place on the touch screen's red band, play time, saves, levels) sliding in when another is chosen, and the questions | the ten files |
-| Items | the dimmed world, the item's model turning, its name and count, its text after Examine | the items, marks for Combine |
-| Memos | the memo paper with the chosen memo's title, then the memo itself | the memo list |
-| Map | the map across the whole width; on the Vita, the PC's arrows to the other maps while zoomed out | the map's name, floors and other maps, zoom; dragging scrolls a zoomed map and moves a whole one up and down |
-| Puzzles and stage panels | the puzzle's pictures, as the PC draws them | the panel text, the D-Pad and A / B as touch buttons |
-| Title | start00 and the pulsing logo | LOAD, CONTINUE, NEW GAME, OPTIONS, MOVIES, EXIT |
-| New Game levels | both levels as chosen so far, the current one lit | the current level's choices |
-| Movie Menu | the chosen movie's name | the movies |
-| Game over, results | as the PC draws them | black, the prompt to go on |
-
-Messages and subtitles can still go on the touch screen (Options, Messages: Bottom), as the
-Enhanced Edition's own option has it; they then replace the play page while they are up.
-
-## Buttons mean the same thing everywhere
-
-- A takes the chosen row, B goes back, the D-Pad moves. A question's B is No.
-- Labels: "Back" for every way out (never Close or Cancel), "Yes" and "No" for questions.
-- Every prompt shows the button it stands for. On the play page that is the button bound to the
-  action in the active layout (`controls_keys`), so a remapped Items shows its own button.
-- Action lists (title, pause, questions) act on the first tap. Browsing lists (items, memos, save
-  files, options, movies) take the first tap as a choice, which the top screen then shows, and the
-  second as A.
-
-## The look
-
-The PC's own front end, as on the website: no boxes.
-
-- Black with film grain that flickers in place (four noise frames swapped about twelve times a
-  second, held still on the Old 3DS profile) and a soft dark edge.
-- The PC font. Titles in the big font, centred, between two thin rules that fade out at the ends.
-  Labels in the small font, grey, in capitals.
-- Rows in the PC's grey; the chosen row white over a dark red bar that fades out at both ends
-  (the website's selection bar and the PC options' band). Rows that can't be used now are dim.
-- Values on the right of their row, with the PC's small arrows either side when the row is chosen.
-- A footer of prompts under a thin rule: a ring with the button's letter, then the action. The
-  whole prompt is the touch target, at least 28 pixels high, and it lights red for a moment when
-  tapped. Shoulder buttons and START are drawn as rounded tags, the D-Pad as a cross.
-- Condition as the PC's item screen draws it: the heartbeat line in green, yellow or red.
-
-## The play page
-
-- The map around James fills the left of the screen (tap: the map screen; the ring in its corner
-  zooms). Where James has no map of the place, a dim "No map" line, no box.
-- Right column: Condition (the heartbeat and its word), the weapon in hand with its rounds (tap:
-  next weapon), then the three healing items with their counts (tap: use one, as the item screen's
-  Use does; dim when there are none).
-- Footer: Items, Light (dim without the flashlight), Pause, each with its bound button. The map has
-  no prompt: tapping the map is the way to it. The zoom ring is drawn with the map's pictures so the
-  map never covers it.
+The PC's: the paper at three quarters of its light, the titles centred round the chosen one, the green bar
+(0x499c30, 0x498cf0). Cross opens the memo, Circle goes back.
 
 ## Options
 
-The PC's settings in five tabs (`optmenu.c`): Controls, Game, Display, Sound and System, in that
-order, L and R or a tap on a tab to switch. Every setting sits one step from the tab; only
-Brightness Level (the PC's screen) and Buttons (`controls.c`) open a screen of their own. Most
-played first: Camera and Control Type head Controls. A row another setting overrides is dim but can
-still be changed (Control Type, Camera Speed and View Control with the Behind camera; Shadows on Low
-quality). Rows show `< value >`, the PC's fifteen blocks for the volumes, or a small arrow for a
-row that opens a screen. The tab and row last chosen are kept while the game runs.
-
-One table in `optmenu.c` (`SETTINGS`) holds each setting: tab, field, values, what it does, what
-each value does, its drawing, and when it is dim or noted. Adding a setting is one entry there and,
-for a new field, one `options.txt` key.
-
-## The explainer
-
-The top screen explains the chosen setting (`optmenu.c` `explain`, `figures.c`):
-
-- its name, centred between fading rules, and one line on what it does;
-- two values with a drawing side by side: the drawings (176 x 104, animated, the value not chosen
-  drawn faint), the names under them (the chosen one white over a short red rule), up to three lines
-  each on what it changes in play;
-- other settings as a list: each value's name, and up to two lines beside it, the chosen one on the
-  red band; Language names only; the volumes as the PC's blocks; Blood Color as drops of each colour;
-  Buttons as every action with its buttons;
-- a note at the bottom when another setting overrides this one or something else changes it.
-
-Text names buttons by the player's own bindings, so "Hold R" follows a remap, and Auto values by what
-they come to on this console. Over the paused game the explainer has its own darker ground; with
-Noise Effect chosen it leaves it out, so the grain shows.
-
-The drawings use the touch screen's palette: thin warm grey lines, James as the map's red arrowhead,
-cameras as small bodies with a pale cone for what they see, the button as its ring. They move slowly
-and loop: Camera, the corridor walked under the PC's cutting shots or a trailing camera; Control
-Type, the same two pushes of the stick under each style; Weapon and View Control, the button's
-presses over what they do; Picture, a slanted edge in the screen's pixels, stepped or shaded;
-Messages, the two screens; Flashlight, the beam's reach and strength;
-Cutscene View, a shot's framing; Map, the floor zoomed in or whole; Infinite Stamina, a run's
-stamina.
+The PC's settings in the port's five tabs (`optmenu.c`): Controls, Game, Display, Sound and System, and Debug
+when it is on. L and R switch tabs. Every setting sits one step from the tab; only Brightness Level (the PC's
+screen) and Buttons (`controls.c`) open a screen of their own. A row another setting overrides is dim but can
+still be changed. One table in `optmenu.c` (`SETTINGS`) holds each setting: tab, field, values, what it does,
+and when it is dim or noted.
 
 ## Text that always fits
 
@@ -132,75 +40,16 @@ cut to `textcheck.txt` with the count at the end; the UI capture fails on any cu
 
 ## First run
 
-Once, after the start-up logos and before the title menu (`setup.c`): Camera (Original or Behind),
-then Control Type, titled Movement (Rotational or Directional Style). The second step is skipped
-after Behind, since that camera moves James the way the stick points except in scripted shots. Each
-step shows its two drawings on the top screen and the two choices on the touch screen, left above
-left; the current value starts chosen, so A through keeps the defaults. A tap or the D-Pad chooses,
-a second tap or A goes on, B goes back (dim on the first step but in its place: B on the left and A
-on the right, as on the console). Choices apply at once. Then Controls: the buttons as they are
-bound, in two columns on the top screen (the Circle Pad, the face buttons, the shoulders and START,
-then the D-Pad's four actions and the New 3DS's own), and on the touch screen the one line that
-says every button can be changed in the Options, with Back and Start. Start saves `options.txt`
-with `setup 1` and `ctlseen 1`. A player who made the choices before the Controls page was there
-(`setup 1` without `ctlseen`) sees that page alone once, with Start only, since the buttons moved
-under them on 2026-10-31. Everything here is in the Options as well.
-
-## 3D
-
-The 3D row on the Options' Display tab (on by default) lets the slider give the top screen depth. The world sits
-behind the screen and only what is close to the camera comes out; text, menus and pictures stay on the
-screen plane. With the row off, or the slider down, the top screen is drawn as before.
+Once, after the start-up logos and before the title menu (`setup.c`), on the options' own panel
+(`optmenu_panel`): Camera (Original or Behind), then Control Type, skipped after Behind, since that camera
+moves James the way the stick points except in scripted shots. The current value starts chosen, so Cross
+through keeps the defaults; Circle goes back. Then the buttons as they are bound. It saves `options.txt` with
+`setup 1` and `ctlseen 1`; a player with `setup 1` alone sees the buttons' page once. Everything here is in the
+Options as well.
 
 ## No game data
 
-Before anything else is set up, `nodata.c` checks `sdmc:/3ds/sh23ds/` for a few files every finished
-pack has (one or more from each of the packer's main steps). Without them the game has none of its
-own art or type, since the PC font is in the pack too, so this screen carries its own and draws in
-software into the framebuffers, ahead of citro3d. A 3DS-only screen with no PC counterpart. It tells
-three cases apart:
-
-- **Not found**: nothing of the pack there. What the packer is, the three install steps and the
-  packer's address.
-- **Wrong folder**: the pack found one level off (the `sh23ds` folder at the root, `3ds` inside
-  `3ds`, the zip unzipped into a `sh23ds-sd` folder, Docker's `sd` folder copied whole, a
-  `make_pack.sh` `pack` folder). Where it is, where it should be, and to keep any saves already in
-  the right folder.
-- **Incomplete**: some of the files there, others missing (a copy that stopped, a packer run that
-  did not finish), or `files.txt` there without them. How many are missing, the first ones and what
-  to do. Y (or tapping its prompt) shows every missing file on the touch screen.
-
-Boot only looks for the key files, so a good card costs nothing. Once one is missing, the pack's
-`files.txt` (the packer writes it last, see `tools/packer/README.md`) is compared with the card, one
-`readdir` per folder rather than a `stat` per file. A pack from before the list has only its key files
-checked, and the list says so.
-
-The missing files' list: each folder as a heading (the red square, its path, how many) with its files
-under it, the long names cut in the middle. The D-Pad and Circle Pad scroll it, L and R a page, and it
-follows a finger; a scroll bar on the right, the rows fading under the edges while there is more, and
-B goes back to the guide.
-
-The look is the website's (`site/site.css`, and its install card `site/assets/og/install.jpg`):
-
-- Top: black with a dull red glow, fog drifting two ways and thicker towards the ground, the
-  vignette, and the port's film grain (four frames, each held for five). Over it the red mark and
-  the spaced VT323 label, the heading in Libre Caslon capitals, the lede in Crimson Pro italic, then
-  the steps with red numbers and the addresses in VT323.
-- Bottom: the install guide's QR code inked on a memo, the game's paper with its burnt edge, under
-  the footer rule and a START prompt drawn like the kit's (tapping it does the same).
-- Both screens fade in from black, and out when START closes the app. A screen is drawn again only
-  when its grain, fog or fade has changed, which keeps the Old 3DS at its frame rate.
-
-The type is the website's fonts (SIL Open Font License) rasterized at the screen's sizes into
-`nodata_font.h` by `tools/make_nodata_font.py`; VT323 is only sharp at sizes that are a multiple
-of 5 px. The Vita's page shows the guide's address, no QR code.
-
-## Checkpoints
-
-How sh23ds went about it:
-
-1. The kit (background, grain, rules, rows, prompts, pressed state), every existing touch screen
-   drawn through it, the play page, the button labels made consistent.
-2. Pause, options, save files, title, levels, movies, messages and questions moved to the rule.
-3. Items with the model on top, memos, the map page, puzzle panels, game over and results; the old
-   text-console copies of these screens taken out of `main.c`.
+Before anything else is set up, `nodata.c` checks the game's data folder for a few files every finished pack
+has. Without them the game has none of its own art or type, so this screen carries its own. A port-only screen.
+It tells three cases apart: nothing of the pack there, the pack one folder off, and some files missing (with the
+missing ones listed from `files.txt`, which the packer writes last).

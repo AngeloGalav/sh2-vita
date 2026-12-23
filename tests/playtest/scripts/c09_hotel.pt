@@ -56,7 +56,7 @@ pt prog trunk 0
 pt prog drums 5 4 1 4
 pt evgo 5
 pt until panel 20
-pt press UP
+pt cursor -47 -30
 pt idle
 pt expect flag 413 1
 pt ev 6
@@ -72,22 +72,7 @@ pt idle
 pt expect flag 415 1
 pt evgo 17
 pt until panel 20
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
-pt press A
+pt prog shelf
 pt press B
 pt idle
 pt expect flag 400 1

@@ -24,18 +24,10 @@ pt ev 17
 pt expect stage 20
 pt evgo 33
 pt until panel 20
-pt press DOWN
-pt press DOWN
-pt press A
-pt press UP
-pt press UP
-pt press RIGHT
-pt press RIGHT
-pt press A
-pt press A
-pt press DOWN
-pt press LEFT
-pt press A
+pt cursor -24 48
+pt cursor 17 -22
+pt cursor 17 -22
+pt cursor -4 13
 pt idle
 pt expect flag 181 1
 pt ev 35
@@ -71,17 +63,10 @@ pt ev 59
 pt prog box 1234 1111
 pt evgo 9
 pt until panel 30
-pt press RIGHT
-pt press RIGHT
-pt press RIGHT
-pt press RIGHT
-pt press A
-pt press RIGHT
-pt press A
-pt press RIGHT
-pt press A
-pt press RIGHT
-pt press A
+pt cursor 64.6 125.6
+pt cursor 80.6 110.4
+pt cursor 96.6 93.6
+pt cursor 81.3 151.9
 pt idle
 pt expect flag 171 1
 pt expect item 53 1

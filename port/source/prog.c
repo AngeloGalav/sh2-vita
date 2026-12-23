@@ -248,6 +248,8 @@ void prog_debug_line(const char* line)
 	float sec;
 	if (sscanf(line, "musicbox %f", &sec) == 1)    // the music box's parts as at this time of its tune
 		stagemdl_music_box(sec);
+	if (!strncmp(line, "shelf", 5))       // everything James may leave on the hotel's shelf goes on it
+		p_shelf_all();
 	if (!strncmp(line, "boat", 4)) {   // "boat [x z yaw]": in the boat on the lake (stage 38), as after the embark scene
 		float bx = -14970.1f, bz = -98254.0f, byaw = -1.5707964f;
 		sscanf(line, "boat %f %f %f", &bx, &bz, &byaw);
@@ -565,6 +567,9 @@ void p_panel(const char* text) { if (s_host.panel) s_host.panel(text); }
 float p_cursor_x, p_cursor_y;
 static float s_stick[2];
 static int s_cursor_left;        // frames it still shows: it is asked for every frame
+static int s_puzzle_left;
+
+void p_puzzle_input(void) { s_puzzle_left = 2; }
 
 void prog_set_stick(float x, float y) { s_stick[0] = x, s_stick[1] = y; }
 bool prog_cursor(float* x, float* y)
@@ -573,6 +578,14 @@ bool prog_cursor(float* x, float* y)
 		return false;
 	s_cursor_left--;
 	*x = p_cursor_x, *y = p_cursor_y;
+	return true;
+}
+
+bool prog_puzzle_open(void)
+{
+	if (!s_running || s_puzzle_left <= 0)
+		return false;
+	s_puzzle_left--;
 	return true;
 }
 
@@ -592,6 +605,17 @@ void p_cursor(Prog* p)
 	p_cursor_x = fminf(fmaxf(p_cursor_x + d[0] * 153.6f * p->dt, -256.0f), 256.0f);
 	p_cursor_y = fminf(fmaxf(p_cursor_y + d[1] * 192.0f * p->dt, -200.0f), 200.0f);
 	s_cursor_left = 2;
+	p_puzzle_input();
+}
+
+int p_cursor_on(const float (*at)[2], int n, float wide, float r)
+{
+	for (int i = 0; i < n; i++) {
+		float dx = (p_cursor_x - at[i][0]) * wide, dy = p_cursor_y - at[i][1];
+		if (dx * dx + dy * dy < r * r)
+			return i;
+	}
+	return -1;
 }
 
 void p_picture_hide(void)
@@ -601,6 +625,7 @@ void p_picture_hide(void)
 		s_host.picture(NULL);
 	prog_overlay_picture(NULL);
 }
+bool p_shelf(void (*put)(int item)) { return s_host.shelf ? s_host.shelf(put) : true; }
 void p_save_menu(void) { if (s_host.save_menu) s_host.save_menu(); }
 void p_flashlight(bool on) { if (s_host.flashlight) s_host.flashlight(on); }
 void p_enemy_list(void) { enemy_spawn_list(); }

@@ -937,6 +937,8 @@ static void step(const PtState* st)
 	}
 	if (!strcmp(op, "cursor") && sscanf(arg, "%f %f", &f[0], &f[1]) == 2) {
 		// "cursor X Y": the cursor over a puzzle's still put there (p_cursor), then CROSS
+		if (s_npress)
+			return;                        // the press before it is read at its own place first
 		p_cursor_x = f[0], p_cursor_y = f[1];
 		press(PAD_CROSS, 2, 6);
 		next();

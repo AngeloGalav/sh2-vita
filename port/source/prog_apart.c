@@ -109,6 +109,7 @@ static int s07_clock_time(Prog* p)
 // (0x5148f0: -960 otherwise); 0x515b60 stops it on leaving.
 static int clock_needles(Prog* p)
 {
+	p_puzzle_input();
 	if (!p_flag(83)) {
 		int d = 0;
 		if (p->held & (PAD_RIGHT | PAD_LS_RIGHT)) d = 32;
@@ -131,13 +132,7 @@ static int clock_needles(Prog* p)
 			p->work[0] = 0;
 		}
 	}
-	int t = (CLOCK + 0x20) >> 6;
-	char buf[160];
-	snprintf(buf, sizeof buf, "\n   The clock reads %d:%02d\n\n\n\n\n\n\n%s", t / 60, t % 60,
-	         p_flag(83) ? "                           B: leave" : "      Left/Right: move hands  B: leave");
-	p_panel(buf);
 	if (p->down & PAD_CIRCLE) {
-		p_panel(NULL);
 		sfx_stop(0x3e83);
 		p->work[0] = 0;
 		return 1;
@@ -452,22 +447,6 @@ static int s10_look_three_coin(Prog* p)
 	PROG_END(p)
 }
 
-static void coin_panel(Prog* p, bool placing)
-{
-	static const char* const name[3] = { "Snake", "Old Man", "Prisoner" };
-	char row[5][16];
-	for (int h = 0; h < 5; h++) {
-		int c = coin_in_hole(h);
-		snprintf(row[h], sizeof row[h], "%s", c < 0 ? "(empty)" : name[c]);
-	}
-	char buf[400];
-	int n = snprintf(buf, sizeof buf, "\n");
-	for (int h = 0; h < 5; h++)
-		n += snprintf(buf + n, sizeof buf - n, "  %c Hole %d   %s\n", h == p->work[1] ? '>' : ' ', h + 1, row[h]);
-	snprintf(buf + n, sizeof buf - n, "\n\n  D-pad: hole  A: %s  B: leave", placing ? "put in" : "take out");
-	p_panel(buf);
-}
-
 // 0x598c30 EvProgSetThreeCoin (helper EvProgSubCoinCursor 0x597ea0): put a coin into a hole or take
 // coins out; on leaving, flag 141 says whether any coin is in the desk and the right three holes
 // for the riddle level set flag 142 (the Lyne key appears).
@@ -477,7 +456,7 @@ static int s10_set_three_coin(Prog* p)
 	switch (p->step) {
 	case 0:
 		p_lock(p, true);
-		p->work[1] = 0;
+		p_cursor_start();
 		p->step = 2, p->sub = 0;
 		// fallthrough
 	case 2:
@@ -490,15 +469,16 @@ static int s10_set_three_coin(Prog* p)
 		p->step = 8, p->sub = 0;
 		// fallthrough
 	case 8:
-		if (p->down & (PAD_UP | PAD_LEFT)) p->work[1] = (p->work[1] + 4) % 5;
-		if (p->down & (PAD_DOWN | PAD_RIGHT)) p->work[1] = (p->work[1] + 1) % 5;
-		coin_panel(p, placing);
+		p_cursor(p);
 		if (p->down & PAD_CIRCLE)
 			PROG_JUMP(p, 4);
 		if (!(p->down & PAD_CROSS))
 			return 0;
 		{
-			int h = p->work[1], c = coin_in_hole(h);
+			static const float at[5][2] = { { -173, -11 }, { -88, -10 }, { -2, -9 }, { 84, -8 }, { 171, -7 } };   // 0x8e324c
+			int h = p_cursor_on(at, 5, 1.25f, 33.0f), c = h < 0 ? -1 : coin_in_hole(h);
+			if (h < 0)
+				return 0;
 			if (placing) {
 				if (c >= 0)
 					return 0;           // hole taken
@@ -507,7 +487,6 @@ static int s10_set_three_coin(Prog* p)
 				p_se(0x3e89);
 				p_item_lose(50 + c);
 				p_clear(120 + c);       // one coin per use
-				coin_panel(p, false);
 				PROG_JUMP(p, 0x10);
 			}
 			if (c < 0)
@@ -532,7 +511,6 @@ static int s10_set_three_coin(Prog* p)
 			p_set(142);
 			p_se(0x3e8a);
 		}
-		p_panel(NULL);
 		p_picture_hide();
 		p_lock(p, false);
 		p_clear(120);
@@ -706,17 +684,12 @@ static int s11_open_safe(Prog* p)
 		p->step = 8;
 		// fallthrough
 	case 8:
+		p_puzzle_input();
 		if (!p_flag(108)) {
 			// 0x5971a0: right (stick x > 0 or key 0x5000009) turns the dial down, left turns it up, as
 			// the wallet's ">>" (right) and "<<" (left) say
 			if (p->down & (PAD_RIGHT | PAD_LS_RIGHT)) safe_step(-1);
 			if (p->down & (PAD_LEFT | PAD_LS_LEFT)) safe_step(1);
-		}
-		{
-			char buf[160];
-			snprintf(buf, sizeof buf, "\n   The dial points at %d\n\n%s\n\n\n\n\n%s", safe_dial() + 1,
-			         p_flag(108) ? "   It opened." : "", p_flag(108) ? "" : "      Left/Right: turn  B: leave");
-			p_panel(buf);
 		}
 		if (p_flag(108)) {
 			if (!p_wait(p, 0.2f))   // _DAT_0063345c
@@ -724,7 +697,6 @@ static int s11_open_safe(Prog* p)
 		} else if (!(p->down & PAD_CIRCLE)) {
 			return 0;
 		}
-		p_panel(NULL);
 		p_picture_hide();
 		if (p_flag(108))
 			p_se(0x3e88);

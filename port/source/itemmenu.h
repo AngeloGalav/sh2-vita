@@ -14,6 +14,7 @@ typedef struct {
 	void (*memos)(void);
 	void (*map)(void);
 	void (*read)(const char* picture, const char* text);   // a letter or a book full screen, then back
+	void (*shelf)(int item);                        // "Put on shelf" (itemmenu_shelf)
 } ItemMenuHost;
 
 void itemmenu_init(const char* pack_dir, int chapter);
@@ -22,3 +23,4 @@ bool itemmenu_update(u32 down, u32 held);
 void itemmenu_draw(void);
 // The status panel in the 400 x 240 layout
 int itemmenu_current(void);
+void itemmenu_shelf(bool on);                       // the hotel's shelf: every item can be put on it

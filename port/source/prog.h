@@ -162,6 +162,8 @@ typedef struct {
 	// A program's own character (0x48fcc0 kind 0x200, the Lying Figure) at a place with an
 	// enemy status; status -1 takes it away again (0x53a350), -2 starts reading its model
 	void (*figure)(int status, float x, float y, float z, float yaw, float delay);   // delay: seconds before it comes
+	// The item screen with "Put on shelf" for every item, put called with each; true once it is closed again
+	bool (*shelf)(void (*put)(int item));
 } ProgHost;
 
 void prog_init(const ProgHost* host);
@@ -203,6 +205,7 @@ bool prog_update(u32 down, u32 held, float dt);
 // (-256..256, -240..240, y down), false without one.
 void prog_set_stick(float x, float y);
 bool prog_cursor(float* x, float* y);
+bool prog_puzzle_open(void);               // a puzzle is reading the buttons (playtest.c waits for it)
 void prog_abort(void);
 // DramaDemoNumber (0x1f7d3c4) as the running program set it this frame (p_demo_number), 0 for none;
 // EventMain (0x48ecb0) clears it every frame before the program runs. bgm.c reads it.

@@ -332,6 +332,13 @@ static void shelf_put(int item)
 		p_set(400);                     // FLAGW_384 |= 0x10000
 }
 
+void p_shelf_all(void)
+{
+	for (int i = 0; i < SHELF_N; i++)
+		if (ev_have_item(s_shelf[i][0]))
+			shelf_put(s_shelf[i][0]);
+}
+
 // 0x579500 / 0x5796e0: everything comes back.
 static void shelf_take_all(void)
 {
@@ -407,8 +414,8 @@ void prog_hotel_tick(int stage)
 	}
 }
 
-// 0x579220 EvProgItemPutForShelf: the PC runs it from the item menu's "Put on shelf"; here the
-// shelf panel of 0x5796e0 calls shelf_put directly.
+// 0x579220 EvProgItemPutForShelf: the PC runs it from the item screen's "Put on shelf"; here that calls
+// shelf_put directly (p_shelf).
 static int s41_put_for_shelf(Prog* p) { (void)p; return 1; }
 
 // 0x579420 EvProgUseHotel204Key / 0x579440 EvProgUseHotelElevatorKey
@@ -423,14 +430,10 @@ static int button_pressed(Prog* p)
 	p_cursor(p);
 	if (!(p->down & PAD_CROSS))
 		return -1;
-	for (int i = 0; i < 6; i++) {
-		float dx = p_cursor_x - at[i][0], dy = p_cursor_y - at[i][1];
-		if (dx * dx + dy * dy < 361.0f) {
-			p_se(0x4a49);
-			return i;
-		}
-	}
-	return -1;
+	int i = p_cursor_on(at, 6, 1.0f, 19.0f);
+	if (i >= 0)
+		p_se(0x4a49);
+	return i;
 }
 
 // 0x57a790 EvProgElvatorButton: the employee elevator. Of its six buttons (0x579460) the third
@@ -458,7 +461,6 @@ static int s41_elevator(Prog* p)
 		}
 		if (!(p->down & PAD_CIRCLE))
 			return 0;
-		p_panel(NULL);
 		if (p_flag(401))
 			PROG_JUMP(p, 0x1e);
 		PROG_JUMP(p, 0xd);
@@ -515,27 +517,8 @@ static int s41_get_baggage(Prog* p)
 	PROG_END(p)
 }
 
-static void shelf_panel(Prog* p, int* items, int n)
-{
-	char buf[400];
-	int k = snprintf(buf, sizeof buf, " Put on the shelf:\n");
-	int first = p->work[1] > 6 ? p->work[1] - 6 : 0;
-	for (int i = first; i < n && i < first + 7; i++) {
-		const char* name = ev_item_name(items[i]);
-		char line[30];
-		snprintf(line, sizeof line, "%s", name ? name : "?");
-		char* nl = strchr(line, '\n');
-		if (nl) *nl = 0;
-		k += snprintf(buf + k, sizeof buf - k, "  %c %s\n", p->work[1] == i ? '>' : ' ', line);
-	}
-	if (!n)
-		k += snprintf(buf + k, sizeof buf - k, "   (nothing left to put)\n");
-	snprintf(buf + k, sizeof buf - k, "\n   D-pad: item  A: put  B: done");
-	p_panel(buf);
-}
-
-// 0x5796e0 EvProgPutBaggageForShelf: "Put an item on the shelf?", then the PC's item menu in
-// shelf mode (gEventIndex 6); here a panel lists what can go on the shelf.
+// 0x5796e0 EvProgPutBaggageForShelf: "Put an item on the shelf?", then the item screen in shelf mode
+// (gEventIndex 6 with flag 416).
 static int s41_put_baggage(Prog* p)
 {
 	switch (p->step) {
@@ -548,7 +531,6 @@ static int s41_put_baggage(Prog* p)
 			return 0;
 		if (!p->answer) {
 			p_set(416);                 // FLAGW_416 |= 1 while the menu is open
-			p->work[1] = 0;
 			PROG_JUMP(p, 0x20);
 		}
 		if (p_flag(446))
@@ -560,24 +542,9 @@ static int s41_put_baggage(Prog* p)
 		if (!p->answer)
 			shelf_take_all();
 		PROG_JUMP(p, 0xd);
-	case 0x20: {
-		int items[SHELF_N], n = 0;
-		for (int i = 0; i < SHELF_N; i++)
-			if (ev_have_item(s_shelf[i][0]))
-				items[n++] = s_shelf[i][0];
-		if (n && (p->down & PAD_UP)) p->work[1] = (p->work[1] + n - 1) % n;
-		if (n && (p->down & PAD_DOWN)) p->work[1] = (p->work[1] + 1) % n;
-		if (p->work[1] >= n) p->work[1] = n ? n - 1 : 0;
-		if (n && (p->down & PAD_CROSS)) {
-			shelf_put(items[p->work[1]]);
-			p_se(0x2b21);
+	case 0x20:
+		if (!p_shelf(shelf_put))
 			return 0;
-		}
-		shelf_panel(p, items, n);
-		if (!(p->down & PAD_CIRCLE))
-			return 0;
-		p_panel(NULL);
-	}
 		// fallthrough
 	case 0xd:
 	default:
@@ -624,18 +591,19 @@ static int s41_trunk(Prog* p)
 		p_set(2187);                    // FLAGW_2176 |= 0x800
 		p_lock(p, true);
 		trunk_init();
-		p->work[1] = 0;
+		p_cursor_start();
 		p_picture_show("htl_p_trank");
 		p->step = 8;
 		// fallthrough
 	case 8: {
 		u8* drum = p_puzzle() + 0x1c;
-		int c = p->work[1];
-		if (p->down & PAD_LEFT) p->work[1] = (c + 3) & 3;
-		if (p->down & PAD_RIGHT) p->work[1] = (c + 1) & 3;
-		c = p->work[1];
-		if (!p_flag(413) && (p->down & (PAD_UP | PAD_CROSS))) { drum[c] = (drum[c] + 1) & 7; p_se(0x4a45); }
-		if (!p_flag(413) && (p->down & PAD_DOWN)) { drum[c] = (drum[c] - 1) & 7; p_se(0x4a45); }
+		p_cursor(p);
+		// 0x579db0: a drum is 34 wide from x -64; over the letter turns it on, under it back
+		int c = (int)floorf((p_cursor_x + 64.0f) / 34.0f);
+		if (!p_flag(413) && (p->down & PAD_CROSS) && c >= 0 && c < 4 && p_cursor_y >= -55.0f && p_cursor_y < 45.0f) {
+			drum[c] = (drum[c] + (p_cursor_y < -5.0f ? 1 : 7)) & 7;
+			p_se(0x4a45);
+		}
 		const char* w = s_trunk_words + trunk_word() * 4;
 		int ok = 0;
 		for (int d = 0; d < 4; d++)
@@ -644,19 +612,11 @@ static int s41_trunk(Prog* p)
 			p_set(413);                 // FLAGW_384 |= 0x20000000
 			p_se(0x44c3);
 		}
-		char buf[200];
-		int k = snprintf(buf, sizeof buf, "\n     ");
-		for (int d = 0; d < 4; d++)
-			k += snprintf(buf + k, sizeof buf - k, "%c%c%c ", c == d ? '[' : ' ', s_drum_letters[d][drum[d]] - 32,
-			              c == d ? ']' : ' ');
-		snprintf(buf + k, sizeof buf - k, "\n\n\n\n\n\n   Left/Right: drum  Up/Down: turn\n   B: leave");
-		p_panel(buf);
 		if (!p_flag(413) && !(p->down & PAD_CIRCLE))
 			return 0;
 	}
 		// fallthrough
 	default:
-		p_panel(NULL);
 		p_picture_hide();
 		p_lock(p, false);
 		return 1;
@@ -689,14 +649,10 @@ static int s41_picture_with_marker(Prog* p)
 		p->step = 0x10, p->sub = 0;
 		// fallthrough
 	case 0x10:
-		if (p_flag(411) || p_flag(412)) {
-			char buf[80];
-			snprintf(buf, sizeof buf, "\n   Under the marker:  %.4s", s_trunk_words + trunk_word() * 4);
-			p_panel(buf);
-		}
+		if (p_flag(411) || p_flag(412))
+			p_puzzle_input();
 		if (!(p->down & (PAD_CROSS | PAD_CIRCLE)))
 			return 0;
-		p_panel(NULL);
 		if (p_flag(411) || p_flag(412))
 			PROG_JUMP(p, 0xd);
 		p->step = 0x1a, p->sub = 0;

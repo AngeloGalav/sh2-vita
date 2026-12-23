@@ -19,7 +19,7 @@ static bool s_blob_tried;
 
 enum { OV_NONE, OV_CLOCK_CLOSED, OV_CLOCK_OPEN, OV_SAFE, OV_COINS, OV_BOX, OV_BOX_WALL, OV_QUIZ, OV_DRUMS,
        OV_EGG, OV_TOMBSTONE, OV_VIDEO, OV_MARKER, OV_ELEVATOR, OV_ELEVATOR_2, OV_MANACLES, OV_MEMO_SAFE,
-       OV_MEMO_HAIR, OV_MEMO_RINGS, OV_MEMO_TABLETS, OV_INCAR };
+       OV_MEMO_HAIR, OV_MEMO_RINGS, OV_MEMO_TABLETS, OV_INCAR, OV_LOCK };
 
 static const struct { const char* pic; const char* sheet; int ov; } s_stills[] = {
 	{ "apt_clock_close", "apt/clock_hari", OV_CLOCK_CLOSED },       // 0x59a390
@@ -37,6 +37,7 @@ static const struct { const char* pic; const char* sheet; int ov; } s_stills[] =
 	{ "hsp_p_h_elevator", "hsp/p_h_elevator_botan", OV_ELEVATOR },  // 0x58cad0
 	{ "hsp_p_h_elevator_2", "hsp/p_h_elevator_botan", OV_ELEVATOR_2 }, // 0x5888a0
 	{ "dls_p_manacles_on", "dls/p_manacles_off", OV_MANACLES },     // 0x57fd50
+	{ "dls_p_panelrun", "dls/p_panelrun_btn", OV_LOCK },            // 0x586350
 	{ "out_p_incar", "out/p_incar_map", OV_INCAR },                 // 0x5a0b80
 };
 
@@ -414,6 +415,40 @@ static void ov_incar(void)
 		rect(-48.375f, -31.625f, 207.625f, 224.375f, 0, 0, 255, 255, s_incar < 1.0f ? s_incar : 1.0f);
 }
 
+// 0x586350: the three lit panels, and over them the plate of how many were pressed (0x1d86298..a0 go up and
+// down 10 of 128 a tick)
+static float s_lock_a[3];
+
+// False when the pack has no sheet for it (made before 2026-12-23)
+bool prog_overlay_lock(int pressed, float dt)
+{
+	for (int i = 0; i < 3; i++) {
+		float v = s_lock_a[i] + (pressed == i + 1 ? dt : -dt) * 10.0f * 60.0f / 128.0f;
+		s_lock_a[i] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+	}
+	return s_overlay == OV_LOCK;
+}
+
+static void ov_lock(void)
+{
+	static const s16 plate[3][2] = { { -685, -1727 }, { -695, -1648 }, { -698, -1540 } };
+	for (int i = 0; i < 3; i++)
+		if (s_lock_a[i] > 0.0f) {
+			float x = plate[i][0] / 16.0f, y = plate[i][1] / 16.0f;
+			rect(x, y, x + 100.0f, y + 70.0f, 100.0f, 85.0f * i, 200.0f, 85.0f * i + 70.0f, s_lock_a[i]);
+		}
+	static const s16 pos[9][2] = {
+		{ -545, -252 }, { -111, -299 }, { 351, -296 }, { -585, 333 }, { -99, 302 }, { 365, 286 },
+		{ -575, 955 }, { -109, 927 }, { 354, 902 },
+	};
+	const u8* goal = p_puzzle() + PZ_PANEL;
+	for (int i = 0; i < 9; i++)
+		if (goal[0] == i || goal[1] == i || goal[2] == i) {
+			float x = pos[i][0] / 16.0f, y = pos[i][1] / 16.0f, u = 32.0f * (i % 3), v = 50.0f * (i / 3);
+			rect(x, y, x + 32.0f, y + 40.0f, u, v, u + 31.0f, v + 39.0f, 1.0f);
+		}
+}
+
 // The memo list's overlays (0x49a210, by memo number): seven memos have a second picture. Four
 // are the stills of puzzles above and draw the same parts (the PC keeps its own copies of their
 // tables): the safe's dial (memo 0x12, once flag 607 is set), the wall symbols (0x20), the trunk's
@@ -516,6 +551,7 @@ void prog_overlay_frame(int extra)
 	case OV_ELEVATOR: ov_elevator(false); break;
 	case OV_ELEVATOR_2: ov_elevator(true); break;
 	case OV_MANACLES: ov_manacles(); break;
+	case OV_LOCK: ov_lock(); break;
 	case OV_INCAR: ov_incar(); break;
 	case OV_MEMO_SAFE: if (p_flag(607)) ov_safe(); break;
 	case OV_MEMO_HAIR: ov_memo_hair(); break;

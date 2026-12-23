@@ -106,19 +106,14 @@ static int elevator(Prog* p, bool otherworld)
 	case 8: {
 		// 0x58c820 / 0x5885f0: 3F, 2F, 1F and, under them, the door's open button (which sends the car
 		// where it stands) and one that does nothing; on the car's own floor the floor's does nothing
-		static const short at[5][2] = { { 57, -128 }, { 57, -75 }, { 57, -22 }, { 29, 128 }, { 85, 128 } };   // 0x8da814
+		static const float at[5][2] = { { 57, -128 }, { 57, -75 }, { 57, -22 }, { 29, 128 }, { 85, 128 } };   // 0x8da814
 		p_cursor(p);
 		if (p->down & PAD_CIRCLE)
 			PROG_JUMP(p, 0xd);
 		if (!(p->down & PAD_CROSS))
 			return 0;
-		int i = 0;
-		for (; i < 5; i++) {
-			float dx = (p_cursor_x - at[i][0]) * 1.25f, dy = p_cursor_y - at[i][1];
-			if (dx * dx + dy * dy < 400.0f)
-				break;
-		}
-		if (i == 5)
+		int i = p_cursor_on(at, 5, 1.25f, 20.0f);
+		if (i < 0)
 			return 0;
 		p_se(0x4a49);
 		int here = p_flag(17) ? 0 : p_flag(18) ? 1 : p_flag(19) ? 2 : -1;
@@ -365,15 +360,8 @@ static int s20_lost_maria_after(Prog* p)
 // 0x58db00 EvProgGetRoofKey
 static int s20_get_roof_key(Prog* p) { return p_item_get(p, 0x22, 0x10); }
 
-static const char* symbols_text(const u8* s)
-{
-	static char buf[64];
-	snprintf(buf, sizeof buf, "\n   The symbols read:  %d  %d  %d  %d", s[0] + 1, s[1] + 1, s[2] + 1, s[3] + 1);
-	return buf;
-}
-
-// 0x58f090 EvProgGuruguruNumber: the writing on the wall with the box's four symbols (the picture
-// overlays them; the panel lists them as 1..9).
+// 0x58f090 EvProgGuruguruNumber: the writing on the wall with the box's four symbols (0x58db10,
+// prog_overlay.c).
 static int s20_guruguru_number(Prog* p)
 {
 	PROG_BEGIN(p)
@@ -382,9 +370,7 @@ static int s20_guruguru_number(Prog* p)
 			PROG_JUMP(p, 2);
 	PROG_STEP(p, 10, p_message(p, 0))
 	PROG_STEP(p, 2, p_picture(p, "hsp_p_boxnumber"))
-		p_panel(symbols_text(p_puzzle() + PZ_WHEEL_GOAL));
 	PROG_STEP(p, 7, p_message(p, 1))
-		p_panel(NULL);
 		p_picture_hide();
 		p_lock(p, false);
 	PROG_END(p)
@@ -459,25 +445,29 @@ static void box_check(Prog* p)
 	}
 }
 
-static void box_panel(Prog* p)
+// 0x58e600: the wheel under the cursor, -1 for none; its left half turns it on (1), its right half back (-1).
+static int box_wheel(int* dir)
 {
-	u8* w = p_puzzle() + PZ_WHEEL;
-	const u8* last = (const u8*)&p->work[2];
-	int cur = p->work[1];
-	char buf[480];
-	int n = snprintf(buf, sizeof buf, " Purple Bull %-6s  Lapis Eye %s\n Wheels      %-6s  Buttons   %s\n\n Wheels ",
-	                 p_flag(193) ? "open" : "locked", p_flag(195) ? "open" : "locked",
-	                 p_flag(197) ? "open" : "locked", p_flag(198) ? "open" : "locked");
+	// 0x8db7bc: the lines between the wheels, x0 y0 x1 y1; the halves meet in their middles
+	static const float ln[5][4] = { { -136, 28, -92, 44 }, { -140, 50, -96, 66 }, { -144, 70, -100, 86 },
+	                                { -148, 90, -104, 106 }, { -152, 122, -108, 128 } };
 	for (int i = 0; i < 4; i++)
-		n += snprintf(buf + n, sizeof buf - n, "%c%d%c", cur == i ? '[' : ' ', w[i] + 1, cur == i ? ']' : ' ');
-	n += snprintf(buf + n, sizeof buf - n, "\n Buttons ");
-	for (int i = 0; i < 9; i++)
-		n += snprintf(buf + n, sizeof buf - n, "%c%d%c", cur == 4 + i ? '[' : ' ', i + 1, cur == 4 + i ? ']' : ' ');
-	n += snprintf(buf + n, sizeof buf - n, "\n Pressed ");
-	for (int i = 4 - (p->work[3] < 4 ? p->work[3] : 4); i < 4; i++)
-		n += snprintf(buf + n, sizeof buf - n, " %d", last[i] + 1);
-	snprintf(buf + n, sizeof buf - n, "\n\n Left/Right: pick  Up/Down: turn\n A: press  B: leave");
-	p_panel(buf);
+		for (int h = 0; h < 2; h++) {
+			const float *a = ln[i], *b = ln[i + 1];
+			float ax = (a[0] + a[2]) * 0.5f, ay = (a[1] + a[3]) * 0.5f, bx = (b[0] + b[2]) * 0.5f, by = (b[1] + b[3]) * 0.5f;
+			const float q[4][2] = { { h ? ax : a[0], h ? ay : a[1] }, { h ? a[2] : ax, h ? a[3] : ay },
+			                        { h ? b[2] : bx, h ? b[3] : by }, { h ? bx : b[0], h ? by : b[1] } };
+			bool in = true;
+			for (int k = 0; k < 4; k++) {
+				const float *u = q[k], *v = q[(k + 1) & 3];
+				in &= (v[1] - u[1]) * (p_cursor_x - u[0]) - (v[0] - u[0]) * (p_cursor_y - u[1]) <= 0.0f;
+			}
+			if (in) {
+				*dir = h ? -1 : 1;
+				return i;
+			}
+		}
+	return -1;
 }
 
 static int s20_box_with_key(Prog* p)
@@ -485,7 +475,7 @@ static int s20_box_with_key(Prog* p)
 	switch (p->step) {
 	case 0:
 		p_lock(p, true);
-		p->work[1] = 0;
+		p_cursor_start();
 		p->work[2] = 0;
 		p->work[3] = 0;
 		p->step = 2, p->sub = 0;
@@ -520,30 +510,31 @@ static int s20_box_with_key(Prog* p)
 		// fallthrough
 	case 7: {
 		u8* w = p_puzzle() + PZ_WHEEL;
-		int cur = p->work[1];
-		if (p->down & PAD_LEFT) p->work[1] = (cur + 12) % 13;
-		if (p->down & PAD_RIGHT) p->work[1] = (cur + 1) % 13;
-		cur = p->work[1];
-		if (cur < 4 && !p_flag(197)) {
-			if (p->down & (PAD_UP | PAD_CROSS)) { w[cur] = w[cur] >= 8 ? 0 : w[cur] + 1; p_se(0x4a45); }
-			if (p->down & PAD_DOWN) { w[cur] = w[cur] == 0 ? 8 : w[cur] - 1; p_se(0x4a45); }
-		}
-		if (cur >= 4 && !p_flag(198) && (p->down & PAD_CROSS)) {
-			u8* last = (u8*)&p->work[2];
-			memmove(last, last + 1, 3);
-			last[3] = (u8)(cur - 4);
-			if (p->work[3] < 4) p->work[3]++;
-			p_se(0x4a4c);
+		static const float at[9][2] = {
+			{ 64.6f, 125.6f }, { 80.6f, 110.4f }, { 96.6f, 93.6f }, { 81.3f, 151.9f }, { 97.3f, 135.2f },
+			{ 113.9f, 119.2f }, { 97.9f, 178.4f }, { 114.5f, 162.4f }, { 130.5f, 146.4f },
+		};                              // 0x8db7d0, in sixteenths
+		p_cursor(p);
+		if (p->down & PAD_CROSS) {
+			int dir = 0, i = p_flag(197) ? -1 : box_wheel(&dir);
+			if (i >= 0) {
+				w[i] = (u8)((w[i] + 9 + dir) % 9);
+				p_se(0x4a45);
+			}
+			i = p_flag(198) ? -1 : p_cursor_on(at, 9, 1.25f, 12.0f);
+			if (i >= 0) {
+				u8* last = (u8*)&p->work[2];
+				memmove(last, last + 1, 3);
+				last[3] = (u8)i;
+				if (p->work[3] < 4) p->work[3]++;
+				p_se(0x4a4c);
+			}
 		}
 		box_check(p);
-		box_panel(p);
-		if (box_open()) {
-			p_panel(NULL);
+		if (box_open())
 			PROG_JUMP(p, 0xf);
-		}
 		if (!(p->down & PAD_CIRCLE))
 			return 0;
-		p_panel(NULL);
 		PROG_JUMP(p, 0xd);
 	}
 	case 0xf:
@@ -589,7 +580,7 @@ static int s20_pass_number_t(Prog* p)
 	switch (p->step) {
 	case 0:
 		p_lock(p, true);
-		p->work[1] = 0;
+		p_cursor_start();
 		p->work[2] = 0;
 		p->step = 2, p->sub = 0;
 		// fallthrough
@@ -599,37 +590,24 @@ static int s20_pass_number_t(Prog* p)
 		// fallthrough
 	case 8: {
 		u8* last = (u8*)&p->work[2];            // 0x1d864c8: last four keys, 1..9
-		if (p->down & PAD_LEFT) p->work[1] = (p->work[1] + 8) % 9;
-		if (p->down & PAD_RIGHT) p->work[1] = (p->work[1] + 1) % 9;
-		if (p->down & PAD_UP) p->work[1] = (p->work[1] + 6) % 9;
-		if (p->down & PAD_DOWN) p->work[1] = (p->work[1] + 3) % 9;
-		if (p->down & PAD_CROSS) {
+		static const float at[9][2] = { { -23, -23 }, { -4, -23 }, { 17, -22 }, { -24, 12 }, { -4, 13 },
+		                                { 16, 13 }, { -24, 48 }, { -4, 49 }, { 16, 49 } };   // 0x8db7f8
+		p_cursor(p);
+		int key = p->down & PAD_CROSS ? p_cursor_on(at, 9, 1.25f, 13.0f) : -1;
+		if (key >= 0) {
 			memmove(last, last + 1, 3);
-			last[3] = (u8)(p->work[1] + 1);
+			last[3] = (u8)(key + 1);
 			p_se(0x4a55);
 			if (!memcmp(last, pin[p_riddle() >= 2], 4)) {
 				p_set(181);             // FLAGW_160 |= 0x200000
 				p_se(0x4a41);
 			}
 		}
-		char buf[200];
-		int n = snprintf(buf, sizeof buf, "\n");
-		for (int r = 0; r < 3; r++) {
-			n += snprintf(buf + n, sizeof buf - n, "        ");
-			for (int c = 0; c < 3; c++) {
-				int k = r * 3 + c;
-				n += snprintf(buf + n, sizeof buf - n, "%c%d%c ", p->work[1] == k ? '[' : ' ', k + 1, p->work[1] == k ? ']' : ' ');
-			}
-			n += snprintf(buf + n, sizeof buf - n, "\n");
-		}
-		snprintf(buf + n, sizeof buf - n, "\n\n\n   D-pad: key  A: press  B: leave");
-		p_panel(buf);
 		if (!(p->down & PAD_CIRCLE) && !p_flag(181))
 			return 0;
 		// fallthrough
 	}
 	default:
-		p_panel(NULL);
 		p_picture_hide();
 		p_lock(p, false);
 		return 1;
@@ -953,8 +931,7 @@ static int s25_try_quiz(Prog* p)
 	switch (p->step) {
 	case 0:
 		p_lock(p, true);
-		p->work[1] = 0;
-		p->work[2] = 0;
+		p_cursor_start();
 		p->step = 2, p->sub = 0;
 		// fallthrough
 	case 2:
@@ -962,28 +939,18 @@ static int s25_try_quiz(Prog* p)
 		p->step = 8, p->sub = 0;
 		// fallthrough
 	case 8: {
-		if (p->down & PAD_UP) p->work[1] = (p->work[1] + 2) % 3;
-		if (p->down & PAD_DOWN) p->work[1] = (p->work[1] + 1) % 3;
-		if (p->down & PAD_LEFT) p->work[2] = (p->work[2] + 2) % 3;
-		if (p->down & PAD_RIGHT) p->work[2] = (p->work[2] + 1) % 3;
-		if (p->down & PAD_CROSS) {
-			int row = p->work[1], ans = p->work[2] + 1, f = 234 + 2 * row;
-			p_se(0x426f);
+		p_cursor(p);
+		for (int i = 0; (p->down & PAD_CROSS) && i < 9; i++) {
+			// 0x589820: squares of 20 (whole units), a row 10 to the left and 20 down of the one above
+			int row = i / 3, ans = i % 3 + 1, f = 234 + 2 * row, x = (int)p_cursor_x, y = (int)p_cursor_y;
+			int x0 = -5 - 10 * row + 20 * (i % 3), y0 = -118 + 20 * row + 6 * (i % 3);
+			if (x < x0 || x >= x0 + 20 || y < y0 || y >= y0 + 20)
+				continue;
+			if ((p_flag(f) | p_flag(f + 1) << 1) != ans)
+				p_se(0x426f);
 			ev_flag_set(f, ans & 1);
 			ev_flag_set(f + 1, ans >> 1 & 1);
 		}
-		char buf[300];
-		int n = snprintf(buf, sizeof buf, "\n");
-		for (int r = 0; r < 3; r++) {
-			int a = p_flag(234 + 2 * r) | p_flag(235 + 2 * r) << 1;
-			n += snprintf(buf + n, sizeof buf - n, "  %c Row %d  ", p->work[1] == r ? '>' : ' ', r + 1);
-			for (int c = 0; c < 3; c++)
-				n += snprintf(buf + n, sizeof buf - n, "%c%c%c ", p->work[1] == r && p->work[2] == c ? '[' : ' ',
-				              a == c + 1 ? '*' : 'o', p->work[1] == r && p->work[2] == c ? ']' : ' ');
-			n += snprintf(buf + n, sizeof buf - n, "\n");
-		}
-		snprintf(buf + n, sizeof buf - n, "\n\n\n  D-pad: button  A: press  B: leave");
-		p_panel(buf);
 		bool all = (p_flag(234) || p_flag(235)) && (p_flag(236) || p_flag(237)) && (p_flag(238) || p_flag(239));
 		bool right = p_flag(234) && p_flag(235) && p_flag(236) && !p_flag(237) && p_flag(238) && p_flag(239);
 		if (right) {
@@ -1000,7 +967,6 @@ static int s25_try_quiz(Prog* p)
 		// fallthrough
 	}
 	default:
-		p_panel(NULL);
 		p_picture_hide();
 		p_lock(p, false);
 		return 1;

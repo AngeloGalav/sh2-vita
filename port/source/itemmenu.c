@@ -17,7 +17,10 @@
 
 enum { ST_ITEMS = 1, ST_OPTION = 2, ST_MEMO = 3, ST_MAP = 4, ST_EQUIP = 5, ST_CMD = 6, ST_CMD_EQ = 7, ST_READ = 11, ST_PIC = 12, ST_PIC_END = 13 };
 enum { CMD_USE = 0, CMD_RELOAD = 1, CMD_VOLUME = 2, CMD_POWER = 3, CMD_ON = 4, CMD_OFF = 5, CMD_EXAMINE = 6, CMD_EQUIP = 7,
-       CMD_UNEQUIP = 8, CMD_COMBINE = 15 };
+       CMD_UNEQUIP = 8, CMD_COMBINE = 15, CMD_SHELF = 19 };
+// 0x944634, the hotel's shelf (EvProgPutBaggageForShelf): every item's first command is "Put on shelf"
+static bool s_shelf;
+void itemmenu_shelf(bool on) { s_shelf = on; }
 #define MAX_ITEMS 86
 #define SFX_TURN SFX_MENU_MOVE
 
@@ -110,6 +113,16 @@ static int commands(int it, int* cmd, int* ytext)
 	case 8: case 9: case 11: cmd[0] = CMD_USE, cmd[1] = CMD_EXAMINE, n = 2; break;
 	case 10: cmd[0] = CMD_USE, cmd[1] = CMD_COMBINE, cmd[2] = CMD_EXAMINE, n = 3; break;
 	default: n = 0; break;
+	}
+	if (s_shelf) {
+		// 0x472e80 with it: kind 1 loses Combine and kind 10 Combine too, for the third row
+		if (kind_of(it) == 1)
+			n = 1;
+		else if (kind_of(it) == 10)
+			cmd[1] = CMD_EXAMINE, n = 2;
+		for (int i = n++; i > 0; i--)
+			cmd[i] = cmd[i - 1];
+		cmd[0] = CMD_SHELF;
 	}
 	if (ytext)
 		*ytext = n == 3 ? 0x50 : n == 2 ? 0x5f : 0x69;
@@ -349,6 +362,12 @@ static void act(int it, int cmd)
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 		s_state = ST_ITEMS;
 		break;
+	case CMD_SHELF:                        // 0x4726cf: on the shelf at once, and the screen stays
+		if (s_host.shelf)
+			s_host.shelf(it);
+		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
+		s_state = ST_ITEMS;
+		break;
 	case CMD_RELOAD:
 		if (s_host.reload)
 			s_host.reload(it);
@@ -458,6 +477,10 @@ bool itemmenu_update(u32 down, u32 held)
 			go(s_state + 1);
 		else if (down & PAD_CROSS) {
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
+			if (s_shelf) {                 // the port: only the items while the shelf waits
+				go(ST_ITEMS);
+				break;
+			}
 			if (s_host.leave)
 				s_host.leave(s_state == ST_OPTION ? s_host.options : s_state == ST_MEMO ? s_host.memos : s_host.map);
 			return false;

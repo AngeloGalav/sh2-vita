@@ -43,7 +43,6 @@
 #include "setup.h"
 #include "stagemdl.h"
 #include "stagewalls.h"
-#include "lists.h"
 #include "itemmenu.h"
 #include "controls.h"
 #include "move.h"
@@ -130,7 +129,6 @@ static float s_fade_target;      // where the fade goes when no warp is pending 
 #define FADE_RATE 3.0f            // a second: the port's own after doors and scenes
 static float s_fade_rate = FADE_RATE;   // this fade's (FadeStart's length)
 static const char* s_msg_page;   // current page of the shown message, NULL when none
-static bool s_msg_dirty;
 static int s_last_event = -1;
 static bool s_save_after_msg;    // a save point's message is up; prompt when it closes
 static bool s_save_prompt;
@@ -727,7 +725,6 @@ static void show_message(const char* text)
 	text = ev_msg_expand(text);      // ff e0..ff e3 inserted values, ff f6 dropped
 	s_msg_page = text && *text ? text : NULL;
 	playtest_message(s_msg_page);
-	s_msg_dirty = true;
 }
 
 // Page through the message with A; returns true while a message is up (player frozen).
@@ -742,7 +739,6 @@ static bool message_update(u32 down)
 			s_save_after_msg = false;
 			s_save_prompt = true;
 			sfx_play(SFX_SAVE_POINT, 1.0f, 0.0f);
-			s_msg_dirty = true;
 		}
 	}
 	return true;
@@ -1078,7 +1074,15 @@ static void im_memos(void)
 	if (!prog_running())
 		open_memos();
 }
-static const ItemMenuHost s_im_host = { im_use, im_power, im_power_on, im_reload, im_leave, im_options, im_memos, open_map, im_read };
+static void (*s_shelf_put)(int item);    // the hotel's shelf waits on the item screen (prog_hotel.c)
+static void im_shelf(int it)
+{
+	if (combat_weapon_item() == it)      // 0x47180b: put down with it
+		combat_equip_item(it);
+	if (s_shelf_put)
+		s_shelf_put(it);
+}
+static const ItemMenuHost s_im_host = { im_use, im_power, im_power_on, im_reload, im_leave, im_options, im_memos, open_map, im_read, im_shelf };
 
 static bool inventory_update(u32 down)
 {
@@ -1109,6 +1113,21 @@ static bool inventory_update(u32 down)
 		ui_fade_in(0.5f);            // 0x475b80: black, then in over half a second, 0x4ee620(4, 0.5)
 	}
 	return false;
+}
+
+static bool host_shelf(void (*put)(int item))
+{
+	if (!s_shelf_put) {
+		s_shelf_put = put;
+		itemmenu_shelf(true);
+		inventory_update(PAD_SQUARE);
+		return false;
+	}
+	if (s_inv_open || s_reading)
+		return false;
+	s_shelf_put = NULL;
+	itemmenu_shelf(false);
+	return true;
 }
 
 static void ui_draw(Texture* tex, const MapVert* v, int n, u32 rgba);
@@ -1172,7 +1191,6 @@ static void events_update(u32 down)
 		} else {
 			s_save_prompt = true;
 			sfx_play(SFX_SAVE_POINT, 1.0f, 0.0f);
-			s_msg_dirty = true;
 		}
 	}
 }
@@ -1385,7 +1403,6 @@ static bool save_prompt_update(u32 down)
 	}
 	if (!savescreen_update(down)) {
 		s_save_prompt = false;
-		s_msg_dirty = true;
 	}
 	return true;
 }
@@ -2986,7 +3003,6 @@ static void host_panel(const char* text)
 	if (!text) text = "";
 	if (strcmp(text, s_panel)) {
 		snprintf(s_panel, sizeof s_panel, "%s", text);
-		s_msg_dirty = true;
 	}
 }
 
@@ -3018,13 +3034,17 @@ static bool host_picture(const char* name)
 	return s_pic_shown;
 }
 
+static bool s_memo_open;
+static int s_memo_place;             // gMemoListHitbox (0x499c30): how far the chosen row is from the middle one
+static int s_memo_sel, s_memo_view, s_memo_cur;    // view: 0 the list, 1 a picture, 2 its text
+
 // Every still fills the screen's width (port-only, STATUS section 3): 400 x 300 round the middle,
 // a tenth of its height cut at the top and at the bottom, where the PC keeps it 4:3 in the middle; a
 // puzzle's sprites scale with it (draw_sprites).
 static void draw_picture(void)
 {
 	draw_fade(1.0f);
-	gfx_material(GFX_RGB_TEX, GFX_A_COLOUR, 0xffffffff);
+	gfx_material(GFX_RGB_TEX_COLOUR, GFX_A_COLOUR, s_memo_open && s_memo_view == 0 ? 0xffbfbfbf : 0xffffffff);
 	gfx_texture(&s_pic_tex);
 	gfx_blend(GFX_OPAQUE);
 	gfx_rect(0.0f, -30.0f, 400.0f, 270.0f, NULL);
@@ -3144,8 +3164,6 @@ static void ui_draw_font(Texture* tex, const FontVert* v, int n)
 	gfx_draw(GFX_TRIANGLES, 0, n);
 }
 
-static bool s_memo_open;
-static int s_memo_sel, s_memo_view, s_memo_cur;    // view: 0 the list, 1 a picture, 2 its text
 
 static bool screens_open(void) { return map_is_open() || s_memo_open; }
 
@@ -3184,33 +3202,20 @@ static void open_map(void)
 		ui_fade_in(0.5f);
 }
 
-static void memo_list_show(void)
-{
-	static char titles[64][72];
-	const char* rows[64];
-	int list[64], n = memo_list(list, 64);
-	for (int i = 0; i < n; i++) {
-		snprintf(titles[i], sizeof titles[i], "%s", memo_title(list[i]) ? memo_title(list[i]) : "?");
-		for (char* c = titles[i]; *c; c++)
-			if (*c == '\n' || *c == '\f') *c = ' ';
-		rows[i] = titles[i];
-	}
-	lists_show(LIST_MEMOS, NULL, rows, n, &s_memo_sel);
-}
-
 static void open_memos(void)
 {
 	s_memo_open = true;
-	s_memo_view = s_memo_sel = 0;
-	memo_list_show();
+	s_memo_view = s_memo_sel = s_memo_place = 0;
+	int list[64], n = memo_list(list, 64);     // 0x4989c0: at the memo read last
+	for (int i = 0; i < n; i++)
+		if (list[i] == s_memo_cur)
+			s_memo_sel = i;
 	host_picture("etc_p_memo");
 	ui_fade_in(0.5f);
 }
 
 static void close_memos(void)
 {
-	lists_close(LIST_MEMOS);
-	lists_box(NULL);
 	s_memo_open = false;
 	host_picture(NULL);
 	host_panel(NULL);
@@ -3222,7 +3227,6 @@ static bool memo_update(u32 down)
 	int list[64], n = memo_list(list, 64);
 	if (s_memo_view == 2) {          // the text was closed (message_update ran first)
 		s_memo_view = 0;
-		memo_list_show();
 		host_picture("etc_p_memo");
 	}
 	if (s_memo_view == 1) {
@@ -3234,9 +3238,7 @@ static bool memo_update(u32 down)
 			return true;
 		}
 		s_memo_view = 0;
-		memo_list_show();
 		host_picture("etc_p_memo");
-		lists_box(NULL);
 		return true;
 	}
 	if (down & (PAD_CIRCLE | PAD_START)) {
@@ -3246,17 +3248,17 @@ static bool memo_update(u32 down)
 	}
 	if (n && (down & (PAD_UP | PAD_DOWN))) {
 		s_memo_sel = (s_memo_sel + (down & PAD_DOWN ? 1 : n - 1)) % n;
+		s_memo_place += down & PAD_DOWN ? -1 : 1;
+		s_memo_place = s_memo_place < -3 ? -3 : s_memo_place > 3 ? 3 : s_memo_place;
 		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
 	}
 	if (n && (down & PAD_CROSS)) {
 		s_memo_cur = list[s_memo_sel % n];
-		lists_close(LIST_MEMOS);
 		const char* pic = memo_picture(s_memo_cur, 0);
 		host_picture(pic ? pic : "etc_p_memo");
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 		if (memo_kind(s_memo_cur) != 1 && pic) {
 			s_memo_view = 1;
-			lists_box(memo_title(s_memo_cur));
 		} else {
 			host_panel(NULL);
 			show_message(memo_text(s_memo_cur));
@@ -3267,22 +3269,33 @@ static bool memo_update(u32 down)
 	return true;
 }
 
-// Under the memo list: the memo paper (host_picture) with the chosen memo's title.
+// 0x499c30: the titles 32 apart about the screen's middle over the memo paper at three quarters of its light; from
+// twelve on they go round, the first and last three fading, and the chosen one moves three rows either way before
+// the list does. 0x498cf0: a green bar behind the chosen one, half through and 4 wider than its title each way.
 static void memos_draw_top(void)
 {
 	if (!s_memo_open || s_memo_view != 0 || !font_ready())
 		return;
-	int list[64], n = memo_list(list, 64);
-	char t[64];
-	snprintf(t, sizeof t, "%s", n ? (memo_title(list[s_memo_sel % n]) ? memo_title(list[s_memo_sel % n]) : "?") :
-	                                "No memos yet");
-	for (char* c = t; *c; c++)
-		if (*c == '\n' || *c == '\f')
-			*c = ' ';
-	u32 white, dummy;
-	font_pc_color(0, &white, &dummy);
-	font_text(FONT_BIG, 257.6f, 442.1f, t, FONT_CENTER, 0x000000c0, 0x000000c0);
-	font_text(FONT_BIG, 256, 440, t, FONT_CENTER, white, white);
+	static const u8 FADE[13] = { 0x10, 0x20, 0x40, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40, 0x20, 0x10 };
+	int list[64], n = memo_list(list, 64), rows = n < 12 ? n : 13;
+	for (int r = 0; r < rows; r++) {
+		int i = n < 12 ? r : ((s_memo_place + s_memo_sel - 6 + r) % n + n) % n;
+		float y = n < 12 ? (16 - n) * 16 + 32 * r : 48 + 32 * r;
+		u32 a = n < 12 ? 255 : FADE[r] * 255 / 128;
+		char t[72];
+		snprintf(t, sizeof t, "%s", memo_title(list[i]) ? memo_title(list[i]) : "?");
+		for (char* c = t; *c; c++)
+			if (*c == '\n' || *c == '\f')
+				*c = ' ';
+		if (i == s_memo_sel) {
+			float w = (font_width(FONT_BIG, t) * 0.5f + 4.0f) * 0.625f, y0 = 120.0f + (y - 256.0f) * 0.46875f, y1 = y0 + 15.0f;
+			const MapVert v[6] = { { 200 - w, y0, 0, 0 }, { 200 + w, y0, 0, 0 }, { 200 + w, y1, 0, 0 },
+			                       { 200 - w, y0, 0, 0 }, { 200 + w, y1, 0, 0 }, { 200 - w, y1, 0, 0 } };
+			ui_draw(NULL, v, 6, 0x20602080);
+		}
+		font_text(FONT_BIG, 258, y + 2, t, FONT_CENTER, a * 3 / 4, a * 3 / 4);
+		font_text(FONT_BIG, 256, y, t, FONT_CENTER, 0xfefefe00 | a, 0xfefefe00 | a);
+	}
 }
 
 static void map_faded(void)
@@ -3753,14 +3766,12 @@ static void demo_finish(void)
 	demo_end();
 	s_demo_over = s_demo_req != 0;
 	s_gamecam_reset = true;
-	s_msg_dirty = true;
 	s_fade = 1.0f;               // the scene closed on black
 }
 
 static void host_save_menu(void)
 {
 	s_save_prompt = true;
-	s_msg_dirty = true;
 }
 
 static void host_flashlight(bool on) { s_flash_on = on; }
@@ -3790,7 +3801,7 @@ static void host_figure(int status, float x, float y, float z, float yaw, float 
 static const ProgHost s_prog_host = {
 	host_message, host_message_open, host_panel, host_picture, host_fade, host_fade_done, host_se,
 	host_player_get, host_player_set, host_walk_to, host_demo, host_save_menu, host_flashlight,
-	host_game_end, host_damage, host_map_mark, host_sheet, host_sprite, host_figure,
+	host_game_end, host_damage, host_map_mark, host_sheet, host_sprite, host_figure, host_shelf,
 };
 
 // New game: the PC version opens in the observation deck restroom (stage 2, er01). James stands
@@ -3851,8 +3862,6 @@ static void enter_title(void)
 {
 	title_menu();
 	s_title_hide = false;
-	lists_box(NULL);
-	lists_panel(NULL);
 	map_close();
 	s_memo_open = false;
 	s_state = ST_TITLE;
@@ -4251,7 +4260,6 @@ static bool pause_can_save(void)
 static void pause_close(void)
 {
 	s_paused = false;
-	s_msg_dirty = true;
 	pausemenu_close();
 }
 
@@ -4518,7 +4526,7 @@ static void draw_test_name(float dt)
 // A stage program's question shows where messages do, with its answers; a list of them needs no question.
 static bool choice_on_top(void)
 {
-	return font_ready() && prog_choice_waiting() && (prog_choice_question() || prog_choice_waiting() > 2);
+	return font_ready() && prog_choice_waiting();
 }
 
 static void draw_top_text(void)
@@ -4538,6 +4546,8 @@ static void draw_top_text(void)
 		int n = prog_choice(&labels, &answer, &title);
 		const char* q = prog_choice_question();
 		draw_choice(q ? ev_msg_expand(q) : NULL, labels, n, answer ? *answer : 0);
+	} else if (s_panel[0] && !s_inv_open && !s_save_prompt && !map_is_open()) {
+		draw_message_top(s_panel);       // a program's timed subtitles (prog_town.c)
 	}
 }
 
@@ -4823,7 +4833,7 @@ static void pt_frame(u32* down, u32* held, float dt)
 		.state = s_results ? PT_RESULTS : s_state == ST_TITLE ? PT_TITLE : s_state == ST_GAME ? PT_GAME : PT_OTHER,
 		.stage = ev_stage(), .map = s_nrooms ? s_rooms[s_room] : "", .pos = { s_px, s_py, s_pz }, .yaw = s_yaw,
 		.loading = s_warp_pending || s_arrival || s_fade > 0.02f, .message = s_msg_page != NULL,
-		.save_prompt = s_save_prompt, .panel = s_panel[0] != 0, .picture = s_pic_shown, .inv = s_inv_open,
+		.save_prompt = s_save_prompt, .panel = s_panel[0] != 0 || prog_puzzle_open() || s_shelf_put, .picture = s_pic_shown, .inv = s_inv_open,
 		.paused = s_paused, .screens = screens_open(), .prog = prog_running(), .prog_locked = prog_player_locked(),
 		.demo = demo_active() && !demo_held(), .hp = combat_hp(), .dead = combat_dead(),
 	};
@@ -5091,7 +5101,6 @@ after_world:
 		draw_test_name(dt);
 		hud_draw(calls, dt > 0.0f ? dt : 1.0f / 30.0f);
 		savescreen_draw_top();       // a save point's files over the room
-		lists_draw();
 		font_flush();
 		ui_fade_frame();
 		perf_part("r_ui", tr);
@@ -5359,7 +5368,6 @@ int main(void)
 			gfx_begin();
 			gfx_clear(0xff000000);
 			results_draw_top();
-			lists_draw();
 			font_flush();
 			ui_fade_frame();
 			gfx_end();
@@ -5392,9 +5400,8 @@ int main(void)
 			if (optmenu_noise_focus() && noise_on())
 				noise_draw();            // Noise Effect chosen: its grain under the explainer
 			optmenu_draw_top(ui_draw);   // the options from the title, on black
-			setup_draw_top();            // the first run, on black
+			setup_draw_top(ui_draw);            // the first run, on black
 			if (!s_title_hide)
-				lists_draw();
 			font_flush();
 			ui_fade_frame();
 			gfx_end();
@@ -5555,7 +5562,9 @@ int main(void)
 					CombatBody sb = { &s_px, &s_py, &s_pz, &s_yaw };
 					combat_scan(&sb);
 				}
-				if (prog_running()) {
+				if (s_shelf_put && (s_inv_open || s_reading)) {
+					inventory_update(down);          // the hotel's shelf: its program waits (host_shelf)
+				} else if (prog_running()) {
 					// a stage program runs instead of the event check; James stands still while
 					// it has him in event mode
 					static const Stick still;
@@ -5834,23 +5843,7 @@ int main(void)
 		perf_pace(cap);
 		perf_crumb("ladder done");
 		frame++;
-		{
-			// a stage program's question (prog.c p_choice): its answers under it, as the pause menu asks
-			const char* const* labels;
-			int* answer;
-			const char* title;
-			int n = s_paused || s_inv_open ? 0 : prog_choice(&labels, &answer, &title);
-			if (choice_on_top())
-				n = 0;                   // draw_top_text shows it with its question, as the PC's box does
-			if (n)
-				lists_show(LIST_CHOICE, title, labels, n, answer);
-			else
-				lists_close(LIST_CHOICE);
-		}
-		if (s_msg_dirty && !s_inv_open && !s_paused && (!demo_active() || demo_held())) {
-			s_msg_dirty = false;         // draw_top_text has the message; without one, the stage's panel
-			lists_panel(!s_save_prompt && !s_msg_page ? s_panel : NULL);
-		}
+
 	}
 
 	stream_exit();

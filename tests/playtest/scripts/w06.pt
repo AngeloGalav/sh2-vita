@@ -26,27 +26,14 @@ pt expect stage 20
 # the keypad (0x58fae0): 7 3 3 5 on easy and normal riddles, 1 3 2 8 on hard and extra
 pt evgo 33
 pt until panel 20
-pt riddle 0,1 press DOWN
-pt riddle 0,1 press DOWN
-pt riddle 0,1 press A
-pt riddle 0,1 press UP
-pt riddle 0,1 press UP
-pt riddle 0,1 press RIGHT
-pt riddle 0,1 press RIGHT
-pt riddle 0,1 press A
-pt riddle 0,1 press A
-pt riddle 0,1 press DOWN
-pt riddle 0,1 press LEFT
-pt riddle 0,1 press A
-pt riddle 2,3 press A
-pt riddle 2,3 press RIGHT
-pt riddle 2,3 press RIGHT
-pt riddle 2,3 press A
-pt riddle 2,3 press LEFT
-pt riddle 2,3 press A
-pt riddle 2,3 press DOWN
-pt riddle 2,3 press DOWN
-pt riddle 2,3 press A
+pt riddle 0,1 cursor -24 48
+pt riddle 0,1 cursor 17 -22
+pt riddle 0,1 cursor 17 -22
+pt riddle 0,1 cursor -4 13
+pt riddle 2,3 cursor -23 -23
+pt riddle 2,3 cursor 17 -22
+pt riddle 2,3 cursor -4 -23
+pt riddle 2,3 cursor -4 49
 pt idle
 pt expect flag 181 1
 pt ev 35
@@ -82,17 +69,10 @@ pt ev 59
 pt prog box 1234 1111
 pt evgo 9
 pt until panel 30
-pt press RIGHT
-pt press RIGHT
-pt press RIGHT
-pt press RIGHT
-pt press A
-pt press RIGHT
-pt press A
-pt press RIGHT
-pt press A
-pt press RIGHT
-pt press A
+pt cursor 64.6 125.6
+pt cursor 80.6 110.4
+pt cursor 96.6 93.6
+pt cursor 81.3 151.9
 pt idle
 pt expect flag 171 1
 pt expect item 53 1

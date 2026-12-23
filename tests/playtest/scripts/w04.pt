@@ -48,43 +48,26 @@ pt ev 7
 # need[] in prog_apart.c (easy 3 1 5, normal 5 2 3, hard 4 2 5, extra 3 1 4)
 pt evgo 1
 pt until panel 20
-pt riddle 0 press DOWN
-pt riddle 0 press DOWN
-pt riddle 1 press DOWN
-pt riddle 1 press DOWN
-pt riddle 1 press DOWN
-pt riddle 1 press DOWN
-pt riddle 2 press DOWN
-pt riddle 2 press DOWN
-pt riddle 2 press DOWN
-pt riddle 3 press DOWN
-pt riddle 3 press DOWN
-pt press A
+pt riddle 0 cursor -2 -9
+pt riddle 1 cursor 171 -7
+pt riddle 2 cursor 84 -8
+pt riddle 3 cursor -2 -9
 pt press A
 pt idle
 pt evgo 2
 pt until panel 20
-pt riddle 1 press DOWN
-pt riddle 2 press DOWN
-pt press A
+pt riddle 0 cursor -173 -11
+pt riddle 1 cursor -88 -10
+pt riddle 2 cursor -88 -10
+pt riddle 3 cursor -173 -11
 pt press A
 pt idle
 pt evgo 3
 pt until panel 20
-pt riddle 0 press DOWN
-pt riddle 0 press DOWN
-pt riddle 0 press DOWN
-pt riddle 0 press DOWN
-pt riddle 1 press DOWN
-pt riddle 1 press DOWN
-pt riddle 2 press DOWN
-pt riddle 2 press DOWN
-pt riddle 2 press DOWN
-pt riddle 2 press DOWN
-pt riddle 3 press DOWN
-pt riddle 3 press DOWN
-pt riddle 3 press DOWN
-pt press A
+pt riddle 0 cursor 171 -7
+pt riddle 1 cursor -2 -9
+pt riddle 2 cursor 171 -7
+pt riddle 3 cursor 84 -8
 pt press A
 pt idle
 pt expect flag 142 1

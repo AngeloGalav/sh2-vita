@@ -32,8 +32,7 @@ void font_flush(void);
 // (top left, top right, bottom left, bottom right), drawn at once; tex NULL: flat, for shading.
 void font_quad_px(Texture* tex, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
                   const u32 rgba[4]);
-// Triangles in top-screen pixels with a colour per vertex, drawn at once (tex NULL: flat), for the
-// drawings of figures.c.
+// Triangles in top-screen pixels with a colour per vertex, drawn at once (tex NULL: flat).
 void font_tris_px(Texture* tex, const FontVert* v, int n);
 
 // Text laid out in a box of w pixels and at most max lines (port/UI.md, "Text that always fits"):

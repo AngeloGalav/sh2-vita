@@ -159,15 +159,8 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
 - The PC's start-up logos, title with its logo pulse, scenario and level screens, Movie Menu, attract
   mode, game over, every setting of the PC's options screens (Bullet Adjust after a clear), regrouped
   into the port's five tabs.
-- The two screens split as `UI.md` sets out: every list on the touch screen, the thing itself on top
-  (the item's model and text, the chosen save file, the memo, the map), nothing drawn twice. The
-  chosen setting is explained there: what it does, what each value changes, with animated drawings
-  for the ones with two values (`figures.c`) and a note when another setting overrides it.
-- A first run (`setup.c`, 3DS-only): after the logos, once, Camera and then Control Type side by side
-  with their drawings; Control Type is skipped after Behind. The touch screen in the PC front end's look (`touchui.c`): grain, the red selection
-  band, button prompts that show the bound button. The play page: the mini map with zoom, condition,
-  the weapon (tap: next weapon), the healing items as quick slots. Messages and subtitles on top
-  by default. The debug page sits behind SELECT twice.
+- A first run (`setup.c`, the port's own): after the logos, once, Camera, then Control Type (skipped after Behind),
+  then the buttons, on the options' panel.
 
 ### Platform and performance
 
@@ -398,8 +391,8 @@ Ordered by weight. Each line names where the work starts.
 - From the 2026-11-12 console test, not looked at yet:
   - Map "too dark to see": in Born From a Wish every time, and in some places of the main scenario with the flashlight on. The PC's map key (EventMain 0x48ecb0) also opens in Born From a Wish (gChapterID 1) and when 0x507e00 finds James lit (flag 625, map 0xb00bd, or James in the list 0x507f00 fills while he is drawn, with a light over 0.1); the port had only the dark room, the flashlight and room 0xaa. `map_readable` in `main.c` has them (the touch screen's small map too) but the last: tried with `chrlight_lit` (every room light at his feet), the map opened in nearly every dark room on a console (2026-11-13), so it is out until 0x507f00's callers (0x50bfb0, 0x50c010) are traced. Not run on a console since. That let Born From a Wish reach the no-map case, where the port opened the town map under "I don't have a map of this area." at once; the PC (0x49de50 states 3, 4) shows the message alone and opens the town map (flag 24; map 3 in this chapter) only once it is closed. On the Vita only the message shows, asked for from play (2026-11-13); the dark-room check works on a console.
   - Born From a Wish: two Marias at the start (the scene's, moving, and a still one by the window): a scene with the player in it hides the playing body, but only James' kinds (0x100..0x103) counted; Maria's 0x106 now does in this chapter (`demo.c` `player_kind`; geki, no_answer). No reflection in the mirror of the opening scene (room 0xd5, `R_BFAW_MARIA_ROOM`): the scene drew the mirror copy for James' kinds only; Maria's now too, and she takes the player's character lights. Both work on a console (2026-11-13). Maria's step attack wanted R held with X: the free stomp (Action alone, Hold to Stomp's tap and hold) left her out; now she stomps with what she stomps with when aiming (bare hands, the gun, not the knife). Not run on a console.
-  - Hotel basement elevator (stage 43): after leaving the items in the cupboard James still has his weapons (empty), the letter and the rest after the ride; the cupboard's screen is the 3DS's own list, not the PC's item screen; stepping in while carrying items does not sound the overweight alarm.
-  - Elevator panels: the 3DS's plain menu, with no cursor, in place of the PC's panel. Now the PC's cursor (0x4a25c0, carsol's sprite) over the picture in the hospital's (0x58c820, 0x5885f0: the car's own floor does nothing, the open button opens where it stands) and the hotel's two (0x579460, 0x577540). The stick or the D-pad moves it, Cross presses, Circle leaves; it starts in the middle (the PC's under the mouse). Not run on a console. Other puzzles keep their D-pad choice.
+  - Hotel basement elevator (stage 43): after leaving the items in the cupboard James still has his weapons (empty), the letter and the rest after the ride; stepping in while carrying items does not sound the overweight alarm.
+  - Elevator panels: the 3DS's plain menu, with no cursor, in place of the PC's panel. Now the PC's cursor (0x4a25c0, carsol's sprite) over the picture in the hospital's (0x58c820, 0x5885f0: the car's own floor does nothing, the open button opens where it stands) and the hotel's two (0x579460, 0x577540). The stick or the D-pad moves it, Cross presses, Circle leaves; it starts in the middle (the PC's under the mouse). Not run on a console.
   - Revelation scene (hotel, the video tape; tomatta): the armchair was turned the wrong way in the scene only. It is a map piece (0x5c before the tape, 0x5d after, `stageparts.c` 0x578950 on flag 475), and the port set 475 at the end of the program; 0x577fa0 state 6 sets it, 625 and the television's picture (0x558) between the tape and the scene (seen in sh2-nx). Kind 0x412 (b_d02), which the notes took for the chair, is the room's door. On a console (2026-11-24) still turned in the scene: the part switches (`stageparts.c`) ran only in play; a scene's frame runs them now (`prog_scene_tick`). Works on a console.
   - The camera zooms in hard when James steps onto a sidewalk in the town (not when an enemy is near, as first reported). Checked (2026-11-24): the port's camera was built on the host and given James' walks recorded in sh2-nx (five town saves, and four spots where a scan of both towns finds the hardest jumps). It follows the original's within 1 to 50 units and cuts at the same places, e.g. stage 14 at x 19,850, z 80,300 from 3,795 to 2,386 units in the original (3,744 to 2,386 in the port): the next street's camera road begins there. James' height on the kerbs agrees as well. Nothing to change.
   - Mandarins attack without a pause between attacks. The PC's crawl (0x4acc00) keeps bit 4 of +0x10 while a strike has not landed (0x4a5fe0 sets it, 0x4a6000 clears it) and turns away for 180 ticks (3 s) of plain crawling after a strike that landed, or after tracking with no strike pending; its count of strikes in a row (+0xd1) clears on any other decision. The port had neither, so a landed strike was followed by another at once. Ported (`EF_STRIKE`, `arm_update`). Of the other states that read the bit, all are bosses' and the moths' but none of the common enemies'. On a console (2026-11-13) they still stayed on James and kept striking: the port gave the strike clips (anime 4, 5) the crawl step's stride, about 590 units each, so every strike carried it after him. The PC holds the body to the planted hand (0x4a6e40), which stays down through a strike; now only the steps (2, 3) move it. Still on a console (2026-11-13): it slid along with James at his speed and struck more than before. The cause was the port's stop for kinds without a push column (`move_exec`): a step towards James put it back on a ring 370 from him, so it followed him and stayed in its 1000 strike reach. The PC's enMoveExec never looks at James and the Mandarin hangs under the floor; it is out of that stop now. Tested on a console (2026-11-13): much better, still not the PC's; nothing more to test for now, open for later. Checked: the turn towards its target matches (0x4a6d60: frame time x 0.05236 x 60, as `walk_to`). Next to look at: the Turn state (0x4ace40) and its trigger 0x4ac460 (another Mandarin within 1000 and ahead: +0xd5), which the port does not have, and 0x4aa960's steering round walls (the port's `steer`).
@@ -488,8 +481,15 @@ Ordered by weight. Each line names where the work starts.
   port's. Letting go ends it.
 - Item screen on the PS Vita (`itemmenu.c`, 0x475230): the bars' brightness per row is a guess. The status
   panel is 0x46f180's (the still's beat, the tints, the strips cut from the still; a strip's two lines show one row of
-  it); not run on a console. Adjust volume shows the level as a number (stand-in for 0x46ee90's blocks). The memo list and stage
-  panels are drawn by `touchui_draw_pc`, with no PC function behind them yet.
+  it); not run on a console. Adjust volume shows the level as a number (stand-in for 0x46ee90's blocks).
+- Puzzles, choices, the memo list and the first run had sh23ds's touch-screen lists laid over the picture (reported
+  from play: the hospital's keypad had a menu and no cursor). Now every puzzle the PC plays with its cursor has it, on the
+  PC's zones: coins (0x8e324c), keypad (0x8db7f8), box (0x8db7bc, 0x8db7d0), quiz (0x589820), trunk (0x579db0), the
+  prison panel (0x586350, with its lit keys and lamps, which need the pack's new `sheet/dls/p_panelrun_btn`; an older pack
+  shows the three numbers as text), elevators and tombstone. The panel's right and wrong sounds were swapped. The clock
+  and safe have none on the PC. The memo list is 0x499c30 / 0x498cf0's, the choices are in the PC's window, the
+  hotel shelf is the item screen with "Put on shelf" (while it is up, Options, Memo and Map cannot be opened: the
+  port's), and the first run uses the options' panel. Not run on a console.
 - Fog on the PS Vita (`port/source/vita/gfx_effects.c`): the sprites are drawn at half size and without
   the PC's depth test, so a sprite also lays over what stands in front of it. Chosen on a console: it
   covers the far half-loaded geometry that showed through with the test, and costs less. The test
@@ -653,7 +653,7 @@ Ordered by weight. Each line names where the work starts.
   and in some events. Packs made before the converter kept the pose index get the parts of every
   swapping model (`lll`, `hll`, `hhl`, `hhh` James and `lxx_mar`) from a layout table.
 - Options (`optmenu.c`): the PC's pages and their layout (0x461600, 0x464eb0, the panel 0x45e750)
-  give way to the port's five tabs and its top-screen explainer (`UI.md` "Options"); the settings,
+  give way to the port's five tabs and its explainer (`UI.md` "Options"); the settings,
   their names, values and defaults are the PC's. The explainer's text, the first run (`setup.c`) and
   three rows that each stand for two settings (Walk/Run Control with the Enhanced Edition's toggle,
   Noise Effect with its PS2 style, Heavy Attack for hold to stomp and the light and heavy swings) are

@@ -51,13 +51,9 @@ pt expect flag 272 0
 pt prog panel 0 4 8
 pt evgo 18
 pt until panel 20
-pt press A
-pt press RIGHT
-pt press DOWN
-pt press A
-pt press RIGHT
-pt press DOWN
-pt press A
+pt cursor -17 8
+pt cursor 11 45
+pt cursor 40 80
 pt idle
 pt expect flag 269 0
 pt ev 14
