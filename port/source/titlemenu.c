@@ -91,7 +91,8 @@ static const short s_cell_lang[4][CL_N][4] = {      // languages 2..5
 };
 static const char* const SHEET[6] = { NULL, "titleitems", "titleitems_f", "titleitems_g", "titleitems_i", "titleitems_s" };
 static char s_pack[96];
-static int s_items_lang = -1;        // the language of s_items
+static int s_items_lang = -1;        // the game's language when s_items was read
+static int s_items_sheet;            // the language of the sheet itself: English when the other is missing
 
 // The sheet of the game's language, read when that changes (the options are a screen of the title's).
 static void items_language(void)
@@ -102,12 +103,17 @@ static void items_language(void)
 	s_items_lang = lang;
 	if (s_items_ok)
 		tex_free(&s_items);
-	s_items_ok = lang >= 1 && lang <= 5 && load(s_pack, SHEET[lang], &s_items);
+	s_items_sheet = lang >= 1 && lang <= 5 ? lang : 1;
+	s_items_ok = load(s_pack, SHEET[s_items_sheet], &s_items);
+	if (!s_items_ok && s_items_sheet != 1) {      // a pack without it: the English one, as before it was added
+		s_items_sheet = 1;
+		s_items_ok = load(s_pack, SHEET[1], &s_items);
+	}
 }
 
 static const short* cell_at(int c)
 {
-	return s_items_lang >= 2 && s_items_lang <= 5 ? s_cell_lang[s_items_lang - 2][c] : s_cell[c];
+	return s_items_sheet >= 2 ? s_cell_lang[s_items_sheet - 2][c] : s_cell[c];
 }
 
 bool titlemenu_init(const char* pack_dir)

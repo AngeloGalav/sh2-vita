@@ -324,7 +324,7 @@ Ordered by weight. Each line names where the work starts.
   escape's second scene cuts in without a fade, as on the PC. Not run on a console.
 - Menus in the game's language (issue #16; `titlemenu.c`, 0x496280, 0x4968c0, 0x496490, 0x497fc0): the title,
   scenarios and levels are the Enhanced Edition's sheets of each language, in the original lettering
-  (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the PC's text);
+  (start01f, g, i, s; `ui.py`, needs a repack or the four `ui/titleitems_?.t3x`; without them the English sheet, and without that the PC's text);
   pause, save files and results take the PC's own texts, and the results' last line names the Vita's Cross
   button. Still English: the first run's pages and the rows of the options that are the port's own. The sheets
   work on a console.
