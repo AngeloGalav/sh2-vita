@@ -270,6 +270,29 @@ Ordered by weight. Each line names where the work starts.
 
 ### To do on the Vita, from console tests
 
+**Waiting for a console test** (build of commit 54cc11f, installed 2026-12-23 with its new textures; none of it has
+been looked at on the Vita yet, the PC build's playthrough, endings and picture suite pass):
+
+| Test | Where | Changed in |
+| --- | --- | --- |
+| No line or rim in the flashlight's beam. If one is left, try Shadow Quality Off: the shadows' hard cut at 95 % of the cone (`shadow.c` beam_clip) is the next suspect | west apartments, dark rooms | fd4ca8b |
+| No lines between floor tiles at a distance | any tiled floor | 64175cc |
+| The original's water, and the frame rate with it; Options, System, Water Effects | labyrinth, flooded hotel, Strange Area, west apartments' stairwell, last boss | 618f347 |
+| The flooded elevator waits for the water | hotel basement | 618f347 |
+| Keypad, puzzles, choices, memo list and first run with the PC's cursor | hospital door and others | 19bc7d6 |
+| Only the soft part of the well's wall breaks, the hit's sound, the shorter fade (issue #20) | well | d79c434 |
+| The Abstract Daddy: solid, his walk and lunge, James' motions in his holds; the other bosses' holds too | labyrinth | 7afea50 |
+| Creepers: one test a bite, off until out of range | apartments, hospital | fa63e51 |
+| Enemies no longer stuck in corners | everywhere | f4ab559, 54cc11f |
+| The two Pyramid Heads work together | hotel | 54cc11f |
+| English menu in the old lettering when the pack has none for the language | title screen | b482e9c |
+
+The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` are new,
+so a release needs a repack and has to say so.
+
+Next: the enemies not yet compared line by line with the PC (the Mandarin first), and `stageparts.c`'s traffic lights:
+their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would make the cycle 51.7 s. Not verified.
+
 - The citro3d / libctru layer is gone (issue #15): `port/source/vita/` draws, sounds and reads natively. The
   same picture on the PC build (88 scenes, 122 frames: under 0.52 % of the pixels differ, but for the two
   saves below). Works on a console, but for the next line.
