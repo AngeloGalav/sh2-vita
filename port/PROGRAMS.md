@@ -1260,7 +1260,7 @@ picked by FlagInit's flags 406..410; EvStageInit puts each drum one to seven let
 
 | # | PC | PS2 name | events | what it does | status |
 |---|---|---|---|---|---|
-| 1 | 0x5777f0 | EvProgOpenElevatorWater | 0 | the flooded elevator: the fourth button drains the water (478, 501, 502, 2219, 479), the fifth sets 22 and the door event takes James up | ported |
+| 1 | 0x5777f0 | EvProgOpenElevatorWater | 0 | the flooded elevator: the fourth button starts the car, and at the bottom the water comes in through the doors (478, 501, 502, 2219, 479), the fifth sets 22 and the door event takes James up | ported |
 | 2 | 0x5775f0 | (none) | 2 enter | returns 1 (flag 480) | ported |
 
 ### Stage 44 Stg_hotel_1f_b (0x8cad68)

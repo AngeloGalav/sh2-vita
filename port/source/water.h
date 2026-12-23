@@ -24,6 +24,11 @@ typedef struct {
 	bool scene;
 	bool flag379, flag618, flag621;
 	float light[3];              // the flashlight colour (0x9456b0, the record's SpotCol0)
+	bool wish;                   // Born From a Wish
+	bool lamp;                   // the flashlight lights the room: where, which way, the cone's cosine, its end
+	float lamp_pos[3], lamp_dir[3], lamp_cos, lamp_range;
+	float ambient[3];            // 0x945650, the record's Ambient
+	float view[3];               // the way the camera looks (0x9464f0; its sign does not matter)
 } WaterInput;
 
 // A change of room drops the instance and posts the new room's class, as the connect does.
@@ -35,6 +40,17 @@ void water_reset(void);              // a new game, a load: nothing carries over
 // fog of its own.
 void water_draw(const Mat4* proj, const Mat4* view, float fog_start, float fog_end);
 bool water_active(void);
-// The labyrinth's lower rooms: a still surface over the PC's areas of its water (stand-in, water.c)
+// The labyrinth's lower rooms, with the option Water Effects on Simple or a pack without the textures: a still
+// surface over the PC's areas of its water (the port's own, water.c)
 void water_indoor_draw(const Mat4* proj, const Mat4* view, int room, const GfxFog* fog);
+
+// ---- the water inside (water_in.c): classes 27 and 29 to 41
+bool water_in_init(const char* pack_dir);
+void water_in_full(bool on);                 // Options, Water Effects: Original
+void water_in_update(const WaterInput* in, float dt);   // its flags too (the flooded elevator waits for 502)
+void water_in_reset(void);
+void water_in_step(const float pos[3]);      // James' foot comes down (0x4c7780): a wave
+void water_in_draw(const Mat4* proj, const Mat4* view, const GfxFog* fog);
+const char* water_in_status(void);           // debug HUD line, NULL outside its rooms
+bool water_in_plain(void);                   // the still surface is drawn in its place
 const char* water_status(void);      // debug HUD line

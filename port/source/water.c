@@ -429,11 +429,9 @@ void water_draw(const Mat4* proj, const Mat4* view, float fog_start, float fog_e
 	gfx_alpha_test(false);
 }
 
-// The indoor water of the labyrinth's lower rooms. The PC's Effect2 classes 29..34 (HH_Effect_Object_AutoPost's
-// table 0x8942c8: rooms 0x80, 0x85, 0x7a, 0x7c, 0x7e, 0x82) draw textured waves from James' steps over these
-// areas (0x8a0aa0, 0x8a05d0, 0x8a0010, 0x89faf0, 0x89f5d0, 0x89f358: x, z of a corner, then its sizes, y the height).
-// Stand-in (port/STATUS.md): one still, dim, see-through surface over each area, no texture and no waves. The
-// colour is the port's own.
+// The labyrinth's lower rooms with the option Water Effects on Simple, or a pack without water_in.c's textures:
+// one still, dim, see-through surface over each of the PC's areas (0x8a0aa0, 0x8a05d0, 0x8a0010, 0x89faf0,
+// 0x89f5d0, 0x89f358: x, z of a corner, then its sizes, y the height). The port's own, colour and all.
 typedef struct { float x, z, w, d; } IndoorArea;
 static const struct { int room; float y; int n; IndoorArea a[8]; } INDOOR[] = {
 	{ 0x80, -180.0f, 4, { { 56700, 17100, 2600, 1600 }, { 59100, 17100, 1600, 4200 }, { 59100, 21100, 4000, 1600 },
@@ -493,6 +491,9 @@ void water_indoor_draw(const Mat4* proj, const Mat4* view, int room, const GfxFo
 
 const char* water_status(void)
 {
+	const char* in = water_in_status();
+	if (in)
+		return in;
 	if (!S.def)
 		return "water off";
 	snprintf(s_status, sizeof s_status, "water %d %s w%d t%.0f", S.def->cls, S.show ? "on" : "hid", S.waves,

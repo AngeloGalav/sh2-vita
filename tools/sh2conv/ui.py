@@ -353,6 +353,25 @@ def write_room_fx(data, pack):
         print('wrote', t3x)
 
 
+def write_water(data, pack):
+    """The textures of the water inside (port/source/water_in.c), which the PC finds through the effect
+    texture table at 0x6bc0b8 (0x4c9b20, indices 4 to 11 and 14): data/pic/effect, 512x512 DXT, as they
+    are, with mipmaps."""
+    os.makedirs(os.path.join(pack, 'effect'), exist_ok=True)
+    jobs = []
+    for name in ('psground02', 'gesui01', 'bar00', 'apstair00'):     # the other five are bar00's picture
+        img = load_tex(os.path.join(data, 'pic', 'effect', name + '.tbn2')).convert('RGBA')
+        png, t3x = 'effect/%s.png' % name, 'effect/%s.t3x' % name
+        img.resize((512, 512), Image.LANCZOS).save(os.path.join(pack, png))
+        if os.path.exists(os.path.join(pack, t3x)):
+            os.remove(os.path.join(pack, t3x))
+        jobs.append((png, t3x, True))
+    encode_textures(jobs, pack, fmt='etc1a4')
+    for png, t3x, _ in jobs:
+        os.remove(os.path.join(pack, png))
+        print('wrote', t3x)
+
+
 def write_lens_flare(data, pack):
     """The lens flare's sprites (port/source/lensflare.c): data/etc/effect/lens_flare.tbn2, which
     0x511ab0 loads as texture 0x9e, a 128x128 sheet with alpha (a round glow and a ring in its top
@@ -508,6 +527,7 @@ def main():
     write_blood(data, pack)
     write_mist(data, pack)
     write_room_fx(data, pack)
+    write_water(data, pack)
     write_lens_flare(data, pack)
     write_screens(data, pack)
     os.makedirs(os.path.join(pack, 'ui'), exist_ok=True)

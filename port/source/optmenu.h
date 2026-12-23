@@ -45,6 +45,7 @@ typedef struct {
 	u8 framerate;        // 1: an even 30 fps, 2: 60
 	u8 res;              // the Vita: 0 the display's 960 x 544, 1 720 x 416
 	u8 trilinear;        // the Vita: 0 bilinear within a level, 1 trilinear between levels
+	u8 water;            // 1 the PC's indoor water (water_in.c), 0 a still surface
 	u8 fog_size;         // the Vita: the fog's target, a half, a third or a quarter of the view each way
 	u8 fog_indoor;       // the Vita: Indoor Fog, 0 Off (no fog layer inside), 1 Complex (depth tested, main.c fog_here)
 	u8 shadow_q;         // the Vita: 0 hard (the PC's), 1 soft at a quarter size, 2 soft as the Enhanced Edition

@@ -61,6 +61,7 @@ void opt_defaults(Options* o)
 	o->shot_light = 1;
 	o->bullet = 1;
 	o->ps2_flash = o->noise_ps2 = o->ps2_camera = o->cutscene_fov = 1;
+	o->water = 1;
 	o->fog_size = 1;             // a third each way (c3d_gl.c half_fog_begin)
 	o->shadow_q = 2;             // the Enhanced Edition's soft shadows (c3d_gl.c gfx_soft_shadow)
 	o->dbg_cone = 3;             // shadows inside 95 % of the beam's cone (shadow.c beam_clip)
@@ -87,7 +88,7 @@ static const Key s_keys[] = {
 	K("ps2flashlight", ps2_flash, 0, 1), K("ps2noise", noise_ps2, 0, 1), K("ps2camera", ps2_camera, 0, 1),
 	K("cutscenefov", cutscene_fov, 0, 1), K("togglerun", toggle_run, 0, 1), K("holdstomp", hold_stomp, 0, 1),
 	K("swapattack", swap_attack, 0, 1),
-	K("framerate", framerate, 0, 2), K("resolution", res, 0, 1), K("trilinear", trilinear, 0, 1), K("filters", filters, 0, 1), K("fogsize", fog_size, 0, 2), K("fogindoor", fog_indoor, 0, 1), K("shadowq", shadow_q, 0, 2), K("vitacam", vita_cam, 0, 2), K("infstamina", inf_stamina, 0, 1),
+	K("framerate", framerate, 0, 2), K("resolution", res, 0, 1), K("trilinear", trilinear, 0, 1), K("filters", filters, 0, 1), K("fogsize", fog_size, 0, 2), K("water", water, 0, 1), K("fogindoor", fog_indoor, 0, 1), K("shadowq", shadow_q, 0, 2), K("vitacam", vita_cam, 0, 2), K("infstamina", inf_stamina, 0, 1),
 	K("infammo", inf_ammo, 0, 1), K("camera", camera, 0, 1), K("setup", setup, 0, 1), K("ctlseen", ctl_seen, 0, 1),
 	K("debughud", dbg_hud, 0, 1), K("perflog", dbg_perflog, 0, 1), K("shadowdebug", dbg_shadows, 0, 6), K("shadowcone", dbg_cone, 0, 6), K("watchdog", dbg_watch, 0, 1), K("soundguard", dbg_guard, 0, 1),
 	K("diaglog", dbg_log, 0, 1),
@@ -203,6 +204,7 @@ static bool cleared(void) { return s_host.cleared; }
 
 static const char* const VITA_RES[2] = { "960 x 544", "720 x 416" };
 static const char* const VITA_FILTER[2] = { "Bilinear", "Trilinear" };
+static const char* const VITA_WATER[2] = { "Simple", "Original" };
 static const char* const VITA_FOGSIZE[3] = { "High", "Medium", "Low" };
 static const char* const VITA_SHQ[3] = { "Hard", "Soft Lite", "Soft" };
 static const char* const VITA_FPS[2] = { "30", "60" };
@@ -273,6 +275,8 @@ static const Setting SETTINGS[] = {
 	  .what = "How finely the fog is drawn." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Indoor Fog", AT(fog_indoor), .hi = 1, .texts = VITA_INFOG,
 	  .what = "The drifting fog in the rooms inside that have it." },
+	{ .tab = TAB_SYSTEM, .label = -1, .name = "Water Effects", AT(water), .hi = 1, .texts = VITA_WATER,
+	  .what = "The water in the flooded rooms." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Shadow Quality", AT(shadow_q), .hi = 2, .texts = VITA_SHQ,
 	  .what = "How the flashlight's shadows are edged." },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Filters", AT(filters), .hi = 1, .texts = OFF_ON_TEXT,

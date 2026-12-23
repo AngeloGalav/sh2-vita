@@ -462,7 +462,7 @@ Ordered by weight. Each line names where the work starts.
 - Map screen: the arrows to the other maps and James' own from the PC's sheet (0x49ce40, 0x49d9d0; `map/carsol.t3x`, new in
   Vita packs), the D-pad's presses change maps, the stick only moves the view (the PC's stick also changes maps; asked for on the Vita). Works on a console.
 - Flashlight and character spots: the layer's spot direction was negated, so the beam lit behind the lamp (`C3D_LightSpotDir`). Fixed; the flashlight's direction confirmed on a console.
-- Labyrinth water: rooms 0x80, 0x85, 0x7a, 0x7c, 0x7e, 0x82 get a still see-through surface over the PC's areas (stand-in for classes 29..34: no texture, no waves). James and Maria's columns now push each other (her weight taken as James'). Flashlight sounds from the EE's WAVs when the pack has them. All work on a console.
+- Labyrinth water: rooms 0x80, 0x85, 0x7a, 0x7c, 0x7e, 0x82 got a still see-through surface over the PC's areas; since then the PC's own (section 3, "Water inside"), and the still one is Water Effects: Simple. James and Maria's columns now push each other (her weight taken as James'). Flashlight sounds from the EE's WAVs when the pack has them. All work on a console.
 - Angela at the grave in play (stage 4, 0x59fd30, `stagemdl.c`): new `chr/agl/agl_grave_*.s3a` in the pack (motion.py). Works on a console.
 - PC saves: `tools/pcsave.py` converts `sh2pcsave??.dat` (0x44d780, 0x455220) to save files, from slot 10 on; the Vita lists 75 slots. Loads on a console; the room comes from the position, Maria's place and the radio aren't carried over.
 - Mirror scene's blur (first toilet): the PC's two strengths and passes (0x479840 mode 8), works on a console. The second is laid half and half where the PC blends by the frame's alpha (stand-in), and level 0 isn't used.
@@ -614,6 +614,12 @@ Ordered by weight. Each line names where the work starts.
   fades per vertex (0x4d45e0, 0x4d2fe0); the Old 3DS rebuilds the water's vertices 15 times a second;
   the light override 0x945938 (0x47af80) is not read. Classes 22 and 23 (the boat mask, 0x4e0640 /
   0x4e02b0) and the emitters 54 and 55 are not ported.
+- Water inside (`water_in.c`): Effect2 classes 27 and 29 to 41, with the waves of James' steps, the texture
+  and the lamp's reflection, and the Enhanced Edition's colours (HotelWater.cpp). The flooded elevator waits
+  for it (flag 502). Options, System, Water Effects: Original or Simple (the still surface, in the labyrinth
+  only; also what a pack without `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` shows there, so
+  repack). Not ported: class 2's splashes at the feet (0x4c7780), class 28 (0x4e7480, no room posts it), the
+  elevator scene's skip and fade (0x4ee620). Not run on a console.
 - Shadows only from the flashlight (or a room's spot): none from event lights, and the scenes' have stand-ins (see the audit after 0.2.1).
   Besides characters (16 a frame, sh2shd_add_char 0x5a5c70) the PC casts from up to four loaded maps'
   shadow models, the `.kg2` next to each map (0x512e40, sh2shd_add_map 0x5a4ed0, 0x5a8630), with
@@ -674,9 +680,7 @@ Ordered by weight. Each line names where the work starts.
 `chr.c`), rain and smoke particles, 3D trees,
 event lights such as the swinging hotel lamp outside cutscenes. EE_FIXES.md lists the EE options waiting
 on each. The lake (Effect2 class 42, 0x4d5210) and the cemetery lake (class 43, 0x4d3c20)
-surfaces are drawn (`water.c`); the indoor water (classes 27 to 41: the hotel, labyrinth, apartments,
-Strange Area and the final boss room, textured via 0x4d0d70 / 0x4d1a40, with waves from James' steps)
-is not. The burning stairs' flames and smoke (Effect2 classes 46 to 49 and 52) and the
+surfaces are drawn (`water.c`), and so is the indoor water (classes 27 to 41, `water_in.c`). The burning stairs' flames and smoke (Effect2 classes 46 to 49 and 52) and the
 lake's guiding light (class 56) are ported in `roomfx.c`; the lake's water classes 22, 23 and 42
 around the boat are not.
 

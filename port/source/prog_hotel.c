@@ -741,8 +741,8 @@ static const ProgFn s_stage42[6] = { NULL, s42_use_stair_key, s42_use_312_key, s
 static float s_bf_door_speed;   // 0x1d85d3c: how fast the flooded elevator's doors open
 
 // 0x5777f0 EvProgOpenElevatorWater: the flooded elevator (buttons 0x577540). The fourth button
-// starts the car with James inside and the water drains (478, then 501, 502, 2219, and 479 once the
-// level is 0); the fifth sets 22 and the stage's door event takes him up.
+// starts the car with James inside; below, the doors open and the water comes in (478, then 501, 502 from
+// water_in.c, 2219 and 479); the fifth sets 22 and the stage's door event takes him up.
 static int s43_elevator_water(Prog* p)
 {
 	switch (p->step) {
@@ -798,15 +798,17 @@ static int s43_elevator_water(Prog* p)
 			s_bf_door_speed = fminf(s_bf_door_speed + p->dt * 250.0f, 200.0f);
 			prog_bf_elevator_door = fmaxf(prog_bf_elevator_door - p->dt * s_bf_door_speed, 0.0f);
 		}
-		// 0x1d from 4.5 s (_DAT_007117a4) waits for the doors to be open. Stand-in: the PC then waits
-		// for flag 502 or a press (0x4466e0, 0x446820) and fades (0x4ee620) into state 6; the port
-		// goes on once they are open, as it went on after the fixed 10.5 s before.
-		if (p->timer <= 4.5f || prog_bf_elevator_door > 0.0f)
+		// 0x1d from 4.5 s (_DAT_007117a4): 501 lets the water in, and once the doors are open and it has come
+		// up (502, water_in.c, four seconds) state 6 follows. Not ported: a press (0x4466e0, 0x446820) that
+		// goes there at once, and the fade (0x4ee620). The port's own: no longer than 12 s.
+		if (p->timer <= 4.5f)
 			return 0;
 		p_set(501);                     // FLAGW_480 |= 0x600000
+		if (prog_bf_elevator_door > 0.0f || (!p_flag(502) && p->timer < 12.0f))
+			return 0;
 		p_set(502);
 		p_set(2219);                    // FLAGW_2208 |= 0x800
-		p_set(479);                     // FLAGW_448 |= 0x80000000: the water is gone
+		p_set(479);                     // FLAGW_448 |= 0x80000000
 		p_enemy_list();                 // the Lying Figure 229 comes out (0x200 id 0xe5)
 		// fallthrough
 	case 0xd:

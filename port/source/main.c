@@ -661,6 +661,7 @@ static void load_current(void)
 		mist_clear();
 		roomfx_room_loaded();     // 0x401480 -> 0x4c71b0: the room's effects start again
 		water_reset();            // and the room's water (water.c)
+		water_in_reset();
 		perf_part("ld_enemy", t0);
 		t0 = sys_time();
 		gamecam_load_area(PACK_DIR, s_areas[s_area], (const char (*)[16])s_rooms, s_nrooms);
@@ -2006,10 +2007,21 @@ static void water_frame(const Mat4* proj, const Mat4* view, float dt)
 	// the flashlight colour 0x9456b0 is the record's SpotCol0, 7 in every record (s_env.fl_col has
 	// the shader's scale and the Enhanced Edition's on it)
 	WaterInput in = { bgm_room_id(ev_glb_crd(), s_px, s_pz), { s_px, s_py, s_pz }, demo_number() >= 0,
-	                  ev_flag(379), ev_flag(618), ev_flag(621), { 7.0f, 7.0f, 7.0f } };
+	                  ev_flag(379), ev_flag(618), ev_flag(621), { 7.0f, 7.0f, 7.0f }, .wish = prog_chapter() == 1,
+	                  .lamp = s_chrflash.on && !s_chrflash.room, .lamp_cos = cosf(s_chrflash.cone),
+	                  .lamp_range = s_chrflash.end };
+	for (int i = 0; i < 3; i++) {
+		in.lamp_pos[i] = s_chrflash.pos[i], in.lamp_dir[i] = s_chrflash.dir[i];
+		in.ambient[i] = s_env.amb[i];
+	}
+	in.view[0] = view->r[2].x, in.view[1] = view->r[2].y, in.view[2] = view->r[2].z;
 	water_update(&in, dt);
+	water_in_update(&in, dt);
 	perf_part("water", t0);
-	water_indoor_draw(proj, view, in.room, scene_fog());
+	if (water_in_plain())
+		water_indoor_draw(proj, view, in.room, scene_fog());
+	else
+		water_in_draw(proj, view, scene_fog());
 	if (!water_active())
 		return;
 	t0 = sys_time();
@@ -2412,6 +2424,7 @@ static void player_update(const Stick* cp, u32 held, float dt)
 	if (mo.step && !combat_own_footsteps()) {
 		float feet[3] = { s_px, s_py, s_pz };
 		sfx_footstep(mo.step_volume, feet);
+		water_in_step(feet);
 		blood_footstep(feet, s_yaw);    // a step in a pool leaves footprints after it (blood.c)
 	}
 	if (mo.scrape) {
@@ -3990,6 +4003,7 @@ static void options_apply(void)
 		s_opt.framerate = 1;         // 30 unless 60 was chosen
 	gfx_low_res(s_opt.res);
 	tex_set_trilinear(s_opt.trilinear != 0);
+	water_in_full(s_opt.water != 0);
 	gfx_shadow_quality(s_opt.shadow_q);
 	blood_set_color(s_opt.blood);
 	s_env_dirty = true;
@@ -5130,6 +5144,7 @@ int main(void)
 	roomfx_init(PACK_DIR);
 	lensflare_init(PACK_DIR, flare_clear);
 	water_init();
+	water_in_init(PACK_DIR);
 	gameover_init(PACK_DIR);
 	titlemenu_init(PACK_DIR);
 	clear_load();

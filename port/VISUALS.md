@@ -221,7 +221,7 @@ By what a player sees against what it costs the GPU. Each starts from the PC fun
 | # | What | PC | On the 3DS | GPU cost |
 | --- | --- | --- | --- | --- |
 | 1 | Character specular: the gloss masks in the textures' alpha (the Lying Figure's sheath, skin, James' jacket) | the character pixel shader and its presets (EE's 0x4ff1c6, 0x502b96; alpha test 0x4ffa30), `SpecularFix` | the fragment lighting the characters already have, specular into the combiner times the texture's alpha (ETC1A4 keeps 4 bits, enough for a mask) | small: characters cover little of the screen |
-| 2 | Indoor water (hotel, labyrinth, apartments, Strange Area, the last boss room) | Effect2 classes 27 to 41, 0x4d0d70 / 0x4d1a40 | as `water.c` draws the lakes | a blended surface, under a screen |
+| 2 | Done, `water_in.c`: indoor water (hotel, labyrinth, apartments, Strange Area, the last boss room) | Effect2 classes 27 to 41, 0x4d0d70 / 0x4d1a40 | grids lit on the CPU 30 times a second | a blended surface, under a screen |
 | 3 | Character transparent parts sorted far to near | 0x503e10 | sort the hair's triangles per frame on the CPU | none on the GPU |
 | 4 | Event lights outside cutscenes (the hotel's swinging lamp) | 0x47b040, 0x576fa0 | a point light in `envlight.c` and `chrlight.c` | none |
 | 5 | The EE's maps at 1024 x 1024 | | `maps.py`, `map.c` | none, 1 MB while the map is open |
