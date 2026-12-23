@@ -818,11 +818,13 @@ typedef struct { float v[4]; } Box;
 static Box s_box[4];                      // this frame's (0x1f7f920, count 0x1f7f9e4)
 static int s_nbox;
 static bool s_james_boxed;
+static bool s_swarm_room;                 // 0x1f7f9ec bit 1: rooms 0x30, 0x65, 0xb8 and 0xbb
 
 static void boxes_update(const EnPlayer* p)
 {
 	int area = ev_glb_crd(), room = bgm_room_id(area, p->x, p->z);
 	s_nbox = 0, s_james_boxed = false;
+	s_swarm_room = area != 3 && (room == 0x30 || room == 0x65 || room == 0xb8 || room == 0xbb);
 	for (u32 i = 0; i < sizeof s_boxes / sizeof *s_boxes; i++) {
 		if (s_boxes[i].area == 3 ? area != 3 : area == 3 || s_boxes[i].room != room || (s_boxes[i].area && s_boxes[i].area != area))
 			continue;
@@ -863,8 +865,12 @@ static bool push_column(const Enemy* e, float* r, int* weight);
 // 0x4aa800 / 0x4aa490: looks from the body to (tx, tz), 50 above its feet (50 below for one that hangs): the
 // distance to what stands in the way, a rectangle, a wall, a pole or another enemy; the way's length, negative,
 // when it is clear. James and Maria do not count (kinds under 0x12f).
+static int s_hit_wall;                    // what the last probe met: the wall's index, or -1
+static float s_hit_x, s_hit_z;
+
 static float path_probe(const Enemy* e, float tx, float tz)
 {
+	s_hit_wall = -1;
 	float y = e->kind == EN_KIND_ARM ? e->y + 50.0f : e->y - 50.0f;
 	bool boxed = box_clip(e->x, e->z, &tx, &tz, e->size);
 	float dx = tx - e->x, dz = tz - e->z, len = hypotf(dx, dz), best = 2.0f;
@@ -874,7 +880,7 @@ static float path_probe(const Enemy* e, float tx, float tz)
 		int wall;
 		float t = col_ray(s_col, e->x, e->z, tx, tz, y, -1, &wall);
 		if (t >= 0.0f)
-			best = t;
+			best = t, s_hit_wall = wall, s_hit_x = e->x + dx * t, s_hit_z = e->z + dz * t;
 	}
 	for (int i = 0; i < ENEMY_MAX; i++) {
 		const Enemy* o = &s_en[i];
@@ -884,7 +890,7 @@ static float path_probe(const Enemy* e, float tx, float tz)
 		float ox = e->x - o->x, oz = e->z - o->z, b = (ox * dx + oz * dz) / (len * len), q = (ox * ox + oz * oz - r * r) / (len * len);
 		float disc = b * b - q;
 		if (q >= 0.0f && b < 0.0f && disc >= 0.0f && -b - sqrtf(disc) < best)
-			best = -b - sqrtf(disc);
+			best = -b - sqrtf(disc), s_hit_wall = -1;
 	}
 	return best <= 1.0f ? best * len : boxed ? len : -len;
 }
@@ -2809,6 +2815,22 @@ static void tyu_move(Enemy* e, float speed, float dt)
 	}
 }
 
+static int nearest_wall(float x, float z, float y, float* cx, float* cz, float* nx, float* nz);
+static bool climbable(int seg, float y)        // the port's: a wall with room for wall_move over the first 100
+{
+	return s_col->walls[seg].y_top + 250.0f < y - 100.0f;
+}
+
+// One that climbs (type 2: listed so, or down off a wall) runs up the wall its way ends at (0x4af6f0, 0x4afd00).
+static bool tyu_to_wall(Enemy* e)
+{
+	if (e->type != 2 || s_hit_wall < 0 || (u32)s_hit_wall >= s_col->n_walls || !climbable(s_hit_wall, e->y))
+		return false;
+	e->tx = s_hit_x, e->tz = s_hit_z;
+	e->mlv = TYU_WANDER, e->slv = 2;
+	return true;
+}
+
 static void tyu_wander(Enemy* e, const EnPlayer* p, float dt)          // 0x4af6f0
 {
 	if (check_damage(e)) { go_raw(e, TYU_DAMAGE); return; }
@@ -2817,16 +2839,35 @@ static void tyu_wander(Enemy* e, const EnPlayer* p, float dt)          // 0x4af6
 		e->path_angle = e->yaw;
 		e->slv = 1;
 	}
+	if (e->slv == 2) {                   // to the foot of the wall it ran into, and up it
+		e->yaw = e->path_angle = e->mark_angle = dir_to(e->x, e->z, e->tx, e->tz);
+		e->vx = sinf(e->yaw) * tyu_speed(), e->vz = cosf(e->yaw) * tyu_speed();
+		if (hypotf(e->tx - e->x, e->tz - e->z) < 100.0f + e->size) {     // (its size: move_exec stops it that far off)
+			float cx, cz, nx, nz;
+			int seg = nearest_wall(e->tx, e->tz, e->y - 100.0f, &cx, &cz, &nx, &nz);
+			go_raw(e, TYU_WANDER);
+			if (seg < 0 || !climbable(seg, e->y))
+				return;
+			e->vx = e->vz = 0.0f;
+			e->x = cx + nx * 20.0f, e->z = cz + nz * 20.0f, e->y -= 100.0f;
+			e->type = 3, e->ival = seg;
+			e->aux[0] = atan2f(nx, nz), e->aux[1] = PI;        // straight up (0x4ae7d0)
+			go_raw(e, TYU_WALL);
+		}
+		return;
+	}
+	const Comm* call = comm_call(e, 3);
+	if (call) { go_raw(e, TYU_TARGET); return; }
 	if (chance(0.003f, dt))              // 0.003 a PC frame (0x4af6f0)
 		e->path_angle = wrap(e->path_angle + rnd() * 1.0471976f);
-	steer(e, e->x + sinf(e->path_angle) * 500.0f, e->z + cosf(e->path_angle) * 500.0f);
+	if (steer(e, e->x + sinf(e->yaw) * 500.0f, e->z + cosf(e->yaw) * 500.0f) && tyu_to_wall(e))
+		return;
 	tyu_move(e, tyu_speed(), dt);
 	if (tyu_under_foot(e))
 		e->vx = e->vz = 0.0f;
 	int s = tyu_sense(e, p);
 	if (s == 2) go_raw(e, TYU_ATTACK);
 	else if (s == 1) go_raw(e, TYU_CHASE);
-	else if (comm_heard_kind(e, 3)) go_raw(e, TYU_TARGET);
 }
 
 // 0x4afb90: runs to where another was hit (a call of kind 3) until it fades.
@@ -2879,8 +2920,10 @@ static void tyu_flee(Enemy* e, const EnPlayer* p, float dt)
 	}
 	float a = dir_to(e->x, e->z, p->x, p->z) + PI / 2.0f;
 	bool blocked = steer(e, e->x + sinf(a) * 500.0f, e->z + cosf(a) * 500.0f);
+	if (blocked && tyu_to_wall(e))
+		return;
 	tyu_move(e, tyu_speed(), dt);
-	if (blocked && e->path_dist < 250.0f) {         // cornered. Until 2026-12-23 anything within 500 of it did, and it bit again
+	if (blocked && s_hit_wall >= 0 && e->path_dist < 250.0f) {         // cornered. Until 2026-12-23 anything within 500 of it did, and it bit again
 		go_raw(e, TYU_WANDER);
 		return;
 	}
@@ -2893,7 +2936,9 @@ static void tyu_flee(Enemy* e, const EnPlayer* p, float dt)
 		go_raw(e, TYU_WANDER);
 }
 
-// 0x4ae360: bites (attack 57: kind 3, ap 5, reach 300) for {60, 40, 30, 20, 10} ticks, then runs off.
+// 0x4ae360: bites (attack 57: kind 3, ap 5, reach 300) and stands for {60, 40, 30, 20, 10} ticks, then runs off.
+// The blow is tested once, on its first frame (0x544870 sets +0x124 whether it met anyone or not); until
+// 2026-12-23 it was tested all along, and bit James 450 away.
 static void tyu_attack(Enemy* e, const EnPlayer* p, float dt)
 {
 	static const s16 time[5] = { 60, 40, 30, 20, 10 };
@@ -2906,12 +2951,14 @@ static void tyu_attack(Enemy* e, const EnPlayer* p, float dt)
 		e->slv = 1;
 	}
 	// 0x544870: 0..300 along the bite's bone, against James' column (150)
-	blow_maria(e, 300.0f, 1.0471976f, 5.0f);
-	if (!e->attack_hit && p->alive && e->p_dist < 300.0f + 150.0f &&
+	if (e->attacking)
+		blow_maria(e, 300.0f, 1.0471976f, 5.0f);
+	if (e->attacking && !e->attack_hit && p->alive && e->p_dist < 300.0f + 150.0f &&
 	    (e->p_dist < 150.0f || fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 1.0471976f)) {
 		e->attack_hit = true;
 		hit_james(p, 57, 5.0f, e);
 	}
+	e->attacking = false;
 	if (reduce_timer(e, (int)(dt * 60.0f + 0.5f)) <= 0) {
 		e->attacking = false;
 		go_raw(e, TYU_FLEE);
@@ -3108,8 +3155,8 @@ static void tyu_on_wall(Enemy* e, const EnPlayer* p, float dt)          // 0x4af
 		else if (n + 1 > 5) { target = base + PI; e->cnt = 255; }
 		else e->cnt = (u8)(n + 1);
 	}
-	// heading straight down when James is far below, or for a creeper on its way to the floor
-	if (e->type == 3 || e->y < p->y - 2000.0f) {
+	// heading straight down when James is far below
+	if (e->y < p->y - 2000.0f) {
 		bool f3;
 		if (wall_probe(&w, 0.0f, 300.0f, &f3) < 0.0f || f3) target = 0.0f;
 	}
@@ -3191,7 +3238,7 @@ static void tyu_damage(Enemy* e, const EnPlayer* p, float dt)
 		e->rate = 0.0f;
 		if (e->y >= fy) {
 			e->y = fy;
-			e->type = 2;
+			e->type = e->type == 3 || s_swarm_room ? 2 : 0;
 			e->slv = 0;
 		}
 		return;
@@ -3199,7 +3246,7 @@ static void tyu_damage(Enemy* e, const EnPlayer* p, float dt)
 	if (e->slv == 0) {
 		tyu_stun(e, reduce_hp(e));
 		e->rate = 0.0f;                 // 0x4a7b60: the legs stop
-		if (s_diff > 0)                 // calls those within 5000 (0x4a7e60)
+		if (s_diff > 0 && (!s_swarm_room || is_dead(e)))   // calls those within 5000 (0x4a7e60)
 			comm_add(e->x, e->z, 5000.0f, is_dead(e) ? 300 : 180, 3);
 		if (is_dead(e)) { tyu_out(e); return; }
 		e->slv = 1;
@@ -3282,7 +3329,7 @@ static void tyu_init(Enemy* e, int status)
 	e->path_angle = e->mark_angle = e->yaw;
 	set_size(e, 100.0f, 150.0f, true);
 	anim_set(e, 1);
-	e->type = 2;
+	e->type = status == 2 ? 2 : 0;       // +4, the list's status: 2 climbs the walls it meets
 	switch (status) {
 	case 5:
 		e->mlv = TYU_DYING;
@@ -5600,6 +5647,7 @@ static void nest_update(Enemy* e, const EnPlayer* p, float dt)
 		c->x = e->x, c->z = e->z, c->y = e->y;
 		c->yaw = e->type == 1 ? e->mark_angle : e->yaw;
 		tyu_init(c, 0);
+		c->type = e->type == 1 ? e->status : 0;
 		if (e->type != 0) {
 			// from a wall or ceiling nest it drops (state 7 sub 0xff), a little out from the wall
 			if (e->type == 1) c->x += sinf(e->mark_angle) * 100.0f, c->z += cosf(e->mark_angle) * 100.0f;

@@ -458,7 +458,7 @@ units/s, turning 5 degrees a frame.
 | --- | --- | --- |
 | 0 Wander | 0x4af6f0 | yes: runs ahead, veering up to 60 degrees now and then (0.003 a frame) |
 | 1 Chase | 0x4afa00 | yes: within {0, 500, 600, 750} of James (never on beginner or in the dark without the light) |
-| 2 Target, 4 Wall, 5 Ceiling | 0x4afb90, 0x4aff00, 0x4b00f0 | no: the climbing (wall probes 0x4ae7d0 / 0x4aed10) is left out; they wander on the floor |
+| 2 Target, 4 Wall, 5 Ceiling | 0x4afb90, 0x4aff00, 0x4b00f0 | yes; a status 2 one runs up the wall its way ends at (0x4aed10's hop round a corner is wall_next's) |
 | 3 Run off | 0x4afd00 | yes: after a bite it runs round James at right angles until it is out of chase range |
 | 6 Bite | 0x4ae360 | yes: attack 57 (kind 3, ap 5, reach 300) for {60, 40, 30, 20} ticks |
 | 7 Damage | 0x4ae3e0 | yes: stunned {60, 40, 30, 20} ticks, or {600, 500, 400, 300} on its back once endurance is gone |
