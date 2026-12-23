@@ -641,8 +641,9 @@ EnONIAnime 0x892e58. Attacks 55 (kind 3, ap 30, reach 700, frames 17..23 of the 
   what goes past 0 is taken from the other at x0.75. A spent endurance makes them flinch except to the
   handgun and the plank. A clock of {60, 180, 300} s (none on hard) ends the fight on its own. When both
   are done they walk to the spots at 0x892f7c / 0x892f8c, turn, and flag 483 runs EvProgTriheadDead.
-  The port keeps the thrust and the run of swings but not the flanking and corner guarding (states
-  2..4, 0x4bd230..0x4bdb50).
+  While one attacks or chases, the farther one flanks (0x4bd230), guards the way out of a corner James
+  is in (0x4bd780) or stands off (0x4bdb50); the run of swings (0x4be060) comes when James is within 1100,
+  the other one is not, and he stands in the middle of the room.
 * The labyrinth ones (stages 34 / 35, status 0) wander, cannot be hurt and thrust when James is close.
   The status 13 rows are the hotel bodies.
 

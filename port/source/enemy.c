@@ -1234,7 +1234,7 @@ static void scu_wander(Enemy* e, const EnPlayer* p, float dt)
 		if (hypotf(e->stx - e->x, e->stz - e->z) >= 3500.0f) {
 			if (reduce_timer(e, ticks60(dt)) > 0)
 				break;
-			e->tx = e->x, e->tz = e->z;
+			e->stx = e->x, e->stz = e->z;   // it gives up: the place it stands is its home now
 		}
 		e->slv = 1;
 		break;
@@ -1269,6 +1269,7 @@ static void scu_precaution(Enemy* e, const EnPlayer* p, float dt)
 		e->path_angle = e->yaw;
 		e->slv = 1;
 	}
+	if (ambush_find(e, p)) { go(e, SCU_AMBUSH); return; }
 	int seen = sight_check(e, p, dt);
 	if (e->anim_end) {
 		if (seen == 0 && !comm_heard(e)) { go(e, SCU_WANDER); return; }
@@ -2577,7 +2578,7 @@ static void nse_wander(Enemy* e, const EnPlayer* p, float dt)          // 0x4ba3
 			pose(e, A_STAND);
 			play_at(e, 12109 + (int)(rnd() * 1.99f));
 			e->slv = 2;
-		} else if (r < 0.02f * k) {
+		} else if (e->path_try == 0 && r < 0.02f * k) {      // not while she looks for a way round
 			e->speed_goal = rnd() * 0.5f + 1.0f;
 			dir += (rnd() - 0.5f) * 0.2094395f;
 		}
@@ -2588,7 +2589,8 @@ static void nse_wander(Enemy* e, const EnPlayer* p, float dt)          // 0x4ba3
 	}
 	if (e->anim == A_WALK)
 		nse_speed_drift(e, p, dt);
-	steer(e, e->x + sinf(dir) * 1000.0f, e->z + cosf(dir) * 1000.0f);
+	if (steer(e, e->x + sinf(dir) * 1000.0f, e->z + cosf(dir) * 1000.0f))
+		e->path_wait = 0.0f;                     // looks again every frame
 	approach_angle(&e->path_angle, e->mark_angle, nse_turn_rate(p) * dt * 60.0f);
 	e->yaw = e->path_angle;
 	recover_endurance(e, dt);
@@ -4473,7 +4475,9 @@ static float oni_attack_rate(const Enemy* e)                   // 0x4bbc80
 
 static Enemy* oni_partner(const Enemy* e);
 
-// 0x4bc6b0: 2 James within 1250 and 10 degrees ahead, 1 aware of him, 0 not. The hotel pair take
+// 0x4bc6b0: 2 James within 1250 and 10 degrees ahead, 1 aware of him, 0 not; for one of the hotel pair 4,
+// the run of swings: James within 1100, the other one farther than that, and he himself in the middle of
+// the room (x -22100..-17900, z 19500..24500). The hotel pair take
 // turns: neither may start an attack while the other is in its thrust (state 6 up to sub 1), its
 // run of swings (7) or the thrust from a corner (3 sub 4); that is when the one waiting stands off.
 static int oni_sense(const Enemy* e, const EnPlayer* p)
@@ -4485,7 +4489,10 @@ static int oni_sense(const Enemy* e, const EnPlayer* p)
 	if (!p->maria && combat_busy()) return 1;
 	if (e->type == 2) {
 		const Enemy* o = oni_partner(e);
-		if (o && (o->mlv == ONI_THRUST || o->mlv == ONI_SWINGS)) return 1;
+		if (o && (o->mlv == ONI_THRUST || o->mlv == ONI_SWINGS || (o->mlv == ONI_CORNER && o->slv == 4))) return 1;
+		if (e->p_dist < 1100.0f && (!o || hypotf(o->x - e->x, o->z - e->z) > 1100.0f) && e->x > -22100.0f &&
+		    e->x < -17900.0f && e->z > 19500.0f && e->z < 24500.0f)
+			return 4;
 	}
 	if (e->p_dist < 1250.0f && fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 0.1745f) return 2;
 	return 1;
@@ -4598,6 +4605,7 @@ static bool oni_cornered(const EnPlayer* p)
 static void oni_attack_or(Enemy* e, const Enemy* o, int s)
 {
 	// 0x4bd230: in range, the thrust, or the run of swings when the partner is more than 750 away
+	if (s == 4) { go_raw(e, ONI_SWINGS); return; }
 	if (s != 2) return;
 	if (o && hypotf(o->x - e->x, o->z - e->z) > 750.0f) { go_raw(e, ONI_SWINGS); return; }
 	oni_start_thrust(e);
@@ -4605,11 +4613,17 @@ static void oni_attack_or(Enemy* e, const Enemy* o, int s)
 	e->slv = 1;
 }
 
-// Flanking: the point at James' far side from the partner, 40 degrees off that line (the side is
-// the sign of its own bearing less the partner's, chosen again every second), as far from him as
-// it is now (at most 2500); once it is more
-// than 100 degrees round from the partner it closes in to 500 behind him and waits there facing
-// him. Back to the chase beyond 4000, or when it is 150 nearer to James than the partner.
+static void oni_pose(Enemy* e, int a)                          // 0x4bba70: one that plays already goes on
+{
+	if (e->anim != a) anim_set(e, a);
+}
+
+// Flanking (0x4bd230), a fifth faster than the chase. 1: to the point 40 degrees round James from the
+// partner's line to him (the side is the sign of its own bearing less the partner's, chosen again every
+// second), as far from him as it is now (at most 2500) or 250 short of a wall in the way. 2, more than 100
+// degrees round from the partner: to the point 500 behind him. 3, its way blocked or James within 1000:
+// straight at him. 4: stands facing him while he is within 500. Back to the chase beyond 4000, or when it is
+// 150 nearer to James than the partner.
 static void oni_flank(Enemy* e, const EnPlayer* p, float dt)
 {
 	Enemy* o = oni_partner(e);
@@ -4618,62 +4632,96 @@ static void oni_flank(Enemy* e, const EnPlayer* p, float dt)
 	oni_attack_or(e, o, oni_sense(e, p));
 	if (e->mlv != ONI_FLANK) return;
 	if (e->p_dist > 4000.0f || e->p_dist < o->p_dist - 150.0f) { go_raw(e, ONI_CHASE); return; }
-	float own = dir_to(e->x, e->z, p->x, p->z), part = dir_to(o->x, o->z, p->x, p->z);
-	float apart = wrap(own - part);
-	if (e->slv == 0) { anim_set(e, 1); e->aux[0] = 0.0f; e->slv = 1; }
+	float own = dir_to(e->x, e->z, p->x, p->z), part = dir_to(o->x, o->z, p->x, p->z), apart = wrap(own - part);
+	bool near = e->p_dist < 500.0f;
+	if (e->slv == 0) {
+		oni_pose(e, near ? 2 : 1);
+		e->aux[0] = 0.0f;
+		e->slv = near ? 4 : 1;
+		if (near) return;
+	}
+	e->rate = e->anim == 1 ? oni_walk_rate(e) * 1.2f : 1.0f;
 	if (e->slv == 1) {
 		e->aux[0] -= dt;
 		if (e->aux[0] <= 0.0f) { e->aux[1] = apart < 0.0f ? -1.0f : 1.0f; e->aux[0] = 1.0f; }
-		float r = fminf(e->p_dist, 2500.0f), a = part - e->aux[1] * 0.6981f;
-		float tx = p->x + sinf(a) * r, tz = p->z + cosf(a) * r;
-		walk_to(e, tx, tz, oni_turn(), dt);
-		e->rate = oni_walk_rate(e);
-		if (fabsf(apart) > 1.7453f) e->slv = 2;
-		if (hypotf(tx - e->x, tz - e->z) < 250.0f || e->p_dist < 1000.0f) { anim_set(e, 2); e->slv = 3; }
+		float r = fminf(e->p_dist, 2500.0f), a = part - e->aux[1] * 0.69813f;
+		float tx = p->x + sinf(a) * r, tz = p->z + cosf(a) * r, d = path_probe(e, tx, tz);
+		if (d >= 250.0f) {
+			float to = dir_to(e->x, e->z, tx, tz);
+			tx = e->x + sinf(to) * (d - 250.0f), tz = e->z + cosf(to) * (d - 250.0f);
+		} else if (d >= 0.0f) {
+			e->aux[0] = 1.0f;
+			e->slv = 3;
+		}
+		steer(e, tx, tz);
+		float off = wrap(own - e->mark_angle);
+		if (fabsf(off) > PI / 2.0f)
+			e->mark_angle = wrap(own + (off > 0.0f ? PI / 2.0f : -PI / 2.0f));
+		approach_angle(&e->path_angle, e->mark_angle, oni_turn() * dt * 60.0f);
+		e->yaw = e->path_angle;
+		if (fabsf(apart) > 1.74533f) e->slv = 2;
+		if (e->p_dist < 1000.0f) e->slv = 3;
 	} else if (e->slv == 2) {
-		float tx = p->x + sinf(part) * 500.0f, tz = p->z + cosf(part) * 500.0f;
-		if (e->anim != 1) anim_set(e, 1);
-		walk_to(e, tx, tz, oni_turn(), dt);
-		e->rate = oni_walk_rate(e);
-		if (e->p_dist < 500.0f) { anim_set(e, 2); e->slv = 3; }
+		if (steer(e, p->x + sinf(part) * 500.0f, p->z + cosf(part) * 500.0f)) {
+			e->aux[0] = 1.0f;
+			e->slv = 3;
+		}
+		approach_angle(&e->path_angle, e->mark_angle, oni_turn() * dt * 60.0f);
+		e->yaw = e->path_angle;
+		if (near) { oni_pose(e, 2); e->slv = 4; }
+	} else if (e->slv == 3) {
+		face(e, p->x, p->z, oni_turn(), dt);
+		if (near) { oni_pose(e, 2); e->slv = 4; }
+		else if (e->p_dist > 2500.0f && (e->aux[0] -= dt) <= 0.0f) e->slv = 2;
 	} else {
 		face(e, p->x, p->z, oni_turn(), dt);
-		if (e->p_dist > 2500.0f) { anim_set(e, 1); e->slv = 2; }
-		else if (e->p_dist > 500.0f && fabsf(apart) <= 1.7453f) { anim_set(e, 1); e->slv = 1; }
+		if (e->p_dist > 500.0f && e->loops > 1) { oni_pose(e, 1); e->slv = 1; }
 	}
 }
 
-// Guarding a corner: the corner James is in (x -17200 or -22800, z 25200 or 18800), and of its two
-// walls the one on the other side from the partner; it walks to the spot 1000 out along that wall
-// and waits there facing him, and thrusts once he is within 1250 (normal and up). Back to the chase
-// when he is out of the corners and more than 1250 away.
+// Guarding a corner (0x4bd780), two fifths faster than the chase. The corner James is in (x -17200 or -22800,
+// z 25200 or 18800), and of its two walls the one on the other side from the partner (looked at again every
+// half second): 1, to the spot out along that wall by 500 and half its own way to the corner; 2, within 750 of
+// the corner, straight at James; 3, stands facing him while he is within 500; 4, the thrust, whenever he is
+// within 1250 (normal and up). Back to the chase when he is out of the corners and more than 1250 away.
 static void oni_corner(Enemy* e, const EnPlayer* p, float dt)
 {
 	Enemy* o = oni_partner(e);
-	if (!oni_cornered(p) && e->p_dist > 1250.0f) { go_raw(e, ONI_CHASE); return; }
-	bool partner_busy = o && (o->mlv == ONI_THRUST || o->mlv == ONI_SWINGS);
-	if (e->p_dist < 1250.0f && s_diff > 1 && !partner_busy) {
+	if (e->slv == 4) {
+		oni_attack_hit(e, p);
+		e->rate = oni_attack_rate(e);
+		face(e, p->x, p->z, oni_turn(), dt);
+		if (!e->anim_end) return;
+		e->attacking = false;
+		e->slv = 0;
+	}
+	if (e->p_dist < 1250.0f && s_diff > 1 && p->alive && (p->maria || !combat_busy())) {
 		oni_start_thrust(e);
-		go_raw(e, ONI_THRUST);
-		e->slv = 1;
+		e->path_angle = e->yaw;
+		e->slv = 4;
 		return;
 	}
-	oni_attack_or(e, o, oni_sense(e, p));
-	if (e->mlv != ONI_CORNER) return;
-	bool hz = p->z >= 22000.0f, hx = p->x >= -20000.0f;
-	float cx = hx ? -17200.0f : -22800.0f, cz = hz ? 25200.0f : 18800.0f;
-	int k = hx ? 3 - hz : hz;
-	float base = k * (PI / 2.0f);
-	if (o && wrap(dir_to(o->x, o->z, p->x, p->z) - base - PI / 4.0f) > 0.0f) base += PI / 2.0f;
-	float tx = cx + sinf(base) * 1000.0f, tz = cz + cosf(base) * 1000.0f;
-	if (e->slv == 0) { anim_set(e, 1); e->slv = 1; }
+	if (!oni_cornered(p) && e->p_dist > 1250.0f) { go_raw(e, ONI_CHASE); return; }
+	if (e->slv == 0) { oni_pose(e, 1); e->path_angle = e->yaw; e->aux[0] = 0.0f; e->slv = 1; }
+	e->rate = e->anim == 1 ? oni_walk_rate(e) * 1.4f : 1.0f;
 	if (e->slv == 1) {
-		walk_to(e, tx, tz, oni_turn(), dt);
-		e->rate = oni_walk_rate(e);
-		if (hypotf(tx - e->x, tz - e->z) < 150.0f) { anim_set(e, 2); e->slv = 2; }
+		bool hz = p->z >= 22000.0f, hx = p->x >= -20000.0f;
+		float cx = hx ? -17200.0f : -22800.0f, cz = hz ? 25200.0f : 18800.0f;
+		float base = (hx ? 3 - hz : hz) * (PI / 2.0f);
+		if ((e->aux[0] -= dt) <= 0.0f) {
+			e->aux[1] = o && wrap(dir_to(o->x, o->z, p->x, p->z) - base - PI / 4.0f) > 0.0f ? 1.0f : -1.0f;
+			e->aux[0] = 0.5f;
+		}
+		if (e->aux[1] > 0.0f) base += PI / 2.0f;
+		float d = hypotf(cx - e->x, cz - e->z), out = d * 0.5f + 500.0f;
+		e->mark_angle = dir_to(e->x, e->z, cx + sinf(base) * out, cz + cosf(base) * out);
+		approach_angle(&e->path_angle, e->mark_angle, oni_turn() * dt * 60.0f);
+		e->yaw = e->path_angle;
+		if (d < 750.0f) e->slv = 2;
 	} else {
 		face(e, p->x, p->z, oni_turn(), dt);
-		if (hypotf(tx - e->x, tz - e->z) > 400.0f) { anim_set(e, 1); e->slv = 1; }
+		if (e->slv == 2 && e->p_dist < 500.0f) { oni_pose(e, 2); e->slv = 3; }
+		else if (e->slv == 3 && e->p_dist > 500.0f && e->loops > 1) { oni_pose(e, 1); e->slv = 2; }
 	}
 }
 
@@ -4703,7 +4751,7 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 	switch (e->mlv) {
 	case ONI_WANDER:
 	case ONI_CHASE: {
-		if (e->slv == 0) { anim_set(e, 1); e->path_angle = e->yaw; e->slv = 1; }
+		if (e->slv == 0) { oni_pose(e, 1); e->path_angle = e->yaw; e->aux[2] = 1.0f; e->slv = 1; }
 		int s = oni_sense(e, p);
 		if (e->mlv == ONI_WANDER) {
 			// 0x4bce90: always for the point 1500 ahead of him
@@ -4716,20 +4764,18 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 			e->rate = oni_walk_rate(e) * ((PI - off) / PI + 1.0f) * 0.5f;
 			if (e->type == 2 && s_diff > 1 && off < 0.0873f) e->rate *= 1.5f;
 			if (s == 0 && e->type != 2) go_raw(e, ONI_WANDER);
-			if (e->type == 2 && s != 2) {
-				e->aux[2] -= dt;
+			if (e->type == 2 && s < 2) {
+				e->aux[2] = fmaxf(e->aux[2] - dt, 0.0f);   // from a second after he took up the chase
 				Enemy* o = oni_partner(e);
 				if (e->aux[2] <= 0.0f && o && o->p_dist < e->p_dist &&
 				    (o->mlv == ONI_CHASE || o->mlv == ONI_THRUST || o->mlv == ONI_SWINGS)) {
 					go_raw(e, oni_cornered(p) ? ONI_CORNER : ONI_FLANK);
 					return;
 				}
-				if (e->aux[2] <= 0.0f) e->aux[2] = 1.0f;
 			}
 		}
+		if (s == 4) { go_raw(e, ONI_SWINGS); return; }
 		if (s == 2) {
-			// the pair now and then goes into its run of swings when James is close (0x4be060)
-			if (e->type == 2 && e->p_dist < 1100.0f && rnd() < 0.3f) { go_raw(e, ONI_SWINGS); return; }
 			oni_start_thrust(e);
 			go_raw(e, ONI_THRUST);
 			e->slv = 1;
@@ -4742,7 +4788,7 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 		if (e->anim_end) {
 			e->attacking = false;
 			// 0x4bdea0: the hotel pair stand off after a thrust while James is still in reach
-			if (e->type == 2 && oni_partner(e) && oni_sense(e, p) == 2) go_raw(e, ONI_STANDOFF);
+			if (e->type == 2 && oni_partner(e) && oni_sense(e, p) >= 2) go_raw(e, ONI_STANDOFF);
 			else go_raw(e, e->type == 0 ? ONI_WANDER : ONI_CHASE);
 		}
 		break;
@@ -4761,11 +4807,11 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 			e->attack_hit = e->maria_hit = false;
 			e->slv = 2;
 		} else if (e->slv == 2) {
-			int before = e->loops;
+			// 0x4be060: a swing that landed ends the run while James reels from it; no turning in it
+			if (e->attack_hit && !combat_busy()) e->attack_hit = e->maria_hit = false;
+			bool landed = e->attack_hit;
 			oni_attack_hit(e, p);
-			face(e, p->x, p->z, oni_turn(), dt);
-			if (e->loops != before) e->attack_hit = e->maria_hit = false;   // rearmed every loop
-			if (e->loops >= e->amb_n || (e->loops >= 1 && e->p_dist > 2500.0f)) {
+			if (e->loops >= e->amb_n || landed || (e->loops >= 1 && e->p_dist > 2500.0f && frame_in(e) < 11.7f)) {
 				e->attacking = false;
 				anim_set(e, 6);
 				e->slv = 3;
