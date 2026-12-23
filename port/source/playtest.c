@@ -1393,8 +1393,8 @@ static void step(const PtState* st)
 			// with a gun James keeps his distance as a player does, running off into the open (the
 			// stairwell Pyramid Head's long swing reaches 1500 and kills, the others' blows less far)
 			float keep = near->kind == EN_KIND_RED ? 1600.0f : near->kind == EN_KIND_ONI ? 1100.0f
-			           : near->kind == EN_KIND_BOS ? 700.0f : near->kind == EN_KIND_PAP ? 800.0f
-			           : near->kind == EN_KIND_IKE ? 450.0f : 500.0f;
+			           : near->kind == EN_KIND_BOS ? 700.0f : near->kind == EN_KIND_PAP ? 0.0f     // (solid, and slower than a turn away: stood up to)
+			           : near->kind == EN_KIND_IKE ? 0.0f : 500.0f;
 			static float run_dir;
 			// rounds in the gun in hand (an empty one reloads on A: a long time standing still)
 			const char* wl2 = combat_weapon_line();
@@ -1415,6 +1415,8 @@ static void step(const PtState* st)
 						if (!H->floor || !H->floor(px, pz, st->pos[1], 300.0f, &y) ||
 						    (col && wall_across(col, st->pos[0], st->pos[2], px, pz, st->pos[1])))
 							ok = r <= 300.0f ? -1.0f : 0.5f;
+						else if (hypotf(px - near->x, pz - near->z) < fminf(nd, near->size + 250.0f))
+							ok = r <= 300.0f ? -1.0f : 0.5f;    // through it: its body stops him
 					}
 					if (ok < 0.0f)
 						continue;

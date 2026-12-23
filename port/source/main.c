@@ -5002,6 +5002,8 @@ static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 		gfx_still_reset();
 	if (playtest_fast() && !s_pt_shot) {
 		calls = 0;               // playtest "fast 1": nothing drawn
+		if (ui_fading_out())     // (the fades run as they are drawn: this one is over at once)
+			s_uif.a = 1.0f, s_uif.speed = 0.0f, s_uif.then ? s_uif.then() : (void)0;
 	} else {
 		u64 tr;
 		if (s_inv_open && gfx_still_ready())
