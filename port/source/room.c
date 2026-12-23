@@ -97,6 +97,7 @@ int texcache_ids(const char* area, u32* out, int max)
 	return n;
 }
 
+#define MAP_SMALLEST 128         // the smallest level of a map texture sampled, by its larger side
 static bool s_map_mips;
 void room_set_map_mipmaps(bool on) { s_map_mips = on; }
 
@@ -106,20 +107,13 @@ static void tex_setup(TexEntry* e)
 	e->bytes = e->tex.bytes * 4 / 3;      // level 0 plus the mipmap chain
 	tex_blend_levels(&e->tex, true);
 	// 0x459320 makes the map textures with one level (0x457460 passes the header's byte 0x15, 0 in
-	// every map), so the PC never samples a smaller one. The pack's mipmaps of these atlases blend
-	// each cell with its neighbours, which drew a line along every quad edge of the ground on a
-	// console when the whole chain was sampled. The pack keeps the PC's 512 atlases, and they are
-	// sampled down to the level whose larger side is 256 and no further: near walls and ground get
-	// the PC's texels, far ones the 256 level that packs before had as their only one, so nothing
-	// blends wider than it did then (debug.txt "mapmips 1" puts the whole chain back)
+	// every map), so the PC never samples a smaller one. Drawn whole at 960 x 544 the walls seen far off and
+	// at a slant shimmer as the camera turns (console tests), so the port samples the pack's mipmaps down to
+	// the level whose larger side is MAP_SMALLEST; islands_inset keeps the tiles clear of each other there
+	// (debug.txt "mapmips 1" puts the whole chain back, with the lines between the tiles)
 	if (!s_map_mips) {
 		int top = e->tex.width > e->tex.height ? e->tex.width : e->tex.height, lv = 0;
-		// The Vita, from a console test: at 960 x 544 the corridors' walls, seen far off and at a slant, are
-		// drawn many texels to the pixel, and with 256 as the smallest level they shimmered all over as the
-		// camera turned (the hospital, the labyrinth). Two more levels, down to 64; the port's own, with the
-		// cells' blending that comes with them (the lines on the ground showed with the whole chain, to 8).
-		const int smallest = 64;
-		while (lv < e->tex.max_level && top >> (lv + 1) >= smallest)
+		while (lv < e->tex.max_level && top >> (lv + 1) >= MAP_SMALLEST)
 			lv++;
 		e->tex.max_level = lv;
 	}
@@ -294,6 +288,7 @@ bool room_load(Room* room, const char* pack, const char* area, const char* name,
 		return false;
 	}
 	fclose(f);
+	data = room_prepare(data, &size);
 	return room_load_mem(room, pack, area, name, data, size, NULL, 0, err, errlen);
 }
 
@@ -349,6 +344,69 @@ static void chunk_boxes(const u8* vtx, u32 nv, const u16* idx, u32 count, RoomBo
 	}
 }
 
+// The port's own, for the mipmaps the PC does not sample (tex_setup): each island of triangles that share vertices
+// is a tile cut from the atlas, its edge half a texel of the 512 level inside its cell. At a smaller level half a
+// texel is wider, and the neighbour cell showed as a line along the tile's edge. Each island is drawn in evenly, so
+// nothing opens inside it, to the middle of the first texel of the smallest level that is all its own (the cells
+// don't all start on one).
+static void islands_inset(u8* data, const S3MHeader* h, const RoomBatchFile* fb)
+{
+	u8* vtx = data + h->ofs_vertices;
+	const u16* idx = (const u16*)(data + h->ofs_indices);
+	u32* up = malloc(h->n_vertices * sizeof *up);
+	float (*box)[4] = malloc(h->n_vertices * sizeof *box);
+	if (up && box) {
+		for (u32 i = 0; i < h->n_vertices; i++) {
+			up[i] = i;
+			memcpy(box[i], vtx + i * ROOM_VERTEX_SIZE + 12, 8);
+			box[i][2] = box[i][0], box[i][3] = box[i][1];
+		}
+		for (u32 b = 0; b < h->n_batches; b++)
+			for (u32 k = 0; k + 2 < fb[b].index_count; k += 3) {
+				u32 r[3];
+				for (int j = 0; j < 3; j++) {
+					r[j] = idx[fb[b].first_index + k + j] + fb[b].first_vertex;
+					if (r[j] >= h->n_vertices)
+						goto out;
+					while (up[r[j]] != r[j])
+						r[j] = up[r[j]] = up[up[r[j]]];
+				}
+				for (int j = 1; j < 3; j++)
+					if (r[j] != r[0]) {
+						for (int a = 0; a < 2; a++) {
+							box[r[0]][a] = fminf(box[r[0]][a], box[r[j]][a]);
+							box[r[0]][a + 2] = fmaxf(box[r[0]][a + 2], box[r[j]][a + 2]);
+						}
+						up[r[j]] = r[0];
+						if (r[2] == r[1])
+							break;
+					}
+			}
+		for (u32 i = 0; i < h->n_vertices; i++) {
+			u32 r = i;
+			while (up[r] != r)
+				r = up[r];
+			float uv[2];
+			memcpy(uv, vtx + i * ROOM_VERTEX_SIZE + 12, 8);
+			for (int a = 0; a < 2; a++) {
+				float lo = box[r][a], w = box[r][a + 2] - lo;
+				if (lo < 0.0f || lo + w > 1.0f || w <= 0.0f)
+					continue;
+				const float px = MAP_SMALLEST, half = 0.5f / 512.0f, slack = 0.05f;
+				float in0 = (ceilf((lo - half) * px - slack) + 0.5f) / px - lo;
+				float in1 = lo + w - (floorf((lo + w + half) * px + slack) - 0.5f) / px;
+				in0 = fminf(fmaxf(in0, 0.0f), w * 0.25f);     // a sliver gives up a quarter at most each side
+				in1 = fminf(fmaxf(in1, 0.0f), w * 0.25f);
+				uv[a] = lo + in0 + (uv[a] - lo) * (w - in0 - in1) / w;
+			}
+			memcpy(vtx + i * ROOM_VERTEX_SIZE + 12, uv, 8);
+		}
+	}
+out:
+	free(up);
+	free(box);
+}
+
 u8* room_prepare(u8* data, long* size)
 {
 	S3MHeader* h = (S3MHeader*)data;
@@ -358,6 +416,7 @@ u8* room_prepare(u8* data, long* size)
 	    h->ofs_indices + h->n_indices * sizeof(u16) > (u32)*size ||
 	    h->ofs_vertices + h->n_vertices * ROOM_VERTEX_SIZE > (u32)*size)
 		return data;
+	islands_inset(data, h, (const RoomBatchFile*)(data + h->ofs_batches));
 	if (h->n_vertices > 65536)
 		return data;                     // past 16-bit indices: room_load_mem keeps them per batch
 	const RoomBatchFile* fb = (const RoomBatchFile*)(data + h->ofs_batches);

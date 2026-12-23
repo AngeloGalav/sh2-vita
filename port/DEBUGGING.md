@@ -35,7 +35,7 @@ it to play normally.
 | `tpcam <n>` | the behind camera's check: 1 logs to perf.txt, once a second, how many frames its eye had the room's geometry between it and James; 2 the same with its rays against that geometry off, as the camera was before them |
 | `stalltest <frame>` | holds the main loop 5 s at that frame of play, to check the watchdog (with `perflog 1` it writes `stall.txt`, see below) |
 | `die <frame>` / `hurt <frame> <percent>` | a blow at that main-loop frame: a killing one, or one taking that share of James' health (the death and game over, the hit flash) |
-| `mapmips 1` | sample the map textures' mipmaps (off by default: the PC makes its map textures with one level, and the mipmaps of its atlases drew lines along the ground's quad edges) |
+| `mapmips 1` | sample the whole chain of the map textures' mipmaps (by default down to the 128 level: the PC makes its map textures with one level, and the smaller ones draw lines along the ground's quad edges) |
 | `streamsync 1` | load streamed tiles on the main thread, to compare with the worker |
 | `autotest warps <first> <count>` | load every door and warp destination in turn and log the result |
 | `pt <command>` | a playtest script line, logged to `ptlog.txt`; the commands are listed in [`playtest.c`](source/playtest.c) |

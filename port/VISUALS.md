@@ -61,6 +61,8 @@ The map is sampled down to the level whose larger side is 256 and no further (`r
 one before, so nothing blends wider across an atlas cell than it did. The PC samples its 512 level
 everywhere; the 256 floor is closer to the PC than before and keeps the far ground as it was checked
 on a console. `mapmips 1` in `debug.txt` still samples the whole chain.
+Since then the Vita samples down to the 128 level (the walls shimmered at 960 x 544), with each tile's
+texture coordinates drawn in to the texels that are its own there (`room.c` islands_inset).
 
 The texture cache for earlier rooms went from 12 to 24 MB on the New 3DS (`profile_texcache_budget`),
 so it keeps about as many rooms as before.
