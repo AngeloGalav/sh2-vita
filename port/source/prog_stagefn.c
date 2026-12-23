@@ -640,12 +640,16 @@ static void room_enter(int stage, int room)
 // Stage 30 (0x587780): at the bottom of the well (room 0x62) the soft part of the wall has 250
 // points (the room function 0x587690 sets them); every blow of James' that strikes the room
 // (0x544fd0) takes its ap from them, a handgun or shotgun shot a fiftieth and a rifle shot a tenth
-// of it, and at 0 flag 267 lets EvProgBreakWellWall run. The PC does not look at where in the room
-// the blow lands.
+// of it, and at 0 flag 267 lets EvProgBreakWellWall run. Only blows on the two quads of 0x8d68d8 count:
+// their records are flagged for it (0x544be0).
 static float s_well_wall = 250.0f;
 
 static void well_wall_tick(int room)
 {
+	static const float SOFT[2][4] = { { -50000.0f, -29017.8f, -50311.0f, -29051.3f },
+	                                  { -49688.9f, -29051.3f, -50000.0f, -29017.8f } };
+	bool on = room == 0x62 && !p_flag(268) && !p_flag(267);
+	combat_soft_wall(SOFT, on ? 2 : 0, -2455.4f, 5.4f);
 	if (p_flag(268) || p_flag(267)) {
 		s_well_wall = 250.0f;
 		return;
@@ -893,6 +897,7 @@ void prog_stagefn_tick(int stage, float dt)
 		room_enter(stage, room);
 	}
 	col_extra_clear();
+	combat_soft_wall(NULL, 0, 0.0f, 0.0f);   // the well sets its own below
 	stagewalls_tick(stage, room, pos);  // the walls the PC adds with clAddDynamicWall (stagewalls.c)
 	if (dt <= 0.0f)
 		return;

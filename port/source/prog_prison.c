@@ -57,10 +57,10 @@ static int s30_break_well_wall(Prog* p)
 {
 	PROG_BEGIN(p)
 		p_lock(p, true);
-		p_fade(1, 3.0f);
+		p_fade(1, 1.2f);                // the PC: 3.0 each way; asked for shorter, FadeStart's own default
 	PROG_STEP(p, 4, p_faded())
 		p_se(0x497f);
-		p_fade(4, 3.0f);
+		p_fade(4, 1.2f);
 		p_set(268);                     // FLAGW_256 |= 0x1000
 		p_place(-50000.0f, 0.0f, -29250.0f, 0.0f);
 		p_lock(p, false);

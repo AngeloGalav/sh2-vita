@@ -1481,6 +1481,38 @@ static void pose_james(void)
 	chr_pose_loop(s_james, &s_anim, s_frame, l[0], l[1]);
 }
 
+// The PC keeps a blow's power (0x1d82478) only for a wall whose record is flagged (0x544be0 reads the short at
+// +2): the soft part of the well's wall is the one such place. Its two quads go round a bend, in plan here.
+static float s_soft[2][4], s_soft_top, s_soft_bottom;
+static int s_nsoft;
+
+void combat_soft_wall(const float (*seg)[4], int n, float top, float bottom)
+{
+	s_nsoft = n < 2 ? n : 2;
+	if (s_nsoft)
+		memcpy(s_soft, seg, (size_t)s_nsoft * sizeof s_soft[0]);
+	s_soft_top = top, s_soft_bottom = bottom;
+}
+
+// How far along a..b it meets the soft wall (0..1), or -1
+static float soft_wall_at(const float* a, const float* b)
+{
+	float best = -1.0f;
+	for (int i = 0; i < s_nsoft; i++) {
+		const float* q = s_soft[i];
+		float dx = b[0] - a[0], dz = b[2] - a[2], ex = q[2] - q[0], ez = q[3] - q[1];
+		float den = dx * ez - dz * ex;
+		if (fabsf(den) < 1e-3f)
+			continue;
+		float t = ((q[0] - a[0]) * ez - (q[1] - a[2]) * ex) / den, u = ((q[0] - a[0]) * dz - (q[1] - a[2]) * dx) / den;
+		float y = a[1] + (b[1] - a[1]) * t;
+		if (t >= 0.0f && t <= 1.0f && u >= 0.0f && u <= 1.0f && y >= s_soft_top && y <= s_soft_bottom &&
+		    (best < 0.0f || t < best))
+			best = t;
+	}
+	return best;
+}
+
 // shBattleAttackByHumanFightType (PS2 sh_character_battle.c): 0x543b10 builds the blow every frame
 // of the attack, from the weapon's grip along it (0x545c80) out to the attack's min_range and
 // max_range (the plank -150..350, so it reaches back past the hands to a body pressed against James),
@@ -1522,9 +1554,15 @@ static void swing_hits(const CombatBody* b)
 		// the weapon's far end inside a wall: the blow strikes the room
 		float ex = e0[0], ez = e0[2];
 		col_clamp_ray(s_col, *b->x, *b->z, &ex, &ez, e0[1]);
-		if (hypotf(ex - e0[0], ez - e0[2]) > 1.0f) {
+		float body[3] = { *b->x, e0[1], *b->z };
+		bool soft = soft_wall_at(body, e0) >= 0.0f;
+		// 0x5350d0: below hard only the soft wall stops the weapon and sounds, on hard every wall
+		if (soft || (hypotf(ex - e0[0], ez - e0[2]) > 1.0f && prog_action_level() >= 3)) {
+			const MeleeDef* m = md();
 			s_swing_wall = true;
-			s_wall_ap_next = s_atk->ap;
+			if (soft)
+				s_wall_ap_next = s_atk->ap;
+			sfx_play(m->kind == MK_NATA ? 11037 : m->kind == MK_CSAW ? 11056 : m->snd_hit, 0.8f, 0.0f);
 		}
 	}
 	static const float BACK[5] = { 0.0f, 0.3f, 0.5f, 0.7f, 1.0f };   // 0x8bcdb8
@@ -1844,7 +1882,11 @@ static void fire(const CombatBody* b)
 		if (e)
 			enemy_damage(e, w->atk.id, w->atk.ap, w->atk.sp, d[0], d[2]);
 		else if (wall < w->atk.max_range)
-			s_wall_ap_next = w->atk.ap;     // the shot went into the wall
+			{                                // the shot went into the wall
+				float far[3] = { o[0] + d[0] * w->atk.max_range, o[1] + d[1] * w->atk.max_range, o[2] + d[2] * w->atk.max_range };
+				if (soft_wall_at(o, far) >= 0.0f)
+					s_wall_ap_next = w->atk.ap;
+			}
 	}
 	if (!s_inf_ammo)
 		ev_give_item(w->item, -1);       // Infinite Ammo (Cheats): the round stays in the gun
@@ -2392,9 +2434,11 @@ bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
 		// place in the clip: the plank's 366 / 372 and the pipe's 412 / 418 for a light or combo
 		// swing (the full swing's place less 4 or 6 frames), the heavy swing's and the lunge's own
 		// (376 / 380, 422 / 426, 430 / 432). Maria's knife, the great knife and the chainsaw go on
-		// through an enemy (grips 10, 8 and 7 play back only off a wall, which the port does not test).
+		// through an enemy (grips 10, 8 and 7 play back only off a wall).
 		const JAnim* rb = NULL;
-		if (s_hit_any && m->rebounds && enemy_difficulty() >= 2 && !s_hit_down) {
+		// off a wall (+0x124 2 or 3) Maria's knife plays back as well; the great knife's and the chainsaw's
+		// own entries for it are not in MeleeDef: they go on through (a gap)
+		if ((s_hit_any && m->rebounds && enemy_difficulty() >= 2 && !s_hit_down) || (s_swing_wall && !s_hit_any)) {
 			rb = s_cur == &m->heavy[s_side] ? &m->rb_heavy[s_side]
 			   : s_cur == &m->extra[s_side] ? &m->rb_extra[s_side] : &m->rebound[s_side];
 			if (!rb->end)

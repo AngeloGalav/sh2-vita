@@ -311,6 +311,10 @@ Ordered by weight. Each line names where the work starts.
   light record was used as it is for one frame, for the clear colour and the clip planes: the stage's own light
   code (0x47be40, then Stage_Data +0x34) ran only while drawing. It runs before the projection now, in every play
   and lighting frame. Not run on a console, and not shown to be all of the issue's flash.
+- The well's wall gives only at its soft part (0x8d68d8, two quads round (-50000, -29018)); it took blows
+  anywhere in the room. The weapon sounds and plays back there (0x5350d0), off every wall on hard, which is how
+  the player finds the place. Gap: the great knife's and the chainsaw's own entries for it are not played. The fade to the
+  door is 1.2 s each way, the port's own (the PC's 3.0 felt too long). Not run on a console.
 - No fade while James breaks the well's wall (issue #20): programs waited where the PC calls FadeStart (0x4ee620)
   and asks whether it is done (0x4ee820). `p_fade` takes the PC's length: the well (0x586160) three seconds
   out and in, the 6th layer's door 1.2 s, the cube room 0.3 s on the way in and out. Not run on a console.
@@ -640,8 +644,7 @@ Ordered by weight. Each line names where the work starts.
   a killing blow and by a blow from behind, from the stage's own `jms_stg_*.anm`. `die_range` and anime
   121 remain only for attacks or stages with no such clip, and for Maria (0x549a10 is not ported), and
   the attacker-kind 0x204 case of 0x534700 uses the blow's direction. Not run on a console. A blow during the motion takes its
-  health and nothing more, as 0x5350d0; `s_invuln` (a second) is left only where he struggles free of a hold. A swing does not play back off a wall
-  (0x5350d0 with +0x124 2 or 3), only off an enemy.
+  health and nothing more, as 0x5350d0; `s_invuln` (a second) is left only where he struggles free of a hold.
 - Model parts (`combat_set_parts`, `demo.c`): James' left hand reads the port's states for the PC's
   upper-body ones, so walking into a wall counts as walking, being held as DAMAGE, a reload as ATTACK,
   every scene as EVENT with a non-standing motion, and the plank's two-handed frames 8..21 count from the
