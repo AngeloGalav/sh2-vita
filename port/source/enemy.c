@@ -789,8 +789,20 @@ static void blow_maria(Enemy* e, float reach, float arc, float ap)
 // A blow that reached the target: James takes it (Maria's share goes through blow_maria).
 static void hit_james(const EnPlayer* p, int id, float ap, const Enemy* e)
 {
-	if (!p->maria)
+	if (p->maria)
+		return;
+	if (e->kind == EN_KIND_PAP)          // 0x534700: from behind or not by his yaw, not by where he stands
+		combat_damage_james(id, ap, p->x - sinf(e->yaw) * 100.0f, p->z - cosf(e->yaw) * 100.0f);
+	else
 		combat_damage_james(id, ap, e->x, e->z);
+}
+
+static Enemy* s_holder;                   // the one that holds James (his +0x138)
+static void grab_james(Enemy* e, float meter)
+{
+	combat_grab_james(meter);
+	if (combat_held())
+		s_holder = e;
 }
 
 static void play_at(const Enemy* e, int id)
@@ -1875,6 +1887,11 @@ static bool push_column(const Enemy* e, float* r, int* weight)
 			return false;
 		w = 3;
 		break;
+	case EN_KIND_PAP:                  // 0x4b6390: 3; not from the lunge that caught James till it is over (bit 8)
+		if (e->mlv == PAP_ATTACK && e->attack_hit && (e->slv > 1 || combat_held()))
+			return false;
+		w = 3;
+		break;
 	default: return false;             // a creeper's has no radius (+0x10 bit 0x10): James walks over them
 	}
 	if (e->size <= 0.0f)
@@ -1949,7 +1966,7 @@ static void move_exec(Enemy* e, float adv, float dt)
 	// it slid along with him at his speed and stayed in its strike's reach (console, 2026-11-13).
 	float mind = 130.0f + e->size * 0.8f;
 	float dx = nx - s_px, dz = nz - s_pz, d = sqrtf(dx * dx + dz * dz);
-	if (!push_column(e, NULL, NULL) && e->kind != EN_KIND_ARM && e->kind != EN_KIND_TYU && e->kind != EN_KIND_RED && d < mind && d < hypotf(e->x - s_px, e->z - s_pz) &&
+	if (!push_column(e, NULL, NULL) && e->kind != EN_KIND_ARM && e->kind != EN_KIND_TYU && e->kind != EN_KIND_RED && e->kind != EN_KIND_PAP && d < mind && d < hypotf(e->x - s_px, e->z - s_pz) &&
 	    !enemy_is_down(e)) {
 		if (d < 1.0f) return;
 		nx = s_px + dx / d * mind;
@@ -3557,12 +3574,15 @@ static void red_grab(Enemy* e, const EnPlayer* p, float dt)
 	case 1:
 		approach_angle(&e->yaw, dir_to(e->x, e->z, p->x, p->z), 0.1745329f * dt * 60.0f);
 		e->path_angle = e->yaw;
-		red_attack_hit(e, p);
+		if (!e->attack_hit) {
+			red_attack_hit(e, p);
+			if (e->attack_hit && !p->maria)
+				grab_james(e, meter[s_diff]);
+		}
 		if (!e->anim_end)
 			return;
 		e->attacking = false;
-		if (e->attack_hit && !p->maria && p->alive) {
-			combat_grab_james(meter[s_diff]);
+		if (e->attack_hit && combat_held()) {
 			anim_set(e, 7);
 			e->slv = 2;
 		} else {
@@ -3852,6 +3872,20 @@ static bool swing_hit(Enemy* e, const EnPlayer* p, int id, float ap, float reach
 	return false;
 }
 
+// A point of a bone's space (its bind frame) in the room, by the pose the enemy has now.
+static void bone_point(const Enemy* e, int bone, const float p[3], float out[3])
+{
+	const Character* c = &s_mdl[e->model].chr;
+	const Mtx34 *v = &c->inv_bind[bone], *k = &c->skin[bone];
+	float q[3], m[3];
+	for (int i = 0; i < 3; i++)           // back through the inverse bind (a rotation and a move)
+		q[i] = v->m[0][i] * (p[0] - v->m[0][3]) + v->m[1][i] * (p[1] - v->m[1][3]) + v->m[2][i] * (p[2] - v->m[2][3]);
+	for (int i = 0; i < 3; i++)
+		m[i] = k->m[i][0] * q[0] + k->m[i][1] * q[1] + k->m[i][2] * q[2] + k->m[i][3];
+	float s = sinf(e->yaw), co = cosf(e->yaw);
+	out[0] = e->x + co * m[0] + s * m[2], out[1] = e->y + m[1], out[2] = e->z + co * m[2] - s * m[0];
+}
+
 // ---------------------------------------------------------------- Abstract Daddy (kind 0x204, chr/pap)
 //
 // PC en_pap code (EnLOCAL kind 8): control 0x4b7e90, automatic 0x4b7df0, init 0x4b6390; states
@@ -3907,14 +3941,17 @@ static float pap_turn(const EnPlayer* p)                       // 0x4b5950: radi
 	return t[s_diff] * 0.0261799f * (light_index(p) == 3 ? 0.5f : 1.0f);
 }
 
-// 0x4b56d0: 2 lunge, 1 sees James, 0 not. A narrow look: 10 degrees either side, 2500 away.
+static float s_pap_r = 175.0f;            // the radius of James' column (0x4a6270), or Maria's
+
+// 0x4b56d0: 2 lunge, 1 sees James, 0 not. A narrow look: 10 degrees either side, 2500 away. The lunge is from 405
+// past his column's radius, which is 5 more than where the two columns stop each other.
 static int pap_sense(Enemy* e, const EnPlayer* p)
 {
 	if (!p->alive || e->p_dist > 2500.0f || !line_of_sight(e, p))
 		return 0;
 	float a = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw));
 	bool busy = !p->maria && combat_busy();
-	if (!busy && a < 0.174533f && e->p_dist < 130.0f + 405.0f - (e->mlv == PAP_RUSH ? 100.0f : 0.0f))
+	if (!busy && a < 0.174533f && e->p_dist < s_pap_r + 405.0f - (e->mlv == PAP_RUSH ? 100.0f : 0.0f))
 		return 2;
 	return a <= 0.174533f ? 1 : 0;
 }
@@ -3951,44 +3988,129 @@ static void pap_damage_check(Enemy* e)
 		go_raw(e, PAP_DAMAGE);
 }
 
+// 0x4b5fc0: turns to mark_angle, held off the walls: a wall 300 past its size on one side of the way there turns the
+// way to the other. Turning about (anime 30) it goes by a sine over the clip, {1, 1, 1, 1.5, 2} x 6 degrees a tick.
+static void pap_turn_to(Enemy* e, const EnPlayer* p, float dt)
+{
+	static const float k[5] = { 1.0f, 1.0f, 1.0f, 1.5f, 2.0f };                      // 0x4b59a0
+	float t = pap_turn(p) * dt * 60.0f;
+	if (e->anim == 30) {
+		t = sinf(frame_in(e) * 2400.0f * 0.00004f) * 0.1047198f * k[s_diff] * dt * 60.0f;
+		if (t < 0.0f) t = 0.0f;
+	} else {
+		float a = e->mark_angle, s = sinf(a), c = cosf(a), r = e->size, w = t;
+		float x = e->x + s * (r + 300.0f), z = e->z + c * (r + 300.0f);
+		if (path_probe(e, x + c * r, z - s * r) >= 0.0f) a -= w;
+		if (path_probe(e, x - c * r, z + s * r) >= 0.0f) a += w;
+		e->mark_angle = wrap(a);
+	}
+	approach_angle(&e->path_angle, e->mark_angle, t);
+	e->yaw = e->path_angle;
+}
+
+static void pap_about(Enemy* e)                                // anime 30, at 0x4b59a0's speed
+{
+	static const float k[5] = { 1.0f, 1.0f, 1.0f, 1.5f, 2.0f };
+	anim_set(e, 30);
+	e->rate = k[s_diff];
+}
+
+static void pap_walk(Enemy* e)
+{
+	anim_set(e, 1);
+	e->rate = pap_walk_rate(e);
+}
+
+static void pap_ahead(Enemy* e, float a)
+{
+	e->tx = e->x + sinf(a) * 1500.0f, e->tz = e->z + cosf(a) * 1500.0f;
+}
+
+static float pap_facing(const Enemy* e, const EnPlayer* p)     // 0x4a66c0
+{
+	float off = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw));
+	return (((PI - off) / PI) + 1.0f) * 0.5f;
+}
+
 static void pap_chase(Enemy* e, const EnPlayer* p, float dt)   // 0x4b6d10
 {
 	pap_damage_check(e);
 	if (e->mlv != PAP_CHASE) return;
-	if (e->slv == 0) { anim_set(e, 1); e->path_angle = e->yaw; e->slv = 1; }
-	walk_to(e, p->x, p->z, pap_turn(p), dt);
-	float off = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw));
-	e->rate = pap_walk_rate(e) * (((PI - off) / PI) + 1.0f) * 0.5f * (e->mlv == PAP_RUSH ? 1.25f : 1.0f);
-	int s = pap_sense(e, p);
-	if (s == 2) { go_raw(e, PAP_ATTACK); return; }
-	if (e->type == 0 && s == 0 && e->p_dist > 2500.0f) go_raw(e, PAP_WANDER);
+	if (e->slv == 0) { pap_walk(e); e->slv = 1; }
+	else if (e->slv == 2 && e->anim_end) { pap_walk(e); e->slv = 1; }
+	if (combat_held() && e->p_dist < 1000.0f) { go_raw(e, PAP_STRAIGHT); return; }   // another has him
+	e->mark_angle = dir_to(e->x, e->z, p->x, p->z);
+	e->path_angle = e->yaw;
+	pap_turn_to(e, p, dt);
+	if (e->slv != 2) {
+		e->rate = pap_walk_rate(e) * pap_facing(e, p);
+		int s = pap_sense(e, p);
+		if (s == 2) go_raw(e, PAP_ATTACK);
+		else if (s == 0 && e->type == 0 && (e->p_dist > 2500.0f || s_james_boxed)) go_raw(e, PAP_WANDER);
+		else if (fabsf(wrap(e->mark_angle - e->path_angle)) > PI / 2.0f) { pap_about(e); e->slv = 2; }
+	}
 	pap_recover(e, dt);
 }
 
-// 0x4b6980 / 0x4b65e0: the labyrinth ones walk about until James comes into their narrow view.
+// 0x4b65e0 Wander and 0x4b6980 Straight (the listed ones start in it): about, with a stop now and then and a turn on
+// the spot for more than a quarter. Straight never gives chase: only a lunge at who comes before it, or a blow.
 static void pap_wander(Enemy* e, const EnPlayer* p, float dt)
 {
 	pap_damage_check(e);
-	if (e->mlv != PAP_WANDER && e->mlv != PAP_STRAIGHT) return;
-	if (e->slv == 0) {
-		anim_set(e, 1);
-		e->path_angle = e->yaw;
-		e->tx = e->x + sinf(e->yaw) * 1500.0f, e->tz = e->z + cosf(e->yaw) * 1500.0f;
+	bool wander = e->mlv == PAP_WANDER;
+	if (!wander && e->mlv != PAP_STRAIGHT) return;
+	if (wander) {
+		int s = pap_sense(e, p);
+		if (s == 2) { go_raw(e, PAP_ATTACK); return; }
+		if (s == 1 || e->p_dist < 1000.0f) { go_raw(e, PAP_CHASE); return; }
+	}
+	bool stop = false;
+	switch (e->slv) {
+	case 0:
+		pap_walk(e);
+		e->path_angle = e->mark_angle = e->yaw;
+		pap_ahead(e, e->yaw);
+		e->slv = 1;
+		break;
+	case 1:
+		stop = chance(wander ? 0.01f : 0.001f, dt);
+		if (stop)
+			break;
+		if (!wander && pap_sense(e, p) == 2) { go_raw(e, PAP_ATTACK); return; }
+		if (wander && (hypotf(e->tx - e->x, e->tz - e->z) < 750.0f || chance(0.01f, dt)))
+			pap_ahead(e, e->yaw + (rnd() - 0.5f) * (PI / 2.0f));
+		if (steer(e, e->tx, e->tz)) {
+			stop = !wander && chance(0.01f, dt);
+			pap_ahead(e, e->mark_angle);
+			e->path_wait = 0.0f;
+		}
+		break;
+	default:                            // 2 stands, 3 turns about
+		if (!e->anim_end) {
+			if (e->slv == 2 && !wander) return;
+			break;
+		}
+		pap_walk(e);
 		e->slv = 1;
 	}
-	if (hypotf(e->tx - e->x, e->tz - e->z) < 750.0f || rnd() < 0.01f) {
-		float a = e->yaw + (rnd() - 0.5f) * (PI / 2.0f);
-		e->tx = e->x + sinf(a) * 1500.0f, e->tz = e->z + cosf(a) * 1500.0f;
+	if (stop) {
+		anim_set(e, 2);
+		e->loop_limit = 5 - (s_diff > 2);   // 0x4b5a90: (10 - 0.4 x the level) x half its frames, about
+		e->slv = 2;
+		if (!wander) return;
 	}
-	if (steer(e, e->tx, e->tz)) {
-		e->tx = e->x + sinf(e->mark_angle) * 1500.0f, e->tz = e->z + cosf(e->mark_angle) * 1500.0f;
+	pap_turn_to(e, p, dt);
+	if (e->slv != 3) {
+		bool about = fabsf(wrap(e->mark_angle - e->path_angle)) > PI / 2.0f;
+		if (!about && combat_held() && e->p_dist < 1000.0f) {        // another has James: turns its back
+			float a = dir_to(e->x, e->z, p->x, p->z);
+			about = fabsf(wrap(a - e->yaw)) < PI / 3.0f;
+			if (about) e->mark_angle = wrap(a + PI);
+		}
+		if (about) { pap_about(e); e->slv = 3; }
 	}
-	approach_angle(&e->path_angle, e->mark_angle, pap_turn(p) * dt * 60.0f);
-	e->yaw = e->path_angle;
-	e->rate = pap_walk_rate(e);
-	int s = pap_sense(e, p);
-	if (s == 2) go_raw(e, PAP_ATTACK);
-	else if (s == 1 || (e->mlv == PAP_WANDER && e->p_dist < 1000.0f)) go_raw(e, PAP_CHASE);
+	if (!wander)
+		pap_ahead(e, e->mark_angle);
 	pap_recover(e, dt);
 }
 
@@ -4013,8 +4135,17 @@ static void pap_rush(Enemy* e, const EnPlayer* p, float dt)
 			return;
 		}
 	}
-	walk_to(e, p->x, p->z, pap_turn(p), dt);
-	e->rate = pap_walk_rate(e) * 1.25f;
+	e->mark_angle = dir_to(e->x, e->z, p->x, p->z);
+	e->path_angle = e->yaw;
+	pap_turn_to(e, p, dt);
+	e->rate = pap_walk_rate(e) * pap_facing(e, p) * 1.25f;
+	if (combat_held()) {                // another has James: turns its back
+		go_raw(e, PAP_STRAIGHT);
+		e->mark_angle = wrap(e->mark_angle + PI);
+		pap_about(e);
+		e->slv = 3;
+		return;
+	}
 	if (pap_sense(e, p) == 2) { e->flags |= 0x40; go_raw(e, PAP_ATTACK); return; }
 	if (reduce_timer(e, (int)(dt * 60.0f + 0.5f)) <= 0) {
 		set_size(e, 400.0f, 650.0f, false);
@@ -4026,6 +4157,31 @@ static void pap_rush(Enemy* e, const EnPlayer* p, float dt)
 // 0x4b7160: the lunge (attack 63: kind 2, ap 10, reach 400, frames 0..19). If it catches James it
 // slides over him and holds him (attack 64, kind 6, ap 0.2 every 1/60 s) until he struggles free;
 // his meter is {0.5, 0.5, 1.0, 2.0} s of frame time (0x533d00 for 0x3f). Then it backs off.
+// 0x53db30 for attack 63, tested by 0x544170: from bone 14 (a head) 400 along (293, 226, 0) of its space, against
+// James' column of 150. From his feet it reaches 420 to 850 ahead.
+static bool pap_lunge_hit(Enemy* e, const EnPlayer* p)
+{
+	static const float ZERO[3] = { 0, 0, 0 }, AIM[3] = { 293.0f, 226.0f, 0.0f };
+	if (e->attack_hit && e->maria_hit)
+		return false;
+	float o[3], a[3];
+	chr_pose(&s_mdl[e->model].chr, &s_mdl[e->model].anim, e->frame);
+	bone_point(e, 14, ZERO, o);
+	bone_point(e, 14, AIM, a);
+	float d[3] = { a[0] - o[0], a[1] - o[1], a[2] - o[2] }, n = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+	float dx = d[0] / n * 400.0f, dz = d[2] / n * 400.0f, l = dx * dx + dz * dz;
+	float t = l > 1.0f ? ((p->x - o[0]) * dx + (p->z - o[2]) * dz) / l : 0.0f;
+	t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+	blow_maria(e, 850.0f, 0.4f, 10.0f);
+	if (e->attack_hit || !p->alive || hypotf(o[0] + dx * t - p->x, o[2] + dz * t - p->z) > 150.0f)
+		return false;
+	e->attack_hit = true;
+	if (p->maria)
+		return false;
+	hit_james(p, 63, 10.0f, e);
+	return true;
+}
+
 static void pap_attack(Enemy* e, const EnPlayer* p, float dt)
 {
 	static const float meter[5] = { 0.5f, 0.5f, 1.0f, 2.0f, 2.0f };
@@ -4053,13 +4209,14 @@ static void pap_attack(Enemy* e, const EnPlayer* p, float dt)
 	}
 	case 1:
 		face(e, p->x, p->z, 0.0261799f, dt);
-		if (!e->attack_hit && frame_in(e) <= 19.0f && swing_hit(e, p, 63, 10.0f, 400.0f, 0.6f))
-			combat_grab_james(meter[s_diff]);
+		if (!e->attack_hit && frame_in(e) <= 19.99f && pap_lunge_hit(e, p))
+			grab_james(e, meter[s_diff]);
 		if (e->attack_hit && combat_held()) {
-			// slides onto James (velocity 4 x the gap to a point 150 in front of him)
+			// slides up to James (velocity 4 x the gap to the point 150 short of him)
 			float a = dir_to(e->x, e->z, p->x, p->z);
-			e->vx = (p->x + sinf(a) * 150.0f - e->x) * 4.0f;
-			e->vz = (p->z + cosf(a) * 150.0f - e->z) * 4.0f;
+			e->vx = (p->x - sinf(a) * 150.0f - e->x) * 4.0f;
+			e->vz = (p->z - cosf(a) * 150.0f - e->z) * 4.0f;
+			set_size(e, 0.0f, 650.0f, false);
 		}
 		if (!e->anim_end)
 			break;
@@ -4207,8 +4364,16 @@ static void pap_last(Enemy* e)
 	}
 }
 
-static void pap_update(Enemy* e, const EnPlayer* p, float dt)
+static void pap_update(Enemy* e, const EnPlayer* feet, float dt)
 {
+	EnPlayer q = *feet;                  // 0x4a6130: James is his push column's centre (0x1fbaab0), not his feet
+	const EnPlayer* p = &q;
+	s_pap_r = 150.0f;
+	if (!q.maria) {
+		float ahead;
+		combat_column_now(&s_pap_r, &ahead);
+		q.x += sinf(q.yaw) * ahead, q.z += cosf(q.yaw) * ahead;
+	}
 	e->p_dist = hypotf(p->x - e->x, p->z - e->z);
 	float f0 = e->frame;
 	switch (e->mlv) {
@@ -5100,7 +5265,7 @@ static void bos_moths(Enemy* e, const EnPlayer* p, float dt)
 		s_moths.spread += (300.0f - s_moths.spread) * fminf(1.0f, dt);
 		if (d < 250.0f && !p->maria && p->alive) {
 			combat_damage_james(0x44, 1.0f, e->aux[0], e->aux[1]);
-			combat_grab_james(meter[s_diff]);
+			grab_james(e, meter[s_diff]);
 			e->slv = 2;
 		} else if (e->aux[3] > (s_diff >= 3 ? 400.0f : 300.0f) / 60.0f) {
 			go_raw(e, BOS_DISTANCE);
@@ -5208,7 +5373,7 @@ static void bos_update(Enemy* e, const EnPlayer* p, float dt)
 		bos_moths(e, p, dt);
 		break;
 	case BOS_GRAB: {
-		static const float meter[5] = { 0.5f, 0.5f, 1.0f, 2.0f, 2.0f };
+		static const float meter[5] = { 0.65f, 0.65f, 1.3f, 2.6f, 2.6f };
 		if (combat_held()) reset_damage(e);
 		else if (bos_check_damage(e) == 1) { combat_grab_james(0.0f); go_raw(e, BOS_DISTANCE); break; }
 		if (e->mlv == BOS_DEAD) break;
@@ -5225,7 +5390,7 @@ static void bos_update(Enemy* e, const EnPlayer* p, float dt)
 			e->vx = tx - e->x, e->vz = tz - e->z;
 			float f = frame_in(e);
 			if (f >= 11.0f && f <= 14.99f && swing_hit(e, p, 0x41, 10.0f, 300.0f + 250.0f, 0.8f))
-				combat_grab_james(meter[s_diff]);
+				grab_james(e, meter[s_diff]);
 			if (!e->anim_end) break;
 			e->attacking = false;
 			e->vx = e->vz = 0.0f;
@@ -6118,7 +6283,7 @@ static int ike_flinch_anim(const Enemy* e)                     // 0x4b8360
 
 static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 {
-	static const float meter[5] = { 0.5f, 0.5f, 1.0f, 2.0f, 2.0f };
+	static const float meter[5] = { 0.4f, 0.4f, 0.8f, 1.6f, 1.6f };
 	int ticks = (int)(dt * 60.0f + 0.5f);
 	e->p_dist = hypotf(p->x - e->x, p->z - e->z);
 	e->vx = e->vz = 0.0f;
@@ -6190,7 +6355,7 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 		case 1: {
 			float f = frame_in(e);
 			if (f >= 28.0f && f <= 31.99f && swing_hit(e, p, 60, 7.0f, 250.0f + 200.0f, 1.2f))
-				combat_grab_james(meter[s_diff]);
+				grab_james(e, meter[s_diff]);
 			if (!e->anim_end) break;
 			e->attacking = false;
 			if (e->attack_hit && combat_held()) { anim_set(e, 4); set_timer(e, 120); e->slv = 2; }
@@ -7078,6 +7243,12 @@ void enemy_update(const EnPlayer* p, float dt)
 		case EN_KIND_NEST: nest_update(e, p, dt); break;
 		default: scu_update(e, t, dt); break;
 		}
+	}
+	if (s_holder && (!s_holder->used || !combat_held()))
+		s_holder = NULL;
+	if (s_holder) {
+		const ScuAnim* t = &anim_tab(s_holder)[s_holder->anim];
+		combat_hold_from(s_holder->x, s_holder->y, s_holder->z, s_holder->yaw, t->loop, frame_in(s_holder), dt);
 	}
 	script_spawn();
 	maria_update(p, dt);

@@ -106,6 +106,8 @@ void combat_damage_james(int attack_id, float ap, float from_x, float from_z);
 // Grabs: James is held until he struggles free (the meter is in seconds of frame time, see
 // ENEMIES.md); the hold attack drains `ap` per PC frame (1/30 s) meanwhile.
 void combat_grab_james(float meter);
+// Each frame from the enemy that holds him: its place, its yaw, whether its anime loops (the hold) and the frame of it.
+void combat_hold_from(float x, float y, float z, float yaw, bool looping, float frame, float dt);
 bool combat_held(void);
 // The run button as it is held (not Walk/Run Control's reading of it): with Aim held it guards.
 void combat_guard_key(bool held);
@@ -129,6 +131,7 @@ bool combat_dying(void);                       // the death animation, or dead
 // James' push column for enemy_push_apart, once a frame: its radius (0: none) and how far ahead of
 // his feet it stands, eased toward what his state and weapon ask for (the PC's 0x52ed60 / 0x534d70).
 void combat_column(float dt, float* radius, float* ahead);
+void combat_column_now(float* radius, float* ahead);     // as it stands (0x1fbaacc, 0x1fbaab0)
 // Seconds since the last blow that took health (main.c flashes the screen red), large when none.
 float combat_hit_time(void);
 

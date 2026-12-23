@@ -17,7 +17,7 @@ then pointers to the mdl, anm and kg1 file entries; the loader 0x493430 walks it
 | 0x201 | `chr/mkn` | Mannequin |
 | 0x202 | `chr/tyu` | creepers (the cockroaches) |
 | 0x203 | `chr/ike` | not identified yet |
-| 0x204 | `chr/pap` | not identified yet (probably Abstract Daddy, "papa") |
+| 0x204 | `chr/pap` | the Abstract Daddy |
 | 0x205 | `chr/edi` | Eddie |
 | 0x206 | `chr/bos` | not identified yet (a boss) |
 | 0x207 | `chr/nse` | Bubble Head Nurse |
@@ -576,8 +576,8 @@ meter runs down, and every new button press or flick of the circle pad takes one
 PC frame for most) drains him meanwhile. The port takes the PC frame as 1/30 s for both, so a meter of
 1.0 asks for 30 presses and the hold costs 6 health a second. `combat_grab_james(meter)`, `combat_held()` and
 `combat_hold_damage(ap, dt)` in combat.c do this. Meters: Pyramid Head's lift {0.35, 0.35, 0.7, 1.4},
-the Abstract Daddy {0.5, 0.5, 1.0, 2.0}; the others reuse the latter (their column of the 5 x 5
-table was not read).
+the Flesh Lip {0.4, 0.4, 0.8, 1.6}, the Abstract Daddy and Mary's moths {0.5, 0.5, 1.0, 2.0}, Mary
+{0.65, 0.65, 1.3, 2.6}.
 
 ### Scripted spawns
 
@@ -614,6 +614,9 @@ en_pap (EnLOCAL 8): control 0x4b7e90, automatic 0x4b7df0, init 0x4b6390. EnPAPAn
 * Lunge (attack 63: kind 2, ap 10, reach 400, frames 0..19) within 535 and 10 degrees, from behind
   when James has his back to it (anime 31) or else from the front (28). A lunge that lands holds
   James (attack 64, 0.2 a tick) until he struggles free, then it backs off at 500 a second.
+* James in it: his motions 20042 / 43 / 44 / 45 from the front (caught, held, let go, killed) and 46..49 from
+  behind, 328 ahead of it facing it or 177 ahead facing away (0x559100), held frame for frame with its own. The
+  same table (`HOLD` in `combat.c`) has Pyramid Head's 29..32, the Flesh Lip's 38..41, Mary's 54..57 and the moths' 50..53.
 * No flinch while its endurance is full and it is not attacking; otherwise a flinch, or a knock-down
   when the endurance is gone (or by a roll under 100). The fight's Daddy gets up at once (+100
   health). A handgun hit starts a five second rush at 1.25 x that shrugs off up to eight bullets at

@@ -326,6 +326,10 @@ static bool s_shot_queued;              // 0x544ac0: the next shot asked for dur
 // Edition's 0.3 s tap buffer (melee, Swap Light/Heavy) still holds it as the raise ends.
 static bool s_raise_press, s_ready_press;
 static const AttackInfo* s_stomp_atk;   // ATK_KICK or ATK_STOMP while M_STOMP
+static float s_hold_pos[3], s_hold_yaw; // where the one that holds him puts him (combat_hold_from)
+static bool s_hold_placed, s_hold_next;
+static float s_push_t, s_push_dx, s_push_dz, s_push_v;     // the blow's push (push_start)
+#define HOLD_TURN 2.0323f                // 0x5343e0: 2 pi x 0.32346 (0x6cf9b8) of the angle left, a second
 static float s_hold;                    // grab meter (DAT_01fbacd4): frame times of struggling left
 static int s_stick_dir;                 // last left stick direction (0 centre, 1..4), for flicks
 static float s_invuln, s_dead_t, s_flash;
@@ -570,6 +574,7 @@ static int s_stg_stage = -1;
 static char* s_stgmot;            // chr/jms/stgmot.txt, read once
 static JAnim s_damage_clip;
 static int s_damage_found;        // its id less 20000
+static int s_damage_id;           // the damage motion playing, less 20000; 0 none of the stage's
 
 static void stage_motion_load(int stage)
 {
@@ -646,6 +651,33 @@ static void stage_motion_sync(bool reload)
 	stage_motion_load(stage);
 }
 
+static const JAnim* stage_clip(int id)          // 0x52fa50: the stage's motion 20000 + id
+{
+	for (int i = 0; i < s_stg_clips; i++) {
+		const StageClip* c = &s_stg_clip[i];
+		if (c->id == 20000 + id && c->last < s_anim.frames) {
+			s_damage_found = id;
+			s_damage_clip = (JAnim){ c->first, c->last, (u8)(c->flags & 1), (s16)c->speed };
+			return &s_damage_clip;
+		}
+	}
+	return NULL;
+}
+
+// The holds (0x533d00): the motions after the grab's own (0x52fae0 case 0x19: held, let go, dead; from the front
+// and from behind), where James is put from the one that holds him (0x559100's vectors, along its yaw), how fast
+// (units a second on each axis) and whether he faces it (0x556220).
+typedef struct { u8 id, held[2], free[2], dead[2]; bool place; float off[2][3]; float speed; bool facing[2]; } Hold;
+static const Hold HOLD[5] = {
+	{ 53, { 30, 30 }, { 32, 32 }, { 31, 31 }, true, { { 43.54f, -93.48f, 353.91f }, { 43.54f, -93.48f, 353.91f } }, 100.0f, { true, true } },
+	{ 60, { 39, 39 }, { 41, 41 }, { 40, 40 }, true, { { 52.13f, 1550.9f, 36.49f }, { 52.13f, 1550.9f, 36.49f } }, 500.0f, { true, true } },
+	{ 63, { 43, 47 }, { 44, 48 }, { 45, 49 }, true, { { 0.0f, 0.0f, 328.05f }, { 0.0f, 0.0f, 176.79f } }, 250.0f, { true, false } },
+	{ 65, { 54, 54 }, { 57, 57 }, { 55, 55 }, true, { { 0.0f, 1496.49f, 0.0f }, { 0.0f, 1496.49f, 0.0f } }, 750.0f, { true, true } },
+	{ 68, { 50, 50 }, { 51, 51 }, { 7, 7 }, false, { { 0 } }, 0.0f, { true, true } },
+};
+static const Hold* s_holding;     // NULL in a hold without its motions (Maria, a stage without them)
+static int s_hold_behind, s_hold_phase;     // 0x1fbad1b; 0x1fbad1a: 1 grabbed, 2 held
+
 static const JAnim* damage_motion(int attack_id, bool dead, float from_x, float from_z)
 {
 	if (s_maria || attack_id < 42 || attack_id > 71)   // Maria's list is 0x549a10's, not ported
@@ -653,16 +685,8 @@ static const JAnim* damage_motion(int attack_id, bool dead, float from_x, float 
 	float a = atan2f(s_body_pos[0] - from_x, s_body_pos[2] - from_z) - s_body_yaw;
 	a = remainderf(a, 2.0f * PI);
 	int behind = a > -PI / 2.0f && a <= PI / 2.0f;
-	int id = 20000 + DAMAGE_MOTION[attack_id - 42][(dead ? 2 : 0) + behind];
-	for (int i = 0; i < s_stg_clips; i++) {
-		const StageClip* c = &s_stg_clip[i];
-		if (c->id == id && c->last < s_anim.frames) {
-			s_damage_found = id - 20000;
-			s_damage_clip = (JAnim){ c->first, c->last, (u8)(c->flags & 1), (s16)c->speed };
-			return &s_damage_clip;
-		}
-	}
-	return NULL;
+	s_hold_behind = behind;
+	return stage_clip(DAMAGE_MOTION[attack_id - 42][(dead ? 2 : 0) + behind]);
 }
 
 static bool load_weapon(int w)
@@ -879,18 +903,71 @@ float combat_low_health_alpha(float dt)
 
 // Grabs (0x533d00 for attacks 0x35, 0x3c, 0x3f, 0x41, 0x44): James is held while the meter lasts.
 // Each new button press or flick of the left stick takes one frame time off it (0x5565c0); on
-// beginner it also drains by itself.
+// beginner it also drains by itself. The blow that grabs has started its own motion (damage_motion); it plays
+// out before the meter counts (0x559100: 0x1fbad1a 1, then 2). A meter of 0 lets go.
+static int s_grab_id;             // the attack of the last damage motion
+static void hold_release(void)
+{
+	s_hold = 0.0f;
+	s_mode = M_HURT;
+	s_invuln = 1.0f;
+	s_damage_id = 0, s_push_t = 0.0f;
+	const JAnim* a = s_holding ? stage_clip(s_holding->free[s_hold_behind]) : NULL;
+	if (a)
+		play(a);
+	s_holding = NULL;
+}
+
 void combat_grab_james(float meter)
 {
 	if (s_god)
 		return;
 	if (s_mode >= M_DYING)
 		return;
+	if (meter <= 0.0f) {
+		if (s_mode == M_HELD)
+			hold_release();
+		return;
+	}
+	if (s_mode != M_HURT)            // guarded, or the blow did not reach him
+		return;
 	s_mode = M_HELD;
 	s_hold = meter;
 	s_stick_dir = 0;
 	s_charge = -1.0f;
-	play(&J_HURT);
+	s_holding = NULL;
+	s_hold_phase = 1;
+	s_hold_next = s_hold_placed = false;
+	for (int i = 0; i < 5; i++)
+		if (HOLD[i].id == s_grab_id && s_damage_id)
+			s_holding = &HOLD[i];
+	if (!s_holding)
+		s_hold_phase = 2, play(&J_HURT);
+}
+
+// 0x556220, from the enemy that holds him, each frame after its anime: James goes to his place before it (or
+// ahead of it, taken from behind), and once held plays its frame of the hold.
+void combat_hold_from(float x, float y, float z, float yaw, bool looping, float frame, float dt)
+{
+	if (s_mode != M_HELD || !s_holding)
+		return;
+	const Hold* h = s_holding;
+	int k = s_hold_behind;
+	if (h->place) {
+		float s = sinf(yaw), c = cosf(yaw), step = h->speed * dt;
+		float to[3] = { x + c * h->off[k][0] + s * h->off[k][2], y + h->off[k][1], z + c * h->off[k][2] - s * h->off[k][0] };
+		for (int i = 0; i < 3; i++) {
+			float d = to[i] - s_body_pos[i];
+			s_hold_pos[i] = d > step ? s_body_pos[i] + step : d < -step ? s_body_pos[i] - step : to[i];
+		}
+		float d = remainderf((h->facing[k] ? yaw + PI : yaw) - s_body_yaw, 2.0f * PI);
+		s_hold_yaw = s_body_yaw + d * fminf(1.0f, HOLD_TURN * dt);
+		s_hold_placed = true;
+	}
+	if (s_hold_phase == 1 && looping)
+		s_hold_next = true;
+	if (s_hold_phase == 2 && looping && s_cur && s_cur->loop)
+		s_frame = fminf(s_cur->start + frame, s_cur->end + 0.99f);
 }
 
 bool combat_held(void) { return s_mode == M_HELD; }
@@ -1001,6 +1078,8 @@ bool combat_dying(void) { return s_mode == M_DYING || s_mode == M_DEAD; }
 // ahead, and the great knife holds 265 at 50 ahead (right side) or 50 behind. Dying (DAMAGE with
 // 0x1fbad17 set): 375, or none when the blow that killed him was attack 54 or 61 (SC +0x114); the
 // port takes a death in a hold for those. At the place 0x1fba8d8 == 2 the radius is the standing one.
+void combat_column_now(float* radius, float* ahead) { *radius = s_col_r, *ahead = s_col_ahead; }
+
 void combat_column(float dt, float* radius, float* ahead)
 {
 	static const float ROW[10][4] = {   // per grip 1..10: HOLD radius, ahead, ATTACK radius, ahead
@@ -1076,7 +1155,8 @@ void combat_hold_damage(float ap, float dt)
 		sfx_play(pdef()->snd_die, 1.0f, 0.0f);
 		s_mode = M_DYING;
 		s_die_held = true;
-		play(&J_DIE);
+		const JAnim* a = s_holding ? stage_clip(s_holding->dead[s_hold_behind]) : NULL;
+		play(a ? a : &J_DIE);
 	}
 }
 
@@ -1098,9 +1178,7 @@ static const float ENEMY_ATK_SP[24] = {
 };
 #define PUSH_PER_SP 45.0f       // port's own: sp 10 moves James 150 units, 17.5 about 260
 #define PUSH_TIME (10.0f / 30.0f)
-static float s_push_t, s_push_dx, s_push_dz, s_push_v;
 
-static int s_damage_id;         // the damage motion playing, less 20000; 0 none of the stage's
 
 // 0x559100: the damage state moves James along the blow by its motion (metres a second, on these frames of
 // the clip). The state read for the push above (0x547900) is the guarded flinch's, not this one.
@@ -1218,6 +1296,7 @@ void combat_damage_james(int attack_id, float ap, float from_x, float from_z)
 	sfx_play(pdef()->snd_hurt + (int)(s_hp) % pdef()->n_hurt, 1.0f, 0.0f);   // injured (four or five takes)
 	const JAnim* hurt = damage_motion(attack_id, false, from_x, from_z);
 	s_damage_id = hurt ? s_damage_found : 0;
+	s_grab_id = attack_id;
 	play(hurt ? hurt : &J_HURT);
 	push_start(attack_id, from_x, from_z);
 }
@@ -2589,8 +2668,25 @@ bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
 		if (s_end) { s_mode = M_FREE; s_push_t = 0.0f; s_lull = 2.0f; play(&J_STAND); return false; }
 		break;
 	case M_HELD: {
-		// hurt pose held in its middle while he struggles
-		if (s_frame > J_HURT.start + 8.0f)
+		if (s_hold_placed) {
+			*b->x = s_hold_pos[0], *b->y = s_hold_pos[1], *b->z = s_hold_pos[2], *b->yaw = s_hold_yaw;
+			if (s_col)
+				col_push(s_col, b->x, b->z, *b->y, 900.0f, 130.0f);
+			s_hold_placed = false;
+		}
+		if (s_hold_phase == 1) {
+			if (!s_end && !s_hold_next)
+				break;
+			s_hold_next = false;
+			s_hold_phase = 2;
+			const JAnim* a = stage_clip(s_holding->held[s_hold_behind]);
+			if (a)
+				play(a);
+			else
+				s_holding = NULL, play(&J_HURT);
+		}
+		// without the stage's motion: the hurt pose held in its middle while he struggles
+		if (s_cur == &J_HURT && s_frame > J_HURT.start + 8.0f)
 			s_frame = J_HURT.start + 4.0f;
 		int dir = 0;
 		if (cp->dx * cp->dx + cp->dy * cp->dy > 80 * 80)
@@ -2603,19 +2699,16 @@ bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
 		// one PC frame time (1/30 s, as for the hold drain) per press, so it takes the PC's number
 		// of presses whatever the port's frame rate
 		s_hold -= presses / 30.0f + (enemy_difficulty() == 0 ? dt : 0.0f);
-		if (s_hold <= 0.0f) {
-			s_hold = 0.0f;
-			s_mode = M_HURT;
-			s_invuln = 1.0f;
-		}
+		if (s_hold <= 0.0f)
+			hold_release();
 		break;
 	}
 	case M_DYING:
 		if (s_carried) {
 			// hanging from the Flesh Lip's legs: the hurt pose held as in the hold
 			*b->x = s_carry[0], *b->y = s_carry[1], *b->z = s_carry[2];
-			if (s_cur != &J_HURT) play(&J_HURT);
-			if (s_frame > J_HURT.start + 8.0f) s_frame = J_HURT.start + 4.0f;
+			if (s_cur == &J_DIE) play(&J_HURT);       // (the stage has its own: 20040)
+			if (s_cur == &J_HURT && s_frame > J_HURT.start + 8.0f) s_frame = J_HURT.start + 4.0f;
 			break;
 		}
 		if (s_end) { s_mode = M_DEAD; s_dead_t = 0.0f; }
