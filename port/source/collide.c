@@ -261,6 +261,34 @@ static bool goes_in(const WallSeg* w, float x0, float z0, float x1, float z1)
 	return !w->one_sided || (col_wall_side(w, x0, z0) >= 0.0f && col_wall_side(w, x1, z1) < 0.0f);
 }
 
+float col_ray(const Collision* c, float x0, float z0, float x1, float z1, float y, int skip, int* wall)
+{
+	float best = 2.0f;
+	*wall = -1;
+	for (u32 i = 0; i < c->n_walls + s_nextra; i++) {
+		const WallSeg* w = wall_at(c, i);
+		if ((int)i == skip || !(w->y_top <= y && w->y_bottom >= y) || !goes_in(w, x0, z0, x1, z1))
+			continue;
+		float t = seg_hit(x0, z0, x1, z1, w);
+		if (t >= 0.0f && t < best)
+			best = t, *wall = (int)i;
+	}
+	float dx = x1 - x0, dz = z1 - z0, a = dx * dx + dz * dz;
+	for (u32 i = 0; i < c->n_cols && a > 1e-3f; i++) {
+		const ColumnSeg* k = &c->cols[i];
+		if (y < k->y_top || y > k->y_bottom)
+			continue;
+		float ox = x0 - k->x, oz = z0 - k->z, b = ox * dx + oz * dz, q = ox * ox + oz * oz - k->radius * k->radius;
+		float disc = b * b - a * q;
+		if (q < 0.0f || b >= 0.0f || disc < 0.0f)      // from inside, going away, or past it
+			continue;
+		float t = (-b - sqrtf(disc)) / a;
+		if (t <= 1.0f && t < best)
+			best = t, *wall = -1;
+	}
+	return best <= 1.0f ? best : -1.0f;
+}
+
 bool col_crosses(const Collision* c, float x0, float z0, float x1, float z1, float y, float h)
 {
 	for (u32 i = 0; i < c->n_walls + s_nextra; i++) {

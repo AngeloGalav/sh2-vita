@@ -70,6 +70,10 @@ bool col_crosses(const Collision* c, float x0, float z0, float x1, float z1, flo
 // push it from (radius when none is that close; less, down to 0 and below, inside one's reach).
 float col_clearance(const Collision* c, float x, float z, float y, float h, float radius);
 
+// The first wall or column the segment from (x0, z0) to (x1, z1) at height y meets (0x5266e0): its distance along
+// the segment from 0 to 1, or -1. *wall is the wall's index (-1 a column); skip is a wall to leave out, or -1.
+float col_ray(const Collision* c, float x0, float z0, float x1, float z1, float y, int skip, int* wall);
+
 // Clamps a camera on the segment from (tx, tz) to (*cx, *cz) at height y to stop short of the walls
 // it meets from their front.
 void col_clamp_ray(const Collision* c, float tx, float tz, float* cx, float* cz, float y);

@@ -799,50 +799,204 @@ static void play_at(const Enemy* e, int id)
 	sfx_play_at(id, 1.0f, pos);
 }
 
-// enSetPath 0x4aa960: heads straight for the target when the way is clear for 500 units; when a
-// wall is in the way it tries headings 15, 30 .. 75 degrees to either side (0x6b34ec) and takes the
-// clear one closer to where it was going, or turns about when none is. A detour is kept for a short
-// while (EnPATH +0x32) so the figure does not dither at a corner. Returns true while detouring.
-static bool ray_clear(const Enemy* e, float a, float len)
+// 0x4a8010: the rectangles no enemy enters, by area or by the room James is in. Inside one the creepers leave
+// him alone (0x1f7f9ec bit 0, 0x4a88e0).
+static const struct { s16 area, room; float x0, z0, x1, z1; } s_boxes[] = {
+	{ 0, 0x07, 82000, -71300, 85000, -68000 }, { 0, 0x15, -103400, 8700, -102200, 10800 },
+	{ 0, 0x1f, 55500, 8000, 57200, 12000 }, { 0, 0x83, 56400, -101000, 57400, -99000 },
+	{ 0, 0x83, 62600, -101000, 63600, -99000 }, { 0, 0x84, 60000, 99000, 65000, 100400 },
+	{ 0, 0x92, -20800, 18400, -19200, 22800 }, { 0, 0x99, -64000, 20800, -63200, 23500 },
+	{ 0, 0x99, -60750, 20750, -59250, 25600 }, { 0, 0xa0, 60000, -19400, 60750, -16800 },
+	{ 0, 0xa0, 61200, -19400, 62000, -16800 }, { 0, 0xb2, 60000, -19400, 60750, -16800 },
+	{ 0, 0xb2, 61200, -19400, 62000, -16800 }, { 0, 0xa3, 16000, 20000, 16800, 22600 },
+	{ 0, 0xb5, 16000, 20000, 16800, 22600 }, { 0, 0xa8, -20800, -60000, -19200, -55600 },
+	{ 0, 0xa8, -16000, -59200, -14700, -58000 }, { 3, 0, -20500, 86000, -15000, 92500 },
+	{ 3, 0, -20000, 40000, -4000, 57000 }, { 3, 0, -100000, 60000, -80000, 100000 },
+	{ 16, 0xc8, -63500, 103300, -61500, 104700 }, { 16, 0xcc, 58000, -59800, 58800, -56000 },
+};
+typedef struct { float v[4]; } Box;
+static Box s_box[4];                      // this frame's (0x1f7f920, count 0x1f7f9e4)
+static int s_nbox;
+static bool s_james_boxed;
+
+static void boxes_update(const EnPlayer* p)
 {
-	float ax = e->x + sinf(a) * len, az = e->z + cosf(a) * len;
-	float cx = ax, cz = az;
-	col_clamp_ray(s_col, e->x, e->z, &cx, &cz, e->y - 300.0f);
-	return (cx - ax) * (cx - ax) + (cz - az) * (cz - az) <= 30.0f * 30.0f;
+	int area = ev_glb_crd(), room = bgm_room_id(area, p->x, p->z);
+	s_nbox = 0, s_james_boxed = false;
+	for (u32 i = 0; i < sizeof s_boxes / sizeof *s_boxes; i++) {
+		if (s_boxes[i].area == 3 ? area != 3 : area == 3 || s_boxes[i].room != room || (s_boxes[i].area && s_boxes[i].area != area))
+			continue;
+		s_box[s_nbox++] = (Box){ { s_boxes[i].x0, s_boxes[i].z0, s_boxes[i].x1, s_boxes[i].z1 } };
+		if (p->x >= s_boxes[i].x0 && p->x <= s_boxes[i].x1 && p->z >= s_boxes[i].z0 && p->z <= s_boxes[i].z1)
+			s_james_boxed = true;
+	}
+}
+
+// 0x4a9a50 / 0x4a84b0: cuts the way from (x, z) to (*tx, *tz) at the first side of a rectangle grown by size.
+static bool box_clip(float x, float z, float* tx, float* tz, float size)
+{
+	bool cut = false;
+	for (int i = 0; i < s_nbox; i++) {
+		float lo[2] = { s_box[i].v[0] - size, s_box[i].v[1] - size }, hi[2] = { s_box[i].v[2] + size, s_box[i].v[3] + size };
+		float p[2] = { x, z }, q[2] = { *tx, *tz };
+		if ((p[0] <= lo[0] && q[0] <= lo[0]) || (p[0] >= hi[0] && q[0] >= hi[0]) ||
+		    (p[1] <= lo[1] && q[1] <= lo[1]) || (p[1] >= hi[1] && q[1] >= hi[1]))
+			continue;
+		for (int k = 0; k < 4; k++) {                  // x low, x high, z low, z high
+			int a = k >> 1, o = 1 - a;
+			float side = k & 1 ? hi[a] : lo[a], d = q[a] - p[a];
+			if ((k & 1 ? p[a] <= hi[a] - 2.0f * size : p[a] >= lo[a] + 2.0f * size) || d == 0.0f)
+				continue;
+			float at = (side - p[a]) / d * (q[o] - p[o]) + p[o];
+			if (at < lo[o] || at > hi[o] || (side - p[a]) / d < 0.0f)
+				continue;                      // (the port's: not a side behind it)
+			q[a] = side, q[o] = at;
+			cut = true;
+		}
+		*tx = q[0], *tz = q[1];
+	}
+	return cut;
+}
+
+static bool push_column(const Enemy* e, float* r, int* weight);
+
+// 0x4aa800 / 0x4aa490: looks from the body to (tx, tz), 50 above its feet (50 below for one that hangs): the
+// distance to what stands in the way, a rectangle, a wall, a pole or another enemy; the way's length, negative,
+// when it is clear. James and Maria do not count (kinds under 0x12f).
+static float path_probe(const Enemy* e, float tx, float tz)
+{
+	float y = e->kind == EN_KIND_ARM ? e->y + 50.0f : e->y - 50.0f;
+	bool boxed = box_clip(e->x, e->z, &tx, &tz, e->size);
+	float dx = tx - e->x, dz = tz - e->z, len = hypotf(dx, dz), best = 2.0f;
+	if (len < 1.0f)
+		return boxed ? len : -len;
+	if (s_col) {
+		int wall;
+		float t = col_ray(s_col, e->x, e->z, tx, tz, y, -1, &wall);
+		if (t >= 0.0f)
+			best = t;
+	}
+	for (int i = 0; i < ENEMY_MAX; i++) {
+		const Enemy* o = &s_en[i];
+		float r;
+		if (o == e || !push_column(o, &r, NULL) || y > o->y || y < o->y - o->tall)
+			continue;
+		float ox = e->x - o->x, oz = e->z - o->z, b = (ox * dx + oz * dz) / (len * len), q = (ox * ox + oz * oz - r * r) / (len * len);
+		float disc = b * b - q;
+		if (q >= 0.0f && b < 0.0f && disc >= 0.0f && -b - sqrtf(disc) < best)
+			best = -b - sqrtf(disc);
+	}
+	return best <= 1.0f ? best * len : boxed ? len : -len;
+}
+
+static float path_try(const Enemy* e, float a, float len)
+{
+	return path_probe(e, e->x + sinf(a) * len, e->z + cosf(a) * len);
+}
+
+// enSetPath 0x4aa960: straight for the target when the whole way there is clear. When something is in the way it
+// looks 50 units past that distance along other headings, one step of the search a frame: 15 degrees (0x6b34ec) to
+// either side of the target, then from where the body heads, then 30 .. 75 to either side, keeping the side that
+// reaches further, and about turn when none is clear. A clear one found from the body's own heading is kept for
+// the kind's time (the table at 0x4aa980: ticks). Returns true while the target itself is out of reach.
+static float path_time(const Enemy* e)
+{
+	switch (e->kind) {
+	case EN_KIND_SCU: return 30.0f;
+	case EN_KIND_MKN: return 20.0f;
+	case EN_KIND_RED: return 20.0f;
+	case EN_KIND_ONI: return 20.0f;
+	case EN_KIND_NSE: return 15.0f;
+	case EN_KIND_EDI: return 15.0f;
+	case EN_KIND_BOS: return 12.0f;
+	case EN_KIND_IKE: return 12.0f;
+	case EN_KIND_PAP: return 30.0f;
+	case EN_KIND_ARM: return 12.0f;
+	default: return 0.0f;
+	}
 }
 
 static bool steer(Enemy* e, float tx, float tz)
 {
-	float direct = dir_to(e->x, e->z, tx, tz);
-	e->mark_angle = direct;
-	if (!s_col)
-		return false;
-	float len = fminf(hypotf(tx - e->x, tz - e->z), 500.0f);
-	if (len < 60.0f || ray_clear(e, direct, len)) {
-		e->detour_t = 0.0f;
+	const float step = 0.2617994f;
+	float dir = dir_to(e->x, e->z, tx, tz), d = path_probe(e, tx, tz);
+	if (d < 0.0f) {
+		e->path_try = e->path_flip = 0;
+		e->path_wait = 0.0f;
+		e->path_dist = -d;
+		e->mark_angle = dir;
 		return false;
 	}
-	if (e->detour_t > 0.0f && ray_clear(e, e->detour, 400.0f)) {
-		e->detour_t -= s_dt;            // seconds (it took 1/30 a call, which halved it at 60 fps)
-		e->mark_angle = e->detour;
+	if (e->path_wait > 0.0f) {
+		e->path_wait -= s_dt * 60.0f;
 		return true;
 	}
-	float pick = wrap(direct + PI);
-	for (int k = 1; k <= 5; k++) {
-		float a = wrap(direct + k * 0.2617994f), b = wrap(direct - k * 0.2617994f);
-		bool ca = ray_clear(e, a, 400.0f), cb = ray_clear(e, b, 400.0f);
-		if (ca && cb) {
-			pick = fabsf(wrap(a - e->path_angle)) <= fabsf(wrap(b - e->path_angle)) ? a : b;
-			break;
+	float len = d + 50.0f, mark = e->mark_angle;
+	e->path_dist = d;
+	if (e->path_try == -1) {
+		if (fabsf(wrap(mark - e->path_angle)) < step)
+			e->path_flip = 0, e->path_try = 1;
+	} else if (e->path_try == 0) {
+		float a = path_try(e, dir + step, len), b = path_try(e, dir - step, len);
+		e->path_try = 1;
+		if (a < 0.0f && b >= 0.0f) {
+			mark = dir + step;
+		} else if (a >= 0.0f && b < 0.0f) {
+			mark = dir - step;
+		} else if (a >= 0.0f && ++e->path_flip >= 3) {
+			e->path_try = -1;
+			mark = dir + PI;
+		} else {
+			e->path_try = 2;
+			mark = dir - 0.00175f;
 		}
-		if (ca || cb) {
-			pick = ca ? a : b;
-			break;
+	} else if (e->path_try == 1) {
+		float off = wrap(dir - e->path_angle), side = off < 0.0f ? -1.0f : 1.0f;
+		float at = fabsf(off) >= step ? e->path_angle + side * step : dir;
+		float a = path_try(e, at, len), b;
+		if (a < 0.0f) {
+			mark = at;
+			e->path_wait = path_time(e) * (0.5f + rnd());
+		} else if ((b = path_try(e, dir, len)) < 0.0f) {
+			mark = dir;
+			e->path_wait = path_time(e);
+		} else {
+			if (a < b)
+				at = dir;
+			if (path_try(e, e->path_angle - side * step, len) < 0.0f) {
+				mark = e->path_angle - side * step;
+				e->path_wait = path_time(e);
+			} else {
+				mark = at;
+				e->path_try = 2;
+			}
 		}
+	} else {
+		int n = e->path_try;
+		float a = path_try(e, dir + n * step, len), b = path_try(e, dir - n * step, len);
+		if (a >= 0.0f && b < 0.0f) {
+			mark = dir - n * step;
+			e->path_try = 1;
+		} else if (a >= 0.0f) {
+			mark = b < a ? dir + n * step : dir - n * step;
+			if (++n > 5) {
+				n = -1;
+				mark += PI;
+			}
+			e->path_try = (s8)n;
+		} else if (b >= 0.0f || n + 1 > 5) {
+			mark = dir + n * step;
+			e->path_try = 1;
+		} else {
+			mark = dir;
+			e->path_try = (s8)(n + 1);
+		}
+		// the port's: a clear one is kept as the others are. The PC takes it for one frame, and a body that has
+		// walls on its own side turns one way and back on every other frame
+		if (e->path_try == 1)
+			e->path_wait = path_time(e);
 	}
-	e->detour = pick;
-	e->detour_t = 0.5f + rnd() * 0.5f;
-	e->mark_angle = pick;
+	e->mark_angle = wrap(mark);
 	return true;
 }
 
@@ -1797,7 +1951,27 @@ static void move_exec(Enemy* e, float adv, float dt)
 	}
 	if (s_col && !(e->kind == EN_KIND_RED && e->mlv == RED_LEAVE && e->slv >= 6)) {
 		float ny;
-		col_push(s_col, &nx, &nz, e->y, e->tall, e->size);
+		if (e->kind == EN_KIND_PAP) {
+			col_push(s_col, &nx, &nz, e->y, e->tall, e->size);    // 0x4a9e60 leaves his kind out: walls of his own
+		} else {
+			// 0x4a9e60: only a wall ahead stops it, its size short of it along its way; nothing holds its
+			// sides, so a corner does not catch it. From behind its back to twice its size ahead:
+			box_clip(e->x, e->z, &nx, &nz, e->size);
+			float vx = nx - e->x, vz = nz - e->z, d = hypotf(vx, vz);
+			if (d < 1e-3f)
+				return;
+			float far = 2.0f * e->size + d, ux = vx / d, uz = vz / d, y = e->kind == EN_KIND_ARM ? e->y + 50.0f : e->y - 50.0f;
+			float bx = e->x - ux * far, bz = e->z - uz * far, ax = e->x + ux * far, az = e->z + uz * far;
+			int wall, back;
+			float t = col_ray(s_col, bx, bz, ax, az, y, -1, &wall);
+			if (t >= 0.0f && t * 2.0f * far < 3.0f * e->size + d) {
+				int skip = wall >= 0 && !col_wall(s_col, (u32)wall)->one_sided ? wall : -1;
+				if (col_ray(s_col, ax, az, e->x, e->z, y, skip, &back) >= 0.0f)
+					return;                       // the back of another wall right behind it: stays
+				float off = far * e->size / (d + e->size) * 0.5f;
+				nx = bx + ux * (t * 2.0f * far - off), nz = bz + uz * (t * 2.0f * far - off);
+			}
+		}
 		if (col_floor(s_col, nx, nz, e->y, 200.0f, &ny)) {
 			e->x = nx, e->z = nz, e->y = ny;
 		}
@@ -2617,7 +2791,7 @@ static int tyu_sense(const Enemy* e, const EnPlayer* p)
 	float a = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw));
 	if (e->p_dist < 150.0f && a < 1.0471976f)
 		return 2;
-	return e->p_dist <= chase[s_diff] ? 1 : 0;
+	return !s_james_boxed && e->p_dist <= chase[s_diff] ? 1 : 0;
 }
 
 static void tyu_move(Enemy* e, float speed, float dt)
@@ -2704,11 +2878,12 @@ static void tyu_flee(Enemy* e, const EnPlayer* p, float dt)
 		e->slv = 1;
 	}
 	float a = dir_to(e->x, e->z, p->x, p->z) + PI / 2.0f;
-	if (steer(e, e->x + sinf(a) * 500.0f, e->z + cosf(a) * 500.0f)) {
-		go_raw(e, TYU_WANDER);          // cornered (path blocked within 250)
+	bool blocked = steer(e, e->x + sinf(a) * 500.0f, e->z + cosf(a) * 500.0f);
+	tyu_move(e, tyu_speed(), dt);
+	if (blocked && e->path_dist < 250.0f) {         // cornered. Until 2026-12-23 anything within 500 of it did, and it bit again
+		go_raw(e, TYU_WANDER);
 		return;
 	}
-	tyu_move(e, tyu_speed(), dt);
 	if (tyu_under_foot(e)) {
 		e->vx = e->vz = 0.0f;
 		go_raw(e, TYU_WANDER);
@@ -4319,11 +4494,8 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 		if (e->slv == 0) { anim_set(e, 1); e->path_angle = e->yaw; e->slv = 1; }
 		int s = oni_sense(e, p);
 		if (e->mlv == ONI_WANDER) {
-			if (hypotf(e->tx - e->x, e->tz - e->z) < 600.0f || e->tx == 0.0f) {
-				float a = e->yaw + (rnd() - 0.5f) * (PI / 2.0f);
-				e->tx = e->x + sinf(a) * 1500.0f, e->tz = e->z + cosf(a) * 1500.0f;
-			}
-			walk_to(e, e->tx, e->tz, oni_turn(), dt);
+			// 0x4bce90: always for the point 1500 ahead of him
+			walk_to(e, e->x + sinf(e->yaw) * 1500.0f, e->z + cosf(e->yaw) * 1500.0f, oni_turn(), dt);
 			e->rate = oni_walk_rate(e);
 			if (s == 1) go_raw(e, ONI_CHASE);
 		} else {
@@ -5175,7 +5347,7 @@ static void arm_turn(Enemy* e, const EnPlayer* p, float dt)
 		if (strike) play_at(e, 12252 + (int)(rnd() * 1.99f));
 	}
 	float yaw = wrap(e->yaw + (float)e->ival2 * 0.05236f * dt * 60.0f);
-	if (s_col && !ray_clear(e, yaw, 500.0f))
+	if (s_col && path_try(e, yaw, 500.0f) >= 0.0f)
 		yaw = e->yaw;
 	e->yaw = e->path_angle = e->mark_angle = yaw;
 	e->rate = arm_rate(e);
@@ -6815,6 +6987,7 @@ void enemy_update(const EnPlayer* p, float dt)
 {
 	s_dt = dt;
 	s_px = p->x, s_pz = p->z;
+	boxes_update(p);
 	{   // where Maria's push column starts (enemy_push_apart), as the enemies' below
 		float x, y, z, r;
 		s_mwas_ok = maria_column(&x, &y, &z, &r);

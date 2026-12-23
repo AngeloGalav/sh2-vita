@@ -95,7 +95,9 @@ typedef struct {
 	float speed_mul, speed_goal;   // nurse walk speed factor and its target (EnLOCAL +0xa8 / +0xac)
 	s8 amb;                  // Lying Figure ambush spot (index into the glb's ambush_apart list), -1 none
 	u8 amb_n;                // stand loops waited there (EnLOCAL +10)
-	float detour, detour_t;  // enSetPath: the heading round an obstacle and how long to keep it
+	float path_dist;         // enSetPath: how far the obstacle ahead is, or the clear way (EnLOCAL +0x2c)
+	float path_wait;         // ticks a clear detour is kept before looking again (+0x32)
+	s8 path_try, path_flip;  // its search: which headings are next, and how often both sides failed (+0x30, +0x31)
 	int ival, ival2, ival3, ival4;   // per kind (oni: route point, partner slot, catch-up stage)
 	int timer2;              // a second timer (the oni's stun)
 	float aux[4], aux2, aux3;   // per kind (Mary: the moths, her speed and climb)
