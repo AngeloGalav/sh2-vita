@@ -536,6 +536,12 @@ static const EvFix EE_FIXES[] = {
 
 static void apply_ee_fixes(void)
 {
+	// The door from Mary's room to the cemetery (stage 48 to 4) leads to (0, 0), where the converter's floor search
+	// takes a tile beside the PC's: the town's cb03 in packs up to 0.4, so Leave's last scene played over the
+	// town. 0x494ef0 looks stage group 1 up in the forest's table alone (0x88e568): cell 0x210 there is ca10.
+	for (u32 i = 0; i < s_nev; i++)
+		if (s_ev[i].dest_stage == 4 && s_ev[i].dest_pos[0] == 0.0f && s_ev[i].dest_pos[2] == 0.0f)
+			memcpy(s_ev[i].dest_map, "ca10\0\0\0", 8);
 	for (u32 i = 0; i < sizeof EE_FIXES / sizeof EE_FIXES[0]; i++) {
 		const EvFix* f = &EE_FIXES[i];
 		if (f->stage != s_stage || f->index >= s_nev)

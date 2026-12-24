@@ -75,7 +75,7 @@ ROOM_TABLE = {
 }
 
 GLB_AREAS = {
-    1: ['ca', 'cb', 'cc'],      # forest (room 3)
+    1: ['ca'],                  # forest (room 3); 0x494ef0 has the forest's table alone for it
     2: ['ca', 'cb', 'cc'],      # town east (room 4, room 7 = cells 0x26b..0x2ac)
     3: ['ca', 'cb', 'cc'],      # town west (room 8)
     4: ['cd'],                  # lake (room 0xe)
