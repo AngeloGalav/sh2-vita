@@ -2,6 +2,7 @@
 #include "controls.h"
 #include "events.h"
 #include "font.h"
+#include "scenetest.h"
 #include "sfx.h"
 #include <stddef.h>
 #include <stdio.h>
@@ -9,7 +10,7 @@
 #include <string.h>
 
 enum { TAB_CONTROLS, TAB_GAME, TAB_DISPLAY, TAB_SOUND, TAB_SYSTEM, TAB_DEBUG, TAB_N };
-enum { PG_TABS, PG_BRIGHT, PG_BUTTONS };   // the tabs, or the screen a row opens
+enum { PG_TABS, PG_BRIGHT, PG_BUTTONS, PG_SCENES };   // the tabs, or the screen a row opens
 enum { ST_OFF, ST_MENU, ST_ASK };
 enum { K_LIST, K_BAR, K_PAGE, K_TIMES };
 
@@ -25,13 +26,13 @@ typedef struct {
 	const char* const* texts;        // the port's names of the values
 	int (*get)(const Options*);
 	void (*set)(Options*, int);
-	int page;                        // K_PAGE: PG_BRIGHT or PG_BUTTONS
+	int page;                        // K_PAGE: the PG_* it opens
 	const char* what;                // what the setting does
 	bool (*dim)(const Options*);     // another setting overrides it now
 	bool (*shown)(void);
 } Setting;
 
-#define MAX_ROWS 10
+#define MAX_ROWS 16
 
 static Options* s_live;
 static Options s_old;            // as they were when the screen opened
@@ -200,6 +201,7 @@ static int heavy_get(const Options* o) { return o->hold_stomp; }
 static void heavy_set(Options* o, int v) { o->hold_stomp = o->swap_attack = (u8)v; }
 
 static bool behind(const Options* o) { return o->camera == 1; }
+static bool from_title(void) { return s_host.title; }
 static bool cleared(void) { return s_host.cleared; }
 
 static const char* const VITA_RES[2] = { "960 x 544", "720 x 416" };
@@ -282,6 +284,8 @@ static const Setting SETTINGS[] = {
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Filters", AT(filters), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "The blur in some scenes." },
 	// Debug (the port's own): debug.txt's switches from the menu, for player reports
+	{ .tab = TAB_DEBUG, .kind = K_PAGE, .label = -1, .name = "Cutscenes", .page = PG_SCENES, .shown = from_title,
+	  .what = "Play any in-engine scene; saves are safe." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Debug HUD", AT(dbg_hud), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Frame time and test readouts on screen." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Performance Log", AT(dbg_perflog), .hi = 1, .texts = OFF_ON_TEXT,
@@ -432,6 +436,13 @@ bool optmenu_noise_focus(void)
 	return s_state == ST_MENU && s_page == PG_TABS && s_sel < s_n && s_rows[s_sel]->get == noise_get;
 }
 
+void optmenu_open_scenes(Options* live, const OptHost* host)
+{
+	optmenu_open(live, host);
+	go_tab(TAB_DEBUG);
+	s_page = PG_SCENES;
+}
+
 static void close_screen(void)
 {
 	s_state = ST_OFF;
@@ -501,6 +512,17 @@ bool optmenu_update(u32 down)
 		if (!controls_menu_update(down))
 			go_tab(s_tab);
 		return true;
+	}
+	if (s_page == PG_SCENES) {
+		int r = scenetest_update(down);
+		if (r == SCT_BACK)
+			go_tab(s_tab);
+		if (r != SCT_PLAY)
+			return true;
+		if (memcmp(s_live, &s_old, sizeof s_old) && s_host.save)   // a scene to look at with them: kept
+			s_host.save(s_live);
+		close_screen();
+		return false;
 	}
 	if (s_page == PG_BRIGHT) {
 		// 0x466c30: left and right from 0 to 7, back to the tab with either button
@@ -706,6 +728,10 @@ static void draw_pc(void)
 	if (s_page == PG_BUTTONS) {
 		title("Buttons");
 		controls_menu_draw_pc();
+		return;
+	}
+	if (s_page == PG_SCENES) {
+		scenetest_draw(s_draw);
 		return;
 	}
 	title(TABS[s_tab]);

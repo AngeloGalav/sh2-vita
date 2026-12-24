@@ -28,6 +28,7 @@
 #include "font.h"
 #include "clearsave.h"
 #include "savescreen.h"
+#include "scenetest.h"
 #include "nodata.h"
 #include "noise.h"
 #include "blood.h"
@@ -1009,7 +1010,7 @@ static void inventory_use(int item, int mark0, int mark1)
 // The PC's item screen (itemmenu.c): what it asks of the rest of the game
 static void open_map(void);
 static void open_memos(void);
-static void options_open(void);
+static void options_open(bool scenes);
 static bool s_paused, s_flash_on;
 static int s_inv_last;
 
@@ -1068,7 +1069,7 @@ static void im_reload(int it) { combat_reload_item(it); }
 static void im_options(void)         // comes back to the pause menu, as its Options row does
 {
 	s_paused = true;
-	options_open();
+	options_open(false);
 }
 static void im_memos(void)
 {
@@ -1241,24 +1242,30 @@ static FILE* slot_open(int slot, const char* mode)
 	slot_path(slot, path, sizeof path);
 	return sys_open(path, mode);
 }
+// The game as it stands now
+static void save_fill(SaveFile* sv)
+{
+	memset(sv, 0, sizeof *sv);
+	memcpy(sv->magic, "SH3S", 4);
+	sv->version = 7;
+	sv->place = s_save_place >= 0 ? (u8)s_save_place : 0xff;
+	sv->stage = ev_stage();
+	snprintf(sv->map, sizeof sv->map, "%s", s_nrooms ? s_rooms[s_room] : "");
+	sv->pos[0] = s_px, sv->pos[1] = s_py, sv->pos[2] = s_pz, sv->yaw = s_yaw;
+	ev_state_get(sv->events);
+	prog_state_get(sv->prog);
+	prog_boat_get(sv->boat);
+	enemy_killed_get(sv->killed);
+	sv->hp = combat_hp();
+	sv->radio = (u8)(0x80 | (radio_on() ? 0x10 : 0) | (radio_volume() & 15));
+	sv->weapon = combat_weapon_item() ? (u8)combat_weapon_item() : 0xff;
+}
+
 static bool save_game(void)
 {
 	prog_stat_save();                // the results screen's save count
 	static SaveFile sv;
-	memset(&sv, 0, sizeof sv);
-	memcpy(sv.magic, "SH3S", 4);
-	sv.version = 7;
-	sv.place = s_save_place >= 0 ? (u8)s_save_place : 0xff;
-	sv.stage = ev_stage();
-	snprintf(sv.map, sizeof sv.map, "%s", s_nrooms ? s_rooms[s_room] : "");
-	sv.pos[0] = s_px, sv.pos[1] = s_py, sv.pos[2] = s_pz, sv.yaw = s_yaw;
-	ev_state_get(sv.events);
-	prog_state_get(sv.prog);
-	prog_boat_get(sv.boat);
-	enemy_killed_get(sv.killed);
-	sv.hp = combat_hp();
-	sv.radio = (u8)(0x80 | (radio_on() ? 0x10 : 0) | (radio_volume() & 15));
-	sv.weapon = combat_weapon_item() ? (u8)combat_weapon_item() : 0xff;
+	save_fill(&sv);
 	FILE* f = slot_open(s_slot, "wb");
 	if (!f)
 		return false;
@@ -1421,8 +1428,22 @@ static bool s_start_black;
 static float s_start_black_t;
 static u32 s_start_black_plays;      // movie_plays() when it began: the movie runs in its own loop
 
+// The cutscene test (scene_test_play): its row, -1 none; the frames the room gets before the scene, black;
+// and that it is over
+#define SCENE_TEST_WAIT 20
+static int s_scene_test = -1, s_scene_wait;
+static bool s_scene_done;
+
 static void fade_update(float dt)
 {
+	if (s_scene_test >= 0 && s_scene_wait > 0) {
+		s_fade = 1.0f;
+		if (s_arrival)
+			s_arrival_t += dt;
+		else
+			s_scene_wait--;
+		return;
+	}
 	if (s_start_black) {
 		s_start_black_t += dt;
 		// with no movie coming (a test's start, a stage with none) it lets go by itself
@@ -3732,8 +3753,39 @@ static bool demo_preroll(int id)
 	return true;
 }
 
+// debug.txt "scenelog 1": the game's state at every request, to scenelog.txt, from which
+// tools/scene_table.py makes the cutscene test's table (scenetest.c)
+static bool s_scenelog;
+static void scenelog(int id)
+{
+	static int last;
+	static SaveFile sv;
+	if (!s_scenelog || id == last)
+		return;
+	last = id;
+	FILE* f = sys_open(PACK_DIR "/scenelog.txt", "a");
+	if (!f)
+		return;
+	ProgPlace at;
+	prog_place_get(&at);
+	save_fill(&sv);
+	fprintf(f, "%d %d %d %d %d %d %d %d %d %d %d %d %s %.1f %.1f %.1f %.4f ", id, (int)sv.stage, at.no, at.flag, at.step,
+	        at.work[0], at.work[1], at.work[2], at.work[3], ev_glb_crd(), s_flash_on, sv.weapon, sv.map, sv.pos[0],
+	        sv.pos[1], sv.pos[2], sv.yaw);
+	for (size_t i = 0; i < sizeof sv.prog; i++)
+		fprintf(f, "%02x", sv.prog[i]);
+	fputc(' ', f);
+	for (size_t i = 0; i < sizeof sv.events; i++)
+		fprintf(f, "%02x", sv.events[i]);
+	fputc('\n', f);
+	fclose(f);
+}
+
 static bool host_demo(int id)
 {
+	scenelog(id);
+	if (s_scene_test >= 0 && s_scene_wait > 0)
+		return false;
 	if (s_demo_req == id) {
 		if (demo_held()) {               // its last picture stays, the program goes on (p_demo_hold)
 			s_demo_req = 0;
@@ -3750,7 +3802,11 @@ static bool host_demo(int id)
 	// a scene opens out of black, a movie out of the room's last picture (movie.c's own fade)
 	// (one that follows another's last picture cuts straight to its own, as the PC does)
 	bool cut = demo_held();
-	if (!cut && !strstr(name, ".sfd") && !demo_preroll(id))
+	// the cutscene test's is black already
+	bool black = s_scene_test >= 0 && s_fade >= 1.0f;
+	if (black)
+		s_fade = 0.0f;
+	if (!cut && !black && !strstr(name, ".sfd") && !demo_preroll(id))
 		return false;
 	for (const char* sfd; (sfd = strstr(name, ".sfd")) != NULL; name = sfd + 4) {
 		const char* start = sfd;
@@ -3780,6 +3836,7 @@ static void demo_finish(void)
 	s_demo_over = s_demo_req != 0;
 	s_gamecam_reset = true;
 	s_fade = 1.0f;               // the scene closed on black
+	s_scene_done = true;
 }
 
 static void host_save_menu(void)
@@ -4054,12 +4111,72 @@ static void opt_keep(const Options* o)
 	opt_save(&s_opt, OPTIONS_PATH);
 }
 
-static void options_open(void)
+static void options_open(bool scenes)
 {
 	u8 clear[3];
 	prog_clear_get(clear);
-	OptHost host = { opt_changed, opt_keep, clear[2] != 0 };   // 0x1dbeb85: games cleared
-	optmenu_open(&s_opt, &host);
+	OptHost host = { opt_changed, opt_keep, clear[2] != 0, s_state == ST_TITLE };   // 0x1dbeb85: games cleared
+	if (scenes)
+		optmenu_open_scenes(&s_opt, &host);
+	else
+		optmenu_open(&s_opt, &host);
+}
+
+// The cutscene test (scenetest.h): the game as a playthrough had it where the scene's program asks for it,
+// that program taken up at that step. Its end, or SELECT, goes back to the list.
+static void scene_test_play(int i, bool movies)
+{
+	const SceneTest* t = scenetest_row(i);
+	if (!t)
+		return;
+	perf_event("scene", "test %d: %s, stage %d %s", i, t->name, t->at.stage, t->map);
+	prog_abort();
+	radio_reset(10);
+	boat_reset();
+	ev_reset();
+	if (t->at.stage >= 53)
+		prog_new_game_wish(s_riddle, s_action);
+	else
+		prog_new_game(s_riddle, s_action);
+	enemy_set_difficulty(prog_action_level());
+	combat_reset();
+	static u8 state[EV_STATE_SIZE];
+	scenetest_state(i, state);
+	ev_state_set(state);
+	enemy_killed_reset();
+	combat_restore_weapon(t->weapon == 0xff ? 0 : t->weapon);
+	memset(&s_warp, 0, sizeof s_warp);
+	s_warp.kind = EV_WARP;
+	s_warp.stage = t->at.stage;
+	memcpy(s_warp.map, t->map, sizeof s_warp.map);
+	memcpy(s_warp.pos, t->pos, sizeof s_warp.pos);
+	s_warp.facing = t->yaw;
+	apply_warp();
+	ev_set_glb_crd(t->glb);
+	s_cam.mode = CAM_PLAYER;
+	s_state = ST_GAME;
+	s_fade = 1.0f, s_fade_target = 0.0f;
+	s_flash_on = true;
+	s_demo_req = 0, s_demo_over = false;
+	s_scene_test = i, s_scene_wait = SCENE_TEST_WAIT, s_scene_done = false;
+	movie_skip_all(!movies);
+	if (!prog_start_at(&t->at))
+		s_scene_done = true;
+}
+
+static float s_over_t;               // below: into the game over's fade
+static void scene_test_over(void)
+{
+	perf_event("scene", "test %d over", s_scene_test);
+	s_scene_test = -1;
+	movie_skip_all(playtest_active());
+	demo_end();
+	s_demo_req = 0, s_demo_over = false;
+	s_scene_fade = s_over_t = 0.0f;
+	s_game_end = -1;
+	s_warp_pending = s_arrival = s_save_prompt = s_save_after_msg = false;
+	enter_title();
+	options_open(true);
 }
 
 // The title entry being started (0 new game, 1 Born From a Wish, 2 continue) while the title fades
@@ -4135,6 +4252,10 @@ static bool title_update(u32 down, float dt)
 	}
 	if (optmenu_active()) {
 		optmenu_update(down);
+		bool movies;
+		int scene = scenetest_take(&movies);
+		if (scene >= 0)
+			scene_test_play(scene, movies);
 		return true;
 	}
 	// the first run (setup.c): once the start-up screens are over, before the title menu
@@ -4170,7 +4291,7 @@ static bool title_update(u32 down, float dt)
 		break;
 	case TM_OPTIONS:
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
-		options_open();
+		options_open(false);
 		break;
 	case TM_MOVIE:
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
@@ -4317,7 +4438,7 @@ static bool pause_update(u32 down)
 		break;
 	case PM_OPTIONS:
 		pausemenu_close();
-		options_open();
+		options_open(false);
 		break;
 	case PM_QUIT:
 		pause_close();
@@ -4573,6 +4694,7 @@ static bool s_debug_newgame;
 static u32 s_debug_die;              // debug.txt "die N" / "hurt N P": a blow at frame N (tests)
 static u32 s_stalltest;              // debug.txt "stalltest N": the main loop held 5 s at frame N (perf_watchdog_start)
 static int s_debug_die_pct = 300;    // of his health
+static int s_debug_scene = -1;       // debug.txt "scenetest N"
 static int s_debug_weapon;           // debug.txt "weapon <item>": equipped on the first free frame
 static u32 s_dump_frames[8];
 static int s_ndump;
@@ -5224,12 +5346,14 @@ int main(void)
 			if (!strcmp(key, "riddle")) s_riddle = val;
 			if (!strcmp(key, "action")) s_action = val;
 			if (!strcmp(key, "stage")) s_spawn_stage = val;
+			if (!strcmp(key, "scenetest")) s_debug_scene = val;    // that row of the cutscene test at once
+			if (!strcmp(key, "scenelog")) s_scenelog = val != 0;
 			if (!strcmp(key, "movielog")) movie_debug(val != 0);   // log times
 		}
 		fclose(dbg);
 	}
 	bool test = s_logos_off || playtest_active() || s_autotest || s_spawn_map[0] || s_debug_demo[0] ||
-	            s_debug_movie[0] || s_debug_newgame;
+	            s_debug_movie[0] || s_debug_newgame || s_debug_scene >= 0;
 	if (s_opt.vita_cam != 2) {           // once: a build moved everyone to Behind
 		s_opt.vita_cam = 2;
 		s_opt.camera = 0;
@@ -5308,6 +5432,8 @@ int main(void)
 	}
 	if (s_debug_movie[0])
 		movie_play(s_debug_movie);
+	if (s_debug_scene >= 0)
+		scene_test_play(s_debug_scene, false);
 	if (s_debug_newgame && !s_spawn_map[0])
 		new_game();          // debug.txt "newgame 1": the full New Game path (movie, scene, prologue) without input
 
@@ -5435,6 +5561,12 @@ int main(void)
 			noise_draw_always();
 			gameover_draw_top(ui_draw);
 			gfx_end();
+			continue;
+		}
+		// the cutscene test: over with its scene (or with a program that never came to one), or on SELECT
+		if (s_scene_test >= 0 && s_state == ST_GAME &&
+		    (s_scene_done || (down & PAD_SELECT) || s_over_t > 0.0f || (!prog_running() && !demo_active()))) {
+			scene_test_over();
 			continue;
 		}
 		bool viewer = s_state == ST_VIEWER;

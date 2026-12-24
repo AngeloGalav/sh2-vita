@@ -449,6 +449,20 @@ void prog_start(int stage, int prog_no, int flag)
 	s_p.flag_set = true;
 }
 
+void prog_place_get(ProgPlace* out)
+{
+	*out = (ProgPlace){ s_p.stage, s_p.no, s_p.flag, s_p.step, { s_p.work[0], s_p.work[1], s_p.work[2], s_p.work[3] } };
+}
+
+bool prog_start_at(const ProgPlace* at)
+{
+	prog_start(at->stage, at->no, at->flag);
+	s_p.step = at->step;
+	s_p.locked = true;
+	memcpy(s_p.work, at->work, sizeof s_p.work);
+	return s_running;
+}
+
 static int s_demo_no;                // DAT_01f7d3c4 as the program set it this frame
 
 bool prog_running(void) { return s_running; }

@@ -74,6 +74,7 @@ typedef struct {
 	void (*apply)(const Options* o);   // after every change (and after No puts the old ones back)
 	void (*save)(const Options* o);    // when the settings are kept
 	bool cleared;                      // a game has been cleared: Bullet Adjust shows (0x1dbeb85)
+	bool title;                        // opened from the title: the Debug tab's Cutscenes shows (scenetest.h)
 } OptHost;
 
 void opt_defaults(Options* o);
@@ -81,6 +82,7 @@ void opt_load(Options* o, const char* path);    // options.txt; keys it lacks ke
 void opt_save(const Options* o, const char* path);
 
 void optmenu_open(Options* live, const OptHost* host);
+void optmenu_open_scenes(Options* live, const OptHost* host);   // on the cutscene test's list
 bool optmenu_active(void);
 bool optmenu_update(u32 down);           // true while it is open
 // The brightness screen is up: the caller draws the scene undimmed so the level can be judged.

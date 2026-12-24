@@ -3,6 +3,18 @@
 How to start the game in a particular state, on the console or in the PC build. The test
 suites built on these are in [TESTING.md](TESTING.md).
 
+## The cutscene list
+
+From the title: Options, Debug tab, Cutscenes. Every in-engine scene by chapter, 119 rows with the endings' and
+either-or variants (`scenetest.c`). Cross plays the row, Square plays it without the movies of its sequence, L and R change the
+chapter. The scene's own program runs from the step that asks for it, with the flags, items and place a
+playthrough had there, so its filters, music and messages come too. START skips it, SELECT goes back to the list
+at any time, and the list comes back at its end on the same row. Nothing is saved. Enemies killed on the way are
+not part of the state, and the weapon is mostly the plank. The row is not in the pause menu's Options.
+
+The rows' data (`scenetest_data.h`) is made by `tools/scene_table.py` from a playthrough with `scenelog 1`: make
+it again when a program's steps change.
+
 ## The debug file
 
 A text file at `ux0:data/sh2-vita/debug.txt` changes how the game starts, one setting per line. Delete
@@ -20,6 +32,8 @@ it to play normally.
 | `wish` | Born From a Wish flags (with `stage 53` for its spawn) |
 | `boat [x z yaw]` | start rowing on the lake (stage 38) at this place, e.g. `spawn cd01 -14970 3592 -98254 -90 2` with `boat -12338 -70000 0`; yaw in radians, default the PC's embark place (0x8cf698) |
 | `demo <name> <seconds>` | play a cutscene from this point |
+| `scenetest <row>` | play that row of the cutscene list (from 0), without its movies |
+| `scenelog 1` | write the game's state at every cutscene request to `scenelog.txt`, for `tools/scene_table.py` |
 | `movie <name>` | play a movie |
 | `newgame 1` | run New Game without pressing anything |
 | `results 1` / `itemget <id>` | open the results screen, after counting these item pickups |

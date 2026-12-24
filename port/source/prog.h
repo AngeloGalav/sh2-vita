@@ -195,6 +195,11 @@ void prog_start(int stage, int prog_no, int flag);
 void prog_scene_tick(int stage, float dt);   // a scene's frame: the stage's map part switches
 // 0x48c3a0: James takes the stage's pickup i, run as a program.
 void prog_start_pickup(int i);
+// Where the running program stands, and starting one there: the cutscene test (scenetest.h) takes a
+// program up at the step that asks for its scene.
+typedef struct { int stage, no, flag, step, work[4]; } ProgPlace;
+void prog_place_get(ProgPlace* out);
+bool prog_start_at(const ProgPlace* at);
 bool prog_running(void);
 // While the program runs and has James in event mode the player does not move.
 bool prog_player_locked(void);

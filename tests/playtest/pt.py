@@ -13,6 +13,7 @@
   --bin FILE     default .host/sh2
   --level R A [CLEAR]    riddle and action level (and clear data, "7 1 2") for chain and walk, with an --out
                  of their own
+  --debug LINE   one more line for debug.txt, e.g. "scenelog 1"
   --minutes N    the longest a script may take (10)
 
 Scripts are looked up in tests/playtest/scripts, else taken as paths. One passes when it reaches its end
@@ -60,7 +61,7 @@ def run(name, a, walk=False):
             shutil.copy(p, data)
     os.symlink(os.path.abspath(os.path.join(a.out, 'pt')), os.path.join(data, 'pt'))
     with open(os.path.join(data, 'debug.txt'), 'w') as f:
-        f.write('logos 0\nsetup 0\n' + text)
+        f.write('logos 0\nsetup 0\n' + (a.debug + '\n' if a.debug else '') + text)
     env = dict(os.environ, HOST_FRAMES='100000000', HOST_SHOTS='', HOST_SLEEP='300', LIBGL_ALWAYS_SOFTWARE='1',
                LP_NUM_THREADS='2')
     t0, ended = time.time(), False
@@ -108,6 +109,7 @@ def main():
     ap.add_argument('--out', default=os.path.join(ROOT, '.host', 'playtest'))
     ap.add_argument('--bin', default=os.path.join(ROOT, '.host', 'sh2'))
     ap.add_argument('--level', nargs='+')
+    ap.add_argument('--debug')
     ap.add_argument('--minutes', type=float, default=10)
     a = ap.parse_args()
     for d in ('logs', 'pt'):

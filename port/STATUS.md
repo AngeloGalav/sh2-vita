@@ -285,6 +285,7 @@ been looked at on the Vita yet, the PC build's playthrough, endings and picture 
 | Creepers: one test a bite, off until out of range | apartments, hospital | fa63e51 |
 | Enemies no longer stuck in corners | everywhere | f4ab559, 54cc11f |
 | The two Pyramid Heads work together | hotel | 54cc11f |
+| The cutscene list: Options, Debug, Cutscenes, from the title (not in the build of 54cc11f) | title screen | `scenetest.c` |
 | Leave's last scene is in the cemetery, no longer over the town (not in the build of 54cc11f) | the list, Endings, "Leave: the cemetery" | `events.c` |
 | English menu in the old lettering when the pack has none for the language | title screen | b482e9c |
 
@@ -297,6 +298,8 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
 - Leave's last scene (Laura and James in the cemetery) played over the town: the converter's floor search gave
   its door the town's cb03. It is ca10 now, the block 0x494ef0 finds there (`events.c` for existing packs, and
   `sh2rooms.py` searches the forest alone for group 1, no other door changes). Seen on the PC build. Not run on a console.
+- The cutscene list (`scenetest.c`, the port's own; DEBUGGING.md): all 119 rows play and come back to the list on
+  the PC build. Not run on a console.
 - The citro3d / libctru layer is gone (issue #15): `port/source/vita/` draws, sounds and reads natively. The
   same picture on the PC build (88 scenes, 122 frames: under 0.52 % of the pixels differ, but for the two
   saves below). Works on a console, but for the next line.
