@@ -1,6 +1,7 @@
 #pragma once
 #include "vita/gfx.h"
 #include "chr.h"
+#include "chrlight.h"
 
 // In-engine cutscenes (the PC's DramaDemo player, Event/demoview.c), from pack/demo/<key>.dem written
 // by tools/sh2conv/demos.py. See port/CUTSCENES.md.
@@ -41,9 +42,11 @@ bool demo_camera(Mat4* view, float* fovy, float eye[3], float* focus);
 // Enhanced Edition "ReduceCutsceneFOV" (default on): keep the 4:3 horizontal framing on the 5:3 screen.
 void demo_set_reduce_fov(bool on);
 
-// Lighting for demo_draw: the game's light environment (bound again afterwards), the ambient James
-// would get in this room and the brightness scale. Scenes with lights of their own add them on top.
-void demo_set_lighting(const float ambient[3], float bright);
+// The script's own lights at this frame, NULL when it has none on. Its parallel lights go into stage, over
+// the room's 1 and 2 (0x47b6c0).
+const SceneLights* demo_lights(StageLights* stage);
+// A character of the scene, not the James who carries the lamp, stands between a and b.
+bool demo_blocks_ray(const float a[3], const float b[3]);
 
 // Draws every visible character of the scene. The skinning program, projection and light
 // environment must be bound; uModelView / uBones are the skin shader's uniform locations.

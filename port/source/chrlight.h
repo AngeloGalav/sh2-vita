@@ -26,11 +26,21 @@ void chrlight_stage(const StageLights* l);
 // Before drawing characters: view matrix, the record Ambient (rgb), the flashlight level
 // (0x8a2ba8), the brightness factor and the flashlight.
 void chrlight_begin(const Mat4* view, const float ambient[3], float level, float bright, const ChrFlash* fl);
+// A cutscene script's own lights (demo.c), added to the room's: up to three points (0x47af00), and a spot that
+// takes the flashlight's place (0x47e100). Its parallel lights go in as the stage's (StageLights).
+typedef struct {
+	int n;
+	struct { float pos[3], col[3], start, end; } pt[3];
+	bool spot, on_james;                                    // on_james: it lights him too, his lamp does not
+	float spos[3], sdir[3], scol[3], sstart, send, scos;    // scos: the cosine of the half angle
+} SceneLights;
+// This frame's, NULL for none. dark: the room is.
+void chrlight_scene(const SceneLights* l, bool dark);
 // The light of a gunshot (combat_shot_light, 0 for none) and the way James faces, for the characters drawn
 // from the next chrlight_begin on.
 void chrlight_shot(float light, const float facing[3]);
-// Before each character's chr_draw: its root position. James does not light himself with his own
-// flashlight.
+// Before each character's chr_draw: its root position. James' own flashlight reaches
+// him as a weak light from the front only (0x508060).
 void chrlight_at(const float pos[3], bool james);
 // Port only (no PC counterpart): after chrlight_at, one more point light for that character, with
 // the PC's falloff from start to end.

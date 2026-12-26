@@ -285,6 +285,7 @@ been looked at on the Vita yet, the PC build's playthrough, endings and picture 
 | Creepers: one test a bite, off until out of range | apartments, hospital | fa63e51 |
 | Enemies no longer stuck in corners | everywhere | f4ab559, 54cc11f |
 | The two Pyramid Heads work together | hotel | 54cc11f |
+| The flashlight in cutscenes: halo on James' chest, characters lit by it (not in the build of 54cc11f) | the list: "Pyramid Head on the stairs", "Eddie again" | `chrlight.c`, `lensflare.c` |
 | The cutscene list: Options, Debug, Cutscenes, from the title (not in the build of 54cc11f) | title screen | `scenetest.c` |
 | Leave's last scene is in the cemetery, no longer over the town (not in the build of 54cc11f) | the list, Endings, "Leave: the cemetery" | `events.c` |
 | English menu in the old lettering when the pack has none for the language | title screen | b482e9c |
@@ -295,6 +296,10 @@ so a release needs a repack and has to say so.
 Next: the enemies not yet compared line by line with the PC (the Mandarin first), and `stageparts.c`'s traffic lights:
 their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would make the cycle 51.7 s. Not verified.
 
+- The flashlight looked off in cutscenes. The 26 scenes with lights of their own (Pyramid Head on the stairs) lit
+  their characters with those alone; now they come on top of the room's and the flashlight (0x508a90, 0x47e100).
+  The lamp's halo had been left out of scenes (0x5383a0 runs it), and James gets his lamp's own light from the front
+  (0x508060), in play too. Seen on the PC build. Not run on a console.
 - Leave's last scene (Laura and James in the cemetery) played over the town: the converter's floor search gave
   its door the town's cb03. It is ca10 now, the block 0x494ef0 finds there (`events.c` for existing packs, and
   `sh2rooms.py` searches the forest alone for group 1, no other door changes). Seen on the PC build. Not run on a console.
@@ -606,8 +611,8 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   `gero` apart. Subtitles only over the nine movies a story program hands a table (`movsubs.c`).
 - The hospital elevator's radio quiz plays as a voice track over the game view; the PC also turns the
   0x4a43 elevator hum down to 0.7 meanwhile (0x588e60 case 10).
-- Cutscenes (`demo.c`): scene light gains are a guess (colour x 0.5 x brightness) and scene lights don't
-  light the map; transparent cluster maps are not morphed; agl_himei is a best fit. Born From a Wish: 0x49fe30 is the
+- Flag 625 (set late in the hotel) turns James' flashlight off for good on the PC (0x48c840, 0x50a7d0); the port keeps it working.
+- Cutscenes (`demo.c`): what hides the lamp's halo is a ray, not the depth buffer; transparent cluster maps are not morphed; agl_himei is a best fit. Born From a Wish: 0x49fe30 is the
   subtitle manager's set (table, first message, voice), not a BGM change; Maria's voices 0xeaf1, 0xeaf2
   and 0xeaf3 (0x571860, 0x571880, 0x5718a0) now play with their subtitles (`prog_wish.c`). Not run on a
   console. Not ported: 0x571a30's stop of the voice in room 199 and the sound 0x3f4 around 0x5718a0's voice.

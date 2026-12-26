@@ -164,12 +164,12 @@ call it infinite) to the character point lights (FUN_0047ae60: position, colour,
 end), the second to the one spot (FUN_0047b040: direction from position to interest, decay, cone
 half angle as cosine) and the third to parallel lights 1 and 2 (FUN_0047b6c0, direction = -position).
 The character light list (0x508a90) puts the point lights in with a linear ramp, full up to the
-decay start and nothing from the end (0x50cff0). `demo.c` gives each lit scene its own PICA light
-environment: James' room ambient as before (with the Enhanced Edition reveal factor), plus up to six
-of the scene's lights as fragment lights with N.L, a distance LUT made from the same ramp and a soft
-spot LUT. The colours are taken at half (the scripts go up to 2.0). The PC's exact character shader
-gains were not traced, so this is a close look, not a match; the scene lights do not reach the map
-either (the PC also lets the parallel overrides and the spot change the map's lighting).
+decay start and nothing from the end (0x50cff0). `demo_lights` hands them over each frame and
+`chrlight.c` adds them to the room's as the PC does: up to three points after the record's, the
+parallels in place of the record's 1 and 2 (on the maps too), and the spot in place of James'
+flashlight (0x47e100, 0x47b100). A scene without a spot keeps the flashlight on everyone. James gets
+0.075 of his own lamp from the front (0x508060). The lamp's halo runs for a scene's James too
+(0x5383a0, `lensflare.c`).
 
 ## Voice and subtitles
 
@@ -294,7 +294,7 @@ How the converter finds things:
   the motion id dispatch and the .anm frame decoder, 30 frames a second on the scene clock, held for
   the voice stream and kept to it.
 - Faces: the cluster tracks and the models' clusters, morphed on the CPU each frame.
-- Scene lights as PICA fragment lights on the characters, over James' room ambient.
+- Scene lights on the characters with the room's and the flashlight (`chrlight.c`).
 - Sequences: chained scenes and movies, flag and stage choices, voice-and-subtitle tracks.
 - Born From a Wish's seven scenes with the DC models.
 - Characters drawn with the existing skinning path; models shared when two characters use the same
@@ -311,9 +311,8 @@ How the converter finds things:
 
 ## Open issues
 
-- Scene light gains are a guess (colour x 0.5 x brightness, diffuse N.L). The PC's character shader
-  is traced for play (`chrlight.c`), but scenes still use their own lights in `demo.c`, and the scene
-  lights do not change the map.
+- At most four point and spot lights reach a character (the PC's six), and what hides the lamp's halo is a ray
+  against the rooms and the other characters' joints, not the depth buffer.
 - A model shared by two characters of one scene would show the second one's face on both (the
   vertex buffer is morphed in place); no scene shares a model that has clusters.
 - The transparent cluster maps (a few vertices on some models) are not morphed.

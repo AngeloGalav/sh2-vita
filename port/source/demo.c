@@ -24,7 +24,6 @@
 
 #define DEMO_MAX_CHARS 8
 #define DEMO_MAX_LIGHTS 16           // piano_lau has 15 point lights and a spot
-#define SCENE_LIGHTS 6               // scene lights drawn with (gfx.h's GFX_LIGHTS at most)
 #define DEMO_FPS 30.0f
 #define FADE_SECONDS 0.35f
 #define SCREEN_SY 448.0f             // PS2 frame height, the unit of scr_z (gamecam.c)
@@ -1554,19 +1553,8 @@ static void morph_char(DemoChar* dc, float motion_frame)
 
 // ---------------------------------------------------------------- scene lights
 
-// The PC lights cutscene characters with the lights DdsPlay sets: point lights for characters
-// (0x47ae60, read by the character light list 0x508a90 through 0x47af00), one spot (0x47b040) and
-// overrides of parallel lights 1 and 2 (0x47b6c0). The port keeps James' room light as the ambient
-// and adds those (diffuse, N.L).
-static GfxLights s_lights;
-static float s_amb[3] = { 1.0f, 1.0f, 1.0f }, s_bright = 1.0f;
-
-void demo_set_lighting(const float ambient[3], float bright)
-{
-	memcpy(s_amb, ambient, sizeof s_amb);
-	s_bright = bright;
-}
-
+// The lights DdsPlay (0x4a0f30) sets every frame from the script: point lights for the characters (0x47ae60),
+// one spot (0x47b040) and the parallel lights 1 and 2 (0x47b6c0). chrlight.c adds them to the room's.
 static void light_lerp(SceneLight* o, const SceneLight* a, const SceneLight* b, float t)
 {
 	for (int k = 0; k < 3; k++) {
@@ -1581,47 +1569,48 @@ static void light_lerp(SceneLight* o, const SceneLight* a, const SceneLight* b, 
 	o->on = b->on;
 }
 
-// Sets up the scene's lights for this frame; false when it has none (James' lighting is used).
-static bool lights_frame(const Mat4* view, float t)
+const SceneLights* demo_lights(StageLights* stage)
 {
-	if (!S.n_lights)
-		return false;
-	s_lights.n = 0;
-	for (int i = 0; i < S.n_lights && i < DEMO_MAX_LIGHTS && s_lights.n < SCENE_LIGHTS; i++) {
+	static SceneLights o;
+	memset(&o, 0, sizeof o);
+	S.lights_used = 0;
+	if (!S.active)
+		return NULL;
+	float t = blend();
+	for (int i = 0; i < S.n_lights && i < DEMO_MAX_LIGHTS; i++) {
 		SceneLight l;
 		light_lerp(&l, &S.last.light[i], &S.next.light[i], t);
 		if (!l.on)
 			continue;
-		GfxLight* g = &s_lights.light[s_lights.n++];
-		memset(g, 0, sizeof *g);
-		float k = 0.5f * s_bright;               // the scripts' colours go up to 2
-		for (int c = 0; c < 3; c++)
-			g->col[c] = l.col[c] * k;
-		if (i >= S.n_point + S.n_spot) {          // parallel: the direction is -position
-			float n = sqrtf(l.pos[0] * l.pos[0] + l.pos[1] * l.pos[1] + l.pos[2] * l.pos[2]);
-			if (n < 1e-4f)
-				n = 1.0f;
-			Vec4 d = mat4_apply(view, vec4(l.pos[0] / n, l.pos[1] / n, l.pos[2] / n, 0.0f));
-			memcpy(g->pos, d.c, sizeof g->pos);
+		float st = l.decay[0], en = l.decay[1] > st + 1.0f ? l.decay[1] : st + 1.0f;
+		if (i < S.n_point) {
+			if (o.n == (int)(sizeof o.pt / sizeof *o.pt))      // 0x508a90 takes three
+				continue;
+			memcpy(o.pt[o.n].pos, l.pos, sizeof l.pos);
+			memcpy(o.pt[o.n].col, l.col, sizeof l.col);
+			o.pt[o.n].start = st, o.pt[o.n].end = en;
+			o.n++;
+		} else if (i < S.n_point + S.n_spot) {
+			float d[3] = { l.at[0] - l.pos[0], l.at[1] - l.pos[1], l.at[2] - l.pos[2] };
+			float n = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+			n = n < 1e-4f ? 1.0f : n;
+			o.spot = true, o.on_james = ev_flag(625);    // 0x508060: past 625 his lamp is dead
+			for (int k = 0; k < 3; k++)
+				o.spos[k] = l.pos[k], o.sdir[k] = d[k] / n, o.scol[k] = l.col[k];
+			o.sstart = st, o.send = en, o.scos = cosf(l.cone[0]);
 		} else {
-			Vec4 wp = vec4(l.pos[0] + S.h->add_x, l.pos[1], l.pos[2] + S.h->add_z, 1.0f);
-			Vec4 vp = mat4_apply(view, wp);
-			g->point = true;
-			memcpy(g->pos, vp.c, sizeof g->pos);
-			// 0x50cff0: full up to start, falling linearly to nothing at end
-			float st = l.decay[0], en = l.decay[1] > st + 1.0f ? l.decay[1] : st + 1.0f;
-			gfx_fall_linear(g, st, en);
-			if (i >= S.n_point) {
-				float dx = l.at[0] - l.pos[0], dy = l.at[1] - l.pos[1], dz = l.at[2] - l.pos[2];
-				Vec4 vd = mat4_apply(view, vec4(dx, dy, dz, 0.0f));
-				float cone = l.cone[0] > 0.05f ? l.cone[0] : 0.5f;
-				memcpy(g->dir, vd.c, sizeof g->dir);
-				g->spot = GFX_SPOT_SMOOTH, g->sa = cosf(cone), g->sb = cosf(cone * 0.7f);
-			}
+			int slot = i - S.n_point - S.n_spot + 1;     // the direction is -position
+			if (slot > 2)
+				continue;
+			float n = sqrtf(l.pos[0] * l.pos[0] + l.pos[1] * l.pos[1] + l.pos[2] * l.pos[2]);
+			n = n < 1e-4f ? 1.0f : n;
+			stage->set[slot] = true, stage->chars[slot] = false;
+			for (int k = 0; k < 3; k++)
+				stage->dir[slot][k] = -l.pos[k] / n, stage->col[slot][k] = l.col[k];
 		}
+		S.lights_used++;
 	}
-	S.lights_used = s_lights.n;
-	return true;
+	return S.lights_used ? &o : NULL;
 }
 
 // The scene's copy of the player: James (0x100..0x103), or Maria (0x106, hhh_mar) in Born From a
@@ -1833,7 +1822,6 @@ void demo_draw(const Mat4* view)
 	if (!S.active)
 		return;
 	float t = blend();
-	bool own = lights_frame(view, t);
 	for (int i = 0; i < S.n_chars; i++) {
 		DemoChar* dc = &S.chars[i];
 		// The PC draws every character of the scene for the whole scene: 0x49fb20 writes the show and
@@ -1868,15 +1856,9 @@ void demo_draw(const Mat4* view)
 		float mf = pose_char(dc);
 		morph_char(dc, mf);
 		float k = char_light(dc);
-		if (own) {
-			for (int c = 0; c < 3; c++)
-				s_lights.ambient[c] = s_amb[c] * k;
-			gfx_lights(&s_lights);
-		} else {
-			chrlight_at(p, player_kind(dc->rec->kind));
-			if (s_light_hook && k != 1.0f)
-				s_light_hook(k);
-		}
+		chrlight_at(p, player_kind(dc->rec->kind));
+		if (s_light_hook && k != 1.0f)
+			s_light_hook(k);
 		// James' parts: hhl and hhh James (0x102, 0x103) by 0x540d80, lll and hll James by the
 		// player's 0x52f6a0 in its event state. The port's scenes never show his weapon, and an
 		// unshown weapon leaves both hands open (right 3, left 14; hhh has no hands to swap, hhl no
@@ -1905,9 +1887,45 @@ void demo_draw(const Mat4* view)
 			chr_draw(dc->model);
 			chr_set_mirrored(false);
 		}
-		if (!own && s_light_hook && k != 1.0f)
+		if (s_light_hook && k != 1.0f)
 			s_light_hook(1.0f);
 	}
+}
+
+// The port's own: the PC reads the depth buffer round the lamp (0x511170). Every joint counts as a ball.
+bool demo_blocks_ray(const float a[3], const float b[3])
+{
+	if (!S.active)
+		return false;
+	float at[3], yaw, d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+	float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+	const Character* lamp = demo_lamp_james(at, &yaw);
+	for (int i = 0; i < S.n_chars; i++) {
+		const Character* c = S.chars[i].model;
+		if (!c || c == lamp || c->n_bones < 10)
+			continue;
+		float p[3];
+		char_place(i, blend(), p);
+		for (u32 j = 0; j < c->n_bones; j++) {
+			// the joint in the bind pose (inv_bind's origin), then posed, then turned by the scene's half circle
+			const Mtx34 *ib = &c->inv_bind[j], *sk = &c->skin[j];
+			float o[3], w[3];
+			for (int k = 0; k < 3; k++) {
+				float n = ib->m[0][k] * ib->m[0][k] + ib->m[1][k] * ib->m[1][k] + ib->m[2][k] * ib->m[2][k];
+				o[k] = n > 0.0f ? -(ib->m[0][k] * ib->m[0][3] + ib->m[1][k] * ib->m[1][3] + ib->m[2][k] * ib->m[2][3]) / n : 0.0f;
+			}
+			for (int k = 0; k < 3; k++)
+				w[k] = sk->m[k][0] * o[0] + sk->m[k][1] * o[1] + sk->m[k][2] * o[2] + sk->m[k][3];
+			float v[3] = { p[0] - w[0] - a[0], p[1] + w[1] - a[1], p[2] - w[2] - a[2] };
+			float t = dd > 0.0f ? (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd : 0.0f;
+			if (t <= 0.0f || t >= 1.0f)
+				continue;
+			float e[3] = { v[0] - t * d[0], v[1] - t * d[1], v[2] - t * d[2] };
+			if (e[0] * e[0] + e[1] * e[1] + e[2] * e[2] < 90.0f * 90.0f)
+				return true;
+		}
+	}
+	return false;
 }
 
 bool demo_has_kind(int kind)

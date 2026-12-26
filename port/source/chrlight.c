@@ -13,9 +13,8 @@
 // (c43 diffuse, c44 ambient), ambient 0x50d950, shader 0x8a2ed8.
 //
 // What the port leaves out: per-primitive material colours (90% of the PC's character materials
-// are diffuse 0.7 / ambient 0.3, which the port uses for all), James lighting himself with his own
-// flashlight (0x508060), the reflection light and the shadow lights, event and scene lights
-// (cutscenes have demo.c's own), and the light overrides (0x47adf0).
+// are diffuse 0.7 / ambient 0.3, which the port uses for all), the reflection light and the shadow
+// lights, and event lights.
 
 #define NSLOT 12
 #define CL_PAR 3                     // at most three parallels
@@ -53,6 +52,10 @@ static void falloff(Slot* s, float start, float end)
 	s->f_a = k, s->f_b = -(k * end);
 	s->f_rb = k * start, s->f_ra = -(k * start * end);
 }
+
+static const SceneLights* s_scene;
+static bool s_scene_dark;
+void chrlight_scene(const SceneLights* l, bool dark) { s_scene = l, s_scene_dark = dark; }
 
 static float clamp01(float x) { return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; }
 
@@ -305,15 +308,26 @@ void chrlight_at(const float pos[3], bool james)
 			g++;
 		}
 	}
+	const SceneLights* sc = s_scene;
 	bool lamp = L.flash.on && (!james || L.flash.room);
-	if (s_shot > 0.001f && g < CL_PAR && (james || !lamp)) {   // 0x63cfd0
+	bool own = james && L.flash.on && !L.flash.room && !(sc && sc->spot && sc->on_james);
+	if (own && g < CL_PAR) {
+		// 0x508060: James and what he holds get his lamp as a parallel light against its aim, 0.075 of its
+		// colour (0x6c0754) and 7 x a shot's; a scene's spot stands in for the lamp (0x47e100)
+		for (int k = 0; k < 3; k++) {
+			pdir[g][k] = sc && sc->spot ? -sc->sdir[k] : -L.flash.dir[k];
+			pcol[g][k] = (sc && sc->spot ? sc->scol[k] : 7.0f) * 0.075f + 7.0f * s_shot;
+		}
+		g++;
+	} else if (s_shot > 0.001f && g < CL_PAR && (james || !lamp)) {   // 0x63cfd0
 		float sg = james ? -1.0f : 1.0f;
 		pdir[g][0] = sg * s_shot_dir[0], pdir[g][1] = sg * s_shot_dir[1], pdir[g][2] = sg * s_shot_dir[2];
 		pcol[g][0] = pcol[g][1] = pcol[g][2] = 7.0f * s_shot;
 		g++;
 	}
 	// points and spots by influence (0x50c3d0 with the character radius 800, 0x50ce10)
-	Pick pick[NSLOT];
+	Pick pick[NSLOT + 3];
+	Slot spt[3];
 	int n = 0;
 	if (s_stage_lights && s_stage_lights->pt0_set && L.pt_count)
 		memcpy(L.s[L.pt_first].col, s_stage_lights->pt0, sizeof L.s[L.pt_first].col);
@@ -329,8 +343,33 @@ void chrlight_at(const float pos[3], bool james)
 		pick[n].influence = f * intensity(s->col);
 		n++;
 	}
+	for (int i = 0; sc && i < sc->n; i++) {       // 0x508a90's last loop: the scene's points after the room's
+		Slot* s = &spt[i];
+		memset(s, 0, sizeof *s);
+		s->kind = K_POINT;
+		memcpy(s->pos, sc->pt[i].pos, sizeof s->pos);
+		memcpy(s->col, sc->pt[i].col, sizeof s->col);
+		falloff(s, sc->pt[i].start, sc->pt[i].end);
+		float d[3] = { pos[0] - s->pos[0], pos[1] - s->pos[1], pos[2] - s->pos[2] };
+		float dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+		pick[n].s = s;
+		pick[n++].influence = clamp01((dist - 800.0f) * s->f_a + s->f_b) * intensity(s->col);
+	}
 	qsort(pick, n, sizeof pick[0], by_influence);
-	bool fl = L.flash.on && (!james || L.flash.room);   // a room's spot lights James (0x508060)
+	bool fl = lamp;                               // a room's spot lights James (0x508060)
+	Slot* fs = &L.fl;
+	Slot ss;
+	if (sc && sc->spot) {                         // 0x5083f0, 0x508690; James in the dark without his lamp
+		fl = !james || (s_scene_dark && !own);
+		memset(&ss, 0, sizeof ss);
+		ss.kind = K_SPOT;
+		memcpy(ss.pos, sc->spos, sizeof ss.pos);
+		memcpy(ss.dir, sc->sdir, sizeof ss.dir);
+		memcpy(ss.col, sc->scol, sizeof ss.col);
+		falloff(&ss, sc->sstart, sc->send);
+		ss.s_a = 1.0f, ss.s_b = sc->scos * -0.8f;    // 0x50d310
+		fs = &ss;
+	}
 	int room = CL_EXTRA - (fl ? 1 : 0);
 	Slot* ex[CL_EXTRA];
 	int e = 0;
@@ -344,7 +383,7 @@ void chrlight_at(const float pos[3], bool james)
 	for (int i = 0; i < e; i++)
 		add_extra(ex[i]);
 	if (fl)
-		add_extra(&L.fl);
+		add_extra(fs);
 	gfx_lights(&L.lights);
 	snprintf(L.status, sizeof L.status, "chr lights %d par %d extra amb %.2f %.2f %.2f", g, L.lights.n - g,
 	         L.amb[0], L.amb[1], L.amb[2]);

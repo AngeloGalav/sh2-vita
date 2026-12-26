@@ -1731,6 +1731,7 @@ static void env_clip(float* near, float* far)
 
 // Per frame: map light uniforms (world space), the flashlight from James' chest along his facing
 // (view space, only in dark rooms as on the PC), fog. Unlit viewer modes draw full bright.
+static const SceneLights* s_scene_lights;     // the running cutscene's own, or NULL
 static void stage_env_frame(const Mat4* view)
 {
 	static bool fogp_was;
@@ -1751,6 +1752,8 @@ static void stage_env_frame(const Mat4* view)
 		fog_set_color(s_env.fogp[0], s_env.fogp[1], s_env.fogp[2], s_env.fogp[3]);
 	fogp_was = s_stage_lights.fogp_set;
 	chrlight_stage(&s_stage_lights);
+	s_scene_lights = demo_lights(&s_stage_lights);
+	chrlight_scene(s_scene_lights, s_env.dark);
 }
 
 // The room's fog, for what is drawn in it; none in the viewer's other cameras
@@ -1761,6 +1764,7 @@ static void lighting_frame(const Mat4* view, bool player)
 	if (!player || s_state != ST_GAME) {         // else stage_env_frame has run, before the projection
 		memset(&s_stage_lights, 0, sizeof s_stage_lights);
 		chrlight_stage(NULL);
+		chrlight_scene(s_scene_lights = NULL, false);
 	}
 	if (s_env_dirty) {
 		beam_setup(&s_env);
@@ -1848,8 +1852,17 @@ static void lighting_frame(const Mat4* view, bool player)
 		memcpy(s_beam.light[0].pos, vp.c, sizeof s_beam.light[0].pos);
 		memcpy(s_beam.light[0].dir, vd.c, sizeof s_beam.light[0].dir);
 	}
-	// the lens flare's lamp (lensflare.c): the room's spot, else James' (not in scenes)
-	lensflare_light(!s_opt.lens_flare || demo_active() ? LF_NONE : room ? LF_ROOM : flash ? LF_JAMES : LF_NONE,
+	// 0x47b100, 0x47b870: on the maps a scene's spot shines in the lamp's place, with the lamp's colour and reach
+	if (player && s_env.dark && s_scene_lights && s_scene_lights->spot) {
+		const SceneLights* l = s_scene_lights;
+		Vec4 vp = mat4_apply(view, vec4(l->spos[0], l->spos[1], l->spos[2], 1.0f));
+		Vec4 vd = mat4_apply(view, vec4(l->sdir[0], l->sdir[1], l->sdir[2], 0.0f));
+		memcpy(s_beam.light[0].pos, vp.c, sizeof s_beam.light[0].pos);
+		memcpy(s_beam.light[0].dir, vd.c, sizeof s_beam.light[0].dir);
+		s_beam.n = 1;
+	}
+	// the lens flare's lamp (lensflare.c): the room's spot, else James', a scene's James too (0x5383a0)
+	lensflare_light(!s_opt.lens_flare ? LF_NONE : room ? LF_ROOM : flash ? LF_JAMES : LF_NONE,
 	                s_chrflash.pos, s_chrflash.dir, 7.0f);
 	if (player) {
 		u32 fog = (u32)s_env.fog_rgb[2] << 16 | (u32)s_env.fog_rgb[1] << 8 | (u32)s_env.fog_rgb[0];
@@ -2694,7 +2707,6 @@ static void draw_james(const Mat4* proj, const Mat4* view)
 }
 
 // demo.c's per-character light factor (Enhanced Edition "EnemyRevealLighting")
-static float s_demo_amb[3];
 static void demo_light_scale(float k)
 {
 	chrlight_ambient_scale(k);
@@ -2705,19 +2717,12 @@ static bool scene_floor(const float pos[3], float* y)
 	return s_have_col && col_floor_climb(&s_col, pos[0], pos[2], pos[1], 200.0f, 1500.0f, y);
 }
 
-// Cutscene characters (demo.c) with James' lighting; James himself only when the scene has none.
+// Cutscene characters (demo.c), lit as in play; James himself only when the scene has none.
 static void draw_demo(const Mat4* proj, const Mat4* view)
 {
 	gfx_projection(proj);
 	gfx_depth(GFX_DEPTH_WRITE);
 	gfx_fog(s_chr_nofog ? NULL : scene_fog());
-	float a[3];
-	for (int i = 0; i < 3; i++) {
-		float lit = s_slot_col[0][i] + s_slot_col[1][i] + s_slot_col[2][i] + s_envc.c19[i];
-		a[i] = 1.4f * lit * bright_scale();
-		s_demo_amb[i] = a[i];
-	}
-	demo_set_lighting(a, bright_scale());
 	demo_light_hook(demo_light_scale);
 	demo_floor_hook(scene_floor);
 	record_lights();
@@ -3164,6 +3169,8 @@ static bool flare_clear(const float a[3], const float b[3], bool james)
 		camray_set(rooms, n);
 	}
 	if (camray_cast(a, b) < 1.0f)
+		return false;
+	if (demo_blocks_ray(a, b))
 		return false;
 	if (!james)
 		return true;

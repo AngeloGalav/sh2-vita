@@ -5,7 +5,7 @@
 
 // The Director's Cut's lens flare, the PS2 beta's Lens/lens_flare.c and kari_lf_draw.c. James'
 // character code calls 0x511db0 shLensFlareExec once a frame while the option is on (0x538140 for
-// kinds 0x100 and 0x101, 0x5383a0), and the end of the frame (0x476bf0, dark rooms only: 0x47b1f0)
+// kinds 0x100 and 0x101, 0x5383a0 for 0x100 to 0x103, a scene's James among them), and the end of the frame (0x476bf0, dark rooms only: 0x47b1f0)
 // calls 0x511bb0 kari_shLensFlareDraw, which tests whether the lamp is seen, fades the flare and
 // draws it (0x510040 kari_shLensFlareEffect_Draw).
 //
@@ -33,8 +33,8 @@
 //   0x511ba0  it coming on (0x50a1a0), or the room's spot (0x47cdc0), lets the flare run again
 //
 // The port's own: the seen test is a ray to the lamp through the rooms' drawn triangles (camray.h)
-// and, for the room's spot, a column round James (main.c), not a read of the depth buffer. No flare
-// in the scenes, nor for the mirror's copy of James' lamp (0x546280, the second light), and bit 0 of
+// and, for the room's spot, a column round James (main.c), in scenes the other characters' joints
+// (demo_blocks_ray), not a read of the depth buffer. No flare for the mirror's copy of James' lamp (0x546280, the second light), and bit 0 of
 // 0x1f7d3a4 (set by a scenario script, 0x49fab0), which clears it on the PC, is not read. The PC's
 // rates are per 30 fps frame; here they follow dt. The quads lie on the plane through the lamp
 // facing the camera, sized by the share of the screen's height the PC gives them, so in 3D they
