@@ -115,7 +115,7 @@ void gfx_motion_blur_reset(void) { s_motion_kept = false; }
 void gfx_motion_blur(int alpha)
 {
 	gfx_fog_layer_end();
-	if (!s_over.prog || !sized(&s_motion, 480, 272))
+	if (view_direct() || !s_over.prog || !sized(&s_motion, 480, 272))
 		return;
 	if (s_motion_kept)
 		onto(&gfx_view, &s_over, s_motion.tex, true, alpha * 2 / 255.0f);
@@ -129,7 +129,7 @@ void gfx_motion_blur(int alpha)
 void gfx_soften(float alpha)
 {
 	gfx_fog_layer_end();
-	if (!s_over.prog || !sized(&s_small, 240, 136))
+	if (view_direct() || !s_over.prog || !sized(&s_small, 240, 136))
 		return;
 	onto(&s_small, NULL, gfx_view.tex, false, 1.0f);
 	onto(&gfx_view, &s_over, s_small.tex, true, alpha);
@@ -149,7 +149,7 @@ static void taps(const Surface* to, GLuint tex, float ou, float ov, float pu, fl
 void gfx_blur2(float a, float b)
 {
 	gfx_fog_layer_end();
-	if (!s_taps.prog)
+	if (view_direct() || !s_taps.prog)
 		return;
 	float str[2] = { a, b };
 	int level[2], top = 0;
@@ -197,10 +197,10 @@ void gfx_shadow_quality(int q) { s_quality = q < 0 ? 0 : q > 2 ? 2 : q; }
 
 bool gfx_soft_shadow(float alpha)
 {
-	if (s_quality == 0 || !s_mask.prog || !s_shrink.prog || !s_shade.prog || !s_taps.prog)
+	if (s_quality == 0 || gfx_tuned.shadow == 3 || view_direct() || !s_mask.prog || !s_shrink.prog || !s_shade.prog || !s_taps.prog)
 		return false;
 	gfx_fog_layer_end();
-	int div = s_quality == 1 ? 4 : 2, passes = s_quality == 1 ? 1 : 4;
+	int div = s_quality == 1 ? 4 : 2, passes = s_quality == 1 || gfx_tuned.shadow == 2 ? 1 : gfx_tuned.shadow == 1 ? 2 : 4;
 	int w = gfx_view.w / div, h = gfx_view.h / div;
 	if (s_shadow[0].w != w && (!sized(&s_shadow[0], w, h) || !sized(&s_shadow[1], w, h))) {
 		view_bind();
@@ -241,7 +241,7 @@ void gfx_still_reset(void) { s_still_ready = false; }
 void gfx_still_take(void)
 {
 	gfx_fog_layer_end();
-	if (s_still_ready || !sized(&s_still, 480, 272))
+	if (s_still_ready || view_direct() || !sized(&s_still, 480, 272))
 		return;
 	onto(&s_still, NULL, gfx_view.tex, false, 1.0f);
 	view_bind();

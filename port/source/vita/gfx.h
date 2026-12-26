@@ -135,6 +135,20 @@ void gfx_still_reset(void);
 void gfx_still_draw(float x0, float y0, float x1, float y1, const float uv[4], float r, float g, float b);
 
 // ---- settings and test tools
+// The Debug tab's Performance page (optmenu.c, the port's own): ways to spend less of the GPU, all 0 as the
+// game is drawn otherwise. perf_compare switches between them and none.
+typedef struct {
+	u8 direct;                                 // 1: the world straight into the display's picture, no copy at the end
+	u8 shadow;                                 // the soft shadows' blur: 1 two passes, 2 one, 3 none (hard)
+	u8 shader;                                 // 1 the lamp on the maps in half floats, 2 with shorter sums too
+	u8 cutout;                                 // 1 one texture read for the alpha test, 2 no alpha test
+	u8 fog_size;                               // the fog's surface: 1 a fifth, 2 a sixth of the view each way
+	u8 fog_sprites;                            // 1 three quarters of the sprites, 2 half (fog.c)
+	u8 low_res;                                // 1: 720 x 416 whatever Resolution says
+} GfxTune;
+void gfx_tune(const GfxTune* t);               // from the next frame on
+extern GfxTune gfx_tuned;
+void gfx_world_frame(void);                    // before gfx_begin: a frame that clears the view, direct can take it
 void gfx_low_res(bool on);                     // 736 x 416 stretched, from the next frame on
 void gfx_warm(void);                           // builds one of the programs the game will want, if any is left
 void gfx_screenshot(const char* path);         // the next frame shown, a 24-bit BMP

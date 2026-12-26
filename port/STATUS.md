@@ -286,6 +286,7 @@ been looked at on the Vita yet, the PC build's playthrough, endings and picture 
 | Enemies no longer stuck in corners | everywhere | f4ab559, 54cc11f |
 | The two Pyramid Heads work together | hotel | 54cc11f |
 | The flashlight in cutscenes: halo on James' chest, characters lit by it (not in the build of 54cc11f) | the list: "Pyramid Head on the stairs", "Eddie again" | `chrlight.c`, `lensflare.c` |
+| The Performance page: each switch, and Compare's numbers (not in the build of 54cc11f) | Options, Debug, Performance | `optmenu.c`, `gfx.c`, `perf.c` |
 | The cutscene list: Options, Debug, Cutscenes, from the title (not in the build of 54cc11f) | title screen | `scenetest.c` |
 | Leave's last scene is in the cemetery, no longer over the town (not in the build of 54cc11f) | the list, Endings, "Leave: the cemetery" | `events.c` |
 | English menu in the old lettering when the pack has none for the language | title screen | b482e9c |
@@ -296,6 +297,10 @@ so a release needs a repack and has to say so.
 Next: the enemies not yet compared line by line with the PC (the Mandarin first), and `stageparts.c`'s traffic lights:
 their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would make the cycle 51.7 s. Not verified.
 
+- Options, Debug, Performance: switches for ways to draw faster and a compare that alternates them with the game as it is
+  (`PERFORMANCE.md`). 18 programs the cutscenes use are now made at the title with the rest. The log of 2026-12-24 has 114
+  stalls of 0.1 to 0.9 s with nothing named in them, most of them a scene's load by where they fall; not shortened yet.
+  Seen on the PC build. Not run on a console.
 - The flashlight looked off in cutscenes. The 26 scenes with lights of their own (Pyramid Head on the stairs) lit
   their characters with those alone; now they come on top of the room's and the flashlight (0x508a90, 0x47e100).
   The lamp's halo had been left out of scenes (0x5383a0 runs it), and James gets his lamp's own light from the front

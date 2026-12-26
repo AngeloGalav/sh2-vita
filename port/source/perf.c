@@ -16,11 +16,11 @@ static struct {
 	float upd_sum, upd_max, ren_sum, ren_max, cpu_sum, tot_max;
 	char status[64], mem[64];
 	// named parts of the current frame, for the slow frame lines
-	struct { const char* name; float ms; } part[32];
+	struct { const char* name; float ms; } part[48];
 	int nparts;
 	// perf.txt lines wait here and go out with the once-a-second line: a file write costs tens of
 	// ms, and a write in the middle of a frame would show up as the very hitch being measured
-	struct { const char* name; float sum, max; } psum[40];   // the parts over the second
+	struct { const char* name; float sum, max; } psum[56];   // the parts over the second
 	int npsum;
 	char log[4096];
 	int loglen;
@@ -89,15 +89,82 @@ void perf_part(const char* name, u64 t0)
 			P.part[i].ms += t;
 			return;
 		}
-	if (P.nparts < 32)
+	if (P.nparts < 48)
 		P.part[P.nparts].name = name, P.part[P.nparts++].ms = t;
+}
+
+static const char* s_cmp_where = "-";   // the room, of the last frame
+enum { CMP_SETTLE = 20 };                // frames left out after a change of side
+#define CMP_SECONDS 5
+static struct {
+	bool on, side, skip;
+	int settle, n[2], pairs;
+	u64 since;
+	double sum[2], all[2];               // this pair's, and the means of the pairs so far
+	char what[120], line[96];
+} s_cmp;
+
+void perf_compare(bool on, const char* switches)
+{
+	if (on == s_cmp.on && !strcmp(switches, s_cmp.what))
+		return;
+	memset(&s_cmp, 0, sizeof s_cmp);
+	s_cmp.on = on;
+	s_cmp.settle = CMP_SETTLE;
+	s_cmp.since = sys_time();
+	snprintf(s_cmp.what, sizeof s_cmp.what, "%s", switches);
+	snprintf(s_cmp.line, sizeof s_cmp.line, "Compare: measuring");
+}
+
+void perf_compare_skip(void) { s_cmp.skip = true; }
+bool perf_compare_now(void) { return s_cmp.side; }
+const char* perf_compare_status(void) { return s_cmp.on ? s_cmp.line : NULL; }
+
+bool perf_compare_side(void)
+{
+	if (!s_cmp.on)
+		return true;
+	if (sys_time() - s_cmp.since < CMP_SECONDS * (u64)SYS_SECOND)
+		return s_cmp.side;
+	s_cmp.since = sys_time();
+	s_cmp.settle = CMP_SETTLE;
+	s_cmp.side = !s_cmp.side;
+	if (s_cmp.side)
+		return true;
+	if (s_cmp.n[0] >= 30 && s_cmp.n[1] >= 30) {
+		float a = (float)(s_cmp.sum[0] / s_cmp.n[0]), b = (float)(s_cmp.sum[1] / s_cmp.n[1]);
+		s_cmp.pairs++;
+		s_cmp.all[0] += a, s_cmp.all[1] += b;
+		float ma = (float)(s_cmp.all[0] / s_cmp.pairs), mb = (float)(s_cmp.all[1] / s_cmp.pairs);
+		snprintf(s_cmp.line, sizeof s_cmp.line, "Non-optimized %.1f ms, optimized %.1f ms (%+.1f), %d runs", ma, mb, mb - ma, s_cmp.pairs);
+		log_add("compare    frame %lu: %s: normal %.2f ms (%d frames), switches %.2f ms (%d frames), %+.2f; mean of %d %+.2f; %s\n",
+		        (unsigned long)P.total, s_cmp_where, a, s_cmp.n[0], b, s_cmp.n[1], b - a, s_cmp.pairs, mb - ma, s_cmp.what);
+		log_flush();
+	}
+	memset(s_cmp.n, 0, sizeof s_cmp.n);
+	memset(s_cmp.sum, 0, sizeof s_cmp.sum);
+	return false;
+}
+
+void perf_compare_mark(void)
+{
+	if (!s_cmp.on || !P.t_begin)
+		return;
+	gfx_finish();
+	float t = ms(sys_time() - P.t_begin);
+	bool skip = s_cmp.skip || s_cmp.settle > 0 || t > 100.0f;
+	s_cmp.skip = false;
+	if (s_cmp.settle > 0)
+		s_cmp.settle--;
+	if (!skip)
+		s_cmp.sum[s_cmp.side] += t, s_cmp.n[s_cmp.side]++;
 }
 
 static struct { bool on; u64 last; float sum; } s_gpu;
 
 void perf_gpu_begin(void)
 {
-	s_gpu.on = P.log_frames && P.total % 120 == 119;
+	s_gpu.on = P.log_frames && P.total % 120 == 119 && !s_cmp.on;
 	if (!s_gpu.on)
 		return;
 	gfx_finish();                        // the frames before
@@ -129,6 +196,7 @@ void perf_mark_render(void) { P.t_render = sys_time(); }
 
 void perf_frame_end(const char* where)
 {
+	s_cmp_where = where;
 	u64 now = sys_time();
 	if (!P.t_begin || !P.t_render)
 		return;
@@ -141,7 +209,7 @@ void perf_frame_end(const char* where)
 		while (k < P.npsum && P.psum[k].name != P.part[i].name)
 			k++;
 		if (k == P.npsum) {
-			if (P.npsum == 40)
+			if (P.npsum == 56)
 				continue;
 			P.psum[P.npsum].name = P.part[i].name, P.psum[P.npsum].sum = P.psum[P.npsum].max = 0.0f;
 			P.npsum++;

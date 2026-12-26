@@ -190,7 +190,8 @@ GLboolean vglInitExtended(int legacy, int w, int h, int ram, int msaa)
 	if (!eglInitialize(d, NULL, NULL)) die("no EGL");
 	eglBindAPI(EGL_OPENGL_API);
 	EGLint ca[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
-	                EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE };
+	                EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+	                EGL_DEPTH_SIZE, 24, EGL_STENCIL_SIZE, 8, EGL_NONE };   // as vitaGL's: the world can go straight to it
 	EGLConfig c;
 	EGLint n = 0;
 	if (!eglChooseConfig(d, ca, &c, 1, &n) || !n) die("no EGL config");

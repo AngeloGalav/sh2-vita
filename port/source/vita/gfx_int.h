@@ -11,13 +11,15 @@ void surface_free(Surface* s);
 extern Surface gfx_view;
 void view_bind(void);                          // the view again, whole
 void view_resize(int w, int h);
+bool view_direct(void);                        // the view is the display this frame: it cannot be read. Asks for the next ones not to be
 
 // ---- programs
 // What shapes a fragment program, packed
 typedef union {
 	struct {
 		u64 program : 3, rgb : 4, alpha : 3, twice : 1, cut : 1, cut_level0 : 1, fog : 2, nlights : 3,
-		    lights : 5 * GFX_LIGHTS;                 // each: point 1, fall 2, spot 2
+		    lights : 5 * GFX_LIGHTS,                 // each: point 1, fall 2, spot 2
+		    cheap : 2;                               // GfxTune shader, where it changes the program
 	};
 	u64 bits;
 } Key;

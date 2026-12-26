@@ -1555,7 +1555,10 @@ static void emit(const Mat4* proj, const Mat4* view, int n, const float (*order)
 		s_margin = s_test == 10 ? 0.999f : s_test == 11 ? 0.95f : CLIP_MARGIN;
 		static const u8 fan[12] = { 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1 };
 		for (int i = 0; i < n; i++) {
-			const FogVtx* s = &vb[(int)order[i][1] * 5];
+			int id = (int)order[i][1];
+			if (gfx_tuned.fog_sprites == 1 ? (id & 3) == 3 : gfx_tuned.fog_sprites == 2 && (id & 1))
+				continue;                // the Performance page: thinner fog, to see what the sprites cost
+			const FogVtx* s = &vb[id * 5];
 			// the corners first: a sprite wholly on the screen (nearly all) goes out as it is
 			ClipV c[5];
 			bool inside = true;

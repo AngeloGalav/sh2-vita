@@ -3825,7 +3825,9 @@ static bool host_demo(int id)
 			movie_play(movie);
 		}
 	}
+	u64 t0 = sys_time();
 	bool started = demo_start(PACK_DIR, id);
+	perf_part("ld_scene", t0);
 	if (started && cut)
 		demo_no_fade_in();
 	s_scene_fade = 0.0f;                 // demo_fade is 1 from here, then fades the scene in
@@ -4103,6 +4105,20 @@ static void debug_apply(void)
 		s_opt.dbg_camtrace = 0;
 	}
 	sys_diag_log = s_opt.dbg_log != 0;
+	char on[120];
+	snprintf(on, sizeof on, "direct %d shadow %d shader %d cutout %d fogsize %d sprites %d res %d", s_opt.tune_direct, s_opt.tune_shadow,
+	         s_opt.tune_shader, s_opt.tune_cutout, s_opt.tune_fogsize, s_opt.tune_sprites, s_opt.tune_res);
+	perf_compare(s_opt.tune_compare != 0, on);
+}
+
+// The Performance page's switches for the coming frame; Compare takes them away every other five seconds
+static void tune_frame(void)
+{
+	static const GfxTune NONE;
+	const GfxTune t = { s_opt.tune_direct, s_opt.tune_shadow, s_opt.tune_shader, s_opt.tune_cutout, s_opt.tune_fogsize,
+	                    s_opt.tune_sprites, s_opt.tune_res };
+	gfx_tune(perf_compare_side() ? &t : &NONE);
+	gfx_world_frame();
 }
 
 static void opt_changed(const Options* o)
@@ -5126,7 +5142,19 @@ static void hud_lines(u32 calls)
 static void hud_draw(u32 calls, float dt)
 {
 	static float next;
-	if ((s_state != ST_VIEWER && !s_debug_hud) || !font_ready())
+	if (!font_ready())
+		return;
+	if (perf_compare_status()) {
+		font_text(FONT_SMALL, 257, 21, perf_compare_status(), FONT_CENTER, 0x000000ff, 0x000000ff);
+		font_text(FONT_SMALL, 256, 20, perf_compare_status(), FONT_CENTER, 0xe0e0a0ff, 0xe0e0a0ff);
+		static const GfxTune NONE;
+		const bool now = perf_compare_now(), any = now && memcmp(&gfx_tuned, &NONE, sizeof NONE);
+		const char* tag = !now ? "NON-OPTIMIZED" : any ? "OPTIMIZED" : "NO SWITCHES ON";
+		const u32 c = !now ? 0xf0a060ff : any ? 0x80e080ff : 0xb0b0b0ff;
+		font_text(FONT_BIG, 258, 42, tag, FONT_CENTER, 0x000000ff, 0x000000ff);
+		font_text(FONT_BIG, 256, 40, tag, FONT_CENTER, c, c);
+	}
+	if (s_state != ST_VIEWER && !s_debug_hud)
 		return;
 	if ((next -= dt) <= 0.0f)
 		next = 0.5f, hud_lines(calls);
@@ -5338,6 +5366,7 @@ int main(void)
 			if (!strcmp(key, "batch")) s_only_batch = val;
 			if (!strcmp(key, "freeze") && val) s_orbit_speed = 0.0f;
 			if (!strcmp(key, "debughud")) s_dbg_txt_hud = s_debug_hud = val != 0;
+			if (!strcmp(key, "perfcompare")) s_opt.tune_compare = val != 0, debug_apply();
 			if (!strcmp(key, "god")) combat_set_god(val != 0);   // enemy blows do not reach James
 			if (!strcmp(key, "logos") && !val) titlemenu_no_boot(), s_logos_off = true;   // no start-up screens
 			if (!strcmp(key, "setup")) s_setup_debug = val != 0;      // the first run: 0 never, 1 always
@@ -5962,6 +5991,7 @@ int main(void)
 		perf_mark_render();
 		u64 tw = sys_time();
 		perf_crumb("frame begin: waits for the GPU");
+		tune_frame();
 		gfx_begin();
 		perf_gpu_begin();
 		perf_part("r_wait", tw);          // the previous frame's GPU work and the vertical blank

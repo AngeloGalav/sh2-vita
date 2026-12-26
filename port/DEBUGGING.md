@@ -38,6 +38,7 @@ it to play normally.
 | `newgame 1` | run New Game without pressing anything |
 | `results 1` / `itemget <id>` | open the results screen, after counting these item pickups |
 | `debughud 1` | start with the debug lines over the game |
+| `perfcompare 1` | start with the Performance page's Compare on (`PERFORMANCE.md`) |
 | (Options, Debug tab) | the same switches from the menu, no file needed: Debug HUD, Performance Log (`perflog`), Shadow Volumes (`shadowdebug 1`), Diagnostic Log (the Vita's statistics in `vita_log.txt`, off by default), Map Test and Fog Test, Frame Burst (writes the next frames shown as pictures), and Save Camera Trace (On writes the camera's last minute to `camtrace.txt` and goes back to Off). A switch is on when either the menu or `debug.txt` turns it on |
 | `viewer 1` | add the room viewer to the title's menu |
 | `logos 0` | skip the start-up screens |

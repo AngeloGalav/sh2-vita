@@ -9,8 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { TAB_CONTROLS, TAB_GAME, TAB_DISPLAY, TAB_SOUND, TAB_SYSTEM, TAB_DEBUG, TAB_N };
-enum { PG_TABS, PG_BRIGHT, PG_BUTTONS, PG_SCENES };   // the tabs, or the screen a row opens
+enum { TAB_CONTROLS, TAB_GAME, TAB_DISPLAY, TAB_SOUND, TAB_SYSTEM, TAB_DEBUG, TAB_N, TAB_SPEED = TAB_N };   // Speed: the Debug tab's Performance page, not among the tabs
+enum { PG_TABS, PG_BRIGHT, PG_BUTTONS, PG_SCENES, PG_SPEED };   // the tabs, or the screen a row opens
 enum { ST_OFF, ST_MENU, ST_ASK };
 enum { K_LIST, K_BAR, K_PAGE, K_TIMES };
 
@@ -38,7 +38,7 @@ static Options* s_live;
 static Options s_old;            // as they were when the screen opened
 static OptHost s_host;
 static int s_state = ST_OFF, s_page, s_tab, s_sel, s_yes = 1;
-static int s_tab_sel[TAB_N];     // the row last chosen on each tab (kept for the next opening)
+static int s_tab_sel[TAB_N + 1];     // the row last chosen on each tab (kept for the next opening)
 static const Setting* s_rows[MAX_ROWS];
 static int s_n;
 
@@ -93,6 +93,7 @@ static const Key s_keys[] = {
 	K("infammo", inf_ammo, 0, 1), K("camera", camera, 0, 1), K("setup", setup, 0, 1), K("ctlseen", ctl_seen, 0, 1),
 	K("debughud", dbg_hud, 0, 1), K("perflog", dbg_perflog, 0, 1), K("shadowdebug", dbg_shadows, 0, 6), K("shadowcone", dbg_cone, 0, 6), K("watchdog", dbg_watch, 0, 1), K("soundguard", dbg_guard, 0, 1),
 	K("diaglog", dbg_log, 0, 1),
+	K("tunedirect", tune_direct, 0, 1), K("tuneshadow", tune_shadow, 0, 3), K("tuneshader", tune_shader, 0, 2), K("tunecutout", tune_cutout, 0, 2), K("tunefogsize", tune_fogsize, 0, 2), K("tunesprites", tune_sprites, 0, 2), K("tuneres", tune_res, 0, 1),
 };
 
 // options.txt files written before these defaults (no "optver" line) take the new defaults of the
@@ -211,6 +212,12 @@ static const char* const VITA_FOGSIZE[3] = { "High", "Medium", "Low" };
 static const char* const VITA_SHQ[3] = { "Hard", "Soft Lite", "Soft" };
 static const char* const VITA_FPS[2] = { "30", "60" };
 static const char* const VITA_INFOG[2] = { "Off", "Complex" };
+static const char* const TUNE_SHADOW[4] = { "As set", "2 passes", "1 pass", "None" };
+static const char* const TUNE_SHADER[3] = { "Normal", "Half", "Half, short" };
+static const char* const TUNE_CUT[3] = { "Normal", "One read", "Off" };
+static const char* const TUNE_FOG[3] = { "As set", "Fifth", "Sixth" };
+static const char* const TUNE_SPRITES[3] = { "All", "3 of 4", "Half" };
+static const char* const TUNE_RES[2] = { "As set", "720 x 416" };
 #define AT(field) .off = offsetof(Options, field)
 static const Setting SETTINGS[] = {
 	// Controls: the camera and the Control Type first, as they change the most
@@ -286,6 +293,8 @@ static const Setting SETTINGS[] = {
 	// Debug (the port's own): debug.txt's switches from the menu, for player reports
 	{ .tab = TAB_DEBUG, .kind = K_PAGE, .label = -1, .name = "Cutscenes", .page = PG_SCENES, .shown = from_title,
 	  .what = "Play any in-engine scene; saves are safe." },
+	{ .tab = TAB_DEBUG, .kind = K_PAGE, .label = -1, .name = "Performance", .page = PG_SPEED,
+	  .what = "Ways to draw faster, to try alone or together." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Debug HUD", AT(dbg_hud), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Frame time and test readouts on screen." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Performance Log", AT(dbg_perflog), .hi = 1, .texts = OFF_ON_TEXT,
@@ -308,9 +317,25 @@ static const Setting SETTINGS[] = {
 	  .what = "Three seconds later, 16 frames in a row to frames.raw." },
 	{ .tab = TAB_DEBUG, .label = -1, .name = "Save Camera Trace", AT(dbg_camtrace), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "The camera's last minute, to camtrace.txt." },
+	{ .tab = TAB_SPEED, .label = -1, .name = "Compare", AT(tune_compare), .hi = 1, .texts = OFF_ON_TEXT,
+	  .what = "Every 5 seconds: the game as it is, then these switches." },
+	{ .tab = TAB_SPEED, .label = -1, .name = "Direct to Screen", AT(tune_direct), .hi = 1, .texts = OFF_ON_TEXT,
+	  .what = "Skips the last copy, where no soft shadow or blur shows." },
+	{ .tab = TAB_SPEED, .label = -1, .name = "Shadow Blur", AT(tune_shadow), .hi = 3, .texts = TUNE_SHADOW,
+	  .what = "Fewer passes to soften the shadows." },
+	{ .tab = TAB_SPEED, .label = -1, .name = "Lamp Shader", AT(tune_shader), .hi = 2, .texts = TUNE_SHADER,
+	  .what = "A cheaper flashlight beam on the walls." },
+	{ .tab = TAB_SPEED, .label = -1, .name = "Cutout Test", AT(tune_cutout), .hi = 2, .texts = TUNE_CUT,
+	  .what = "Leaves and fences: Off is only for measuring." },
+	{ .tab = TAB_SPEED, .label = -1, .name = "Fog Size", AT(tune_fogsize), .hi = 2, .texts = TUNE_FOG,
+	  .what = "A smaller, softer fog picture." },
+	{ .tab = TAB_SPEED, .label = -1, .name = "Fog Sprites", AT(tune_sprites), .hi = 2, .texts = TUNE_SPRITES,
+	  .what = "Draws fewer puffs; the fog gets thinner." },
+	{ .tab = TAB_SPEED, .label = -1, .name = "World Size", AT(tune_res), .hi = 1, .texts = TUNE_RES,
+	  .what = "Fewer pixels, over the Resolution setting." },
 };
 #define N_SETTINGS ((int)(sizeof SETTINGS / sizeof *SETTINGS))
-static const char* const TABS[TAB_N] = { "Controls", "Game", "Display", "Sound", "System", "Debug" };
+static const char* const TABS[TAB_N + 1] = { "Controls", "Game", "Display", "Sound", "System", "Debug", "Performance" };
 
 // ---------------------------------------------------------------- values and text
 
@@ -407,13 +432,17 @@ static const char* page_title(int page)
 static void go_tab(int tab)
 {
 	s_page = PG_TABS;
-	s_tab = (tab % TAB_N + TAB_N) % TAB_N;
+	s_tab = tab == TAB_SPEED && s_tab == TAB_DEBUG ? TAB_SPEED : (tab % TAB_N + TAB_N) % TAB_N;
 	build();
 	s_sel = s_tab_sel[s_tab] < s_n ? s_tab_sel[s_tab] : 0;
 }
 
 static void go(int page)
 {
+	if (page == PG_SPEED) {
+		go_tab(TAB_SPEED);
+		return;
+	}
 	s_page = page;
 	if (page == PG_BUTTONS)
 		controls_menu_open();
@@ -535,6 +564,11 @@ bool optmenu_update(u32 down)
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
 			go_tab(s_tab);
 		}
+		return true;
+	}
+	if (s_tab == TAB_SPEED && (down & (PAD_CIRCLE | PAD_L | PAD_R))) {
+		sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
+		go_tab(TAB_DEBUG);
 		return true;
 	}
 	if (down & (PAD_L | PAD_R)) {

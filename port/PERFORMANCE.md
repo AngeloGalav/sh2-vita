@@ -9,6 +9,27 @@ so treat them as estimates until someone repeats them on a console with the same
 Azahar counts emulated CPU time and also charges time for SD card reads, but it does not model the
 PICA's drawing time, so the "gpu" column below is close to zero everywhere and says nothing.
 
+
+## The Performance page (PS Vita)
+
+Options, Debug, Performance (`gfx.h` GfxTune, the port's own): ways to draw faster, each alone or together with the
+others, live. All off is the game as it is.
+
+| Row | What it does | What it changes in the picture |
+| --- | --- | --- |
+| Compare | five seconds as the game is, five with the switches, over and over; a tag on screen says which (NON-OPTIMIZED, OPTIMIZED), with the means, which go to `perf.txt` too | |
+| Direct to Screen | no copy from the view to the display at the end; frames with soft shadows, blur or the item screen's still keep it, and so does 720 x 416 | none |
+| Shadow Blur | Soft's four passes cut to two, one or none (hard shadows) | the shadows' edges |
+| Lamp Shader | the flashlight on the maps in half floats; Short leaves out a normalise and the eased edge | Short: the beam's edge |
+| Cutout Test | One read: the alpha test without its second texture read. Off: no alpha test, for measuring only | outlines round leaves; Off: solid leaves |
+| Fog Size | the fog's surface a fifth or a sixth of the view each way | softer fog |
+| Fog Sprites | a quarter or half of the puffs left out | thinner fog |
+| World Size | 720 x 416 whatever Resolution says | softer picture |
+
+Compare's times are not frame rates: each frame ends by waiting for the GPU, so they are the CPU's and the GPU's work one
+after the other. Stand still while it runs. `perf.txt` also names a scene's load (`ld_scene`) and each program that
+took over 4 ms to make (`shader`).
+
 ## Measuring
 
 `source/perf.c` times every frame with `svcGetSystemTick` and asks citro3d for its own numbers:

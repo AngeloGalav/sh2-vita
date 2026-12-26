@@ -77,10 +77,22 @@ void surface_free(Surface* s)
 	*s = (Surface){ 0 };
 }
 
+static bool s_direct, s_world;                    // this frame goes straight to the display; the coming one may
+static int s_view_read;
+GfxTune gfx_tuned;
+
 void view_bind(void)
 {
-	glBindFramebuffer(GL_FRAMEBUFFER, gfx_view.fbo);
+	glBindFramebuffer(GL_FRAMEBUFFER, s_direct ? 0 : gfx_view.fbo);
 	glViewport(0, 0, gfx_view.w, gfx_view.h);
+}
+
+// A pass that reads the view (soft shadows, blur, the item screen's still) goes without it for this one
+// frame and has it from the next: a second without such a pass before the display is drawn to again
+bool view_direct(void)
+{
+	s_view_read = 60;
+	return s_direct;
 }
 
 // ---------------------------------------------------------------- start-up
@@ -124,8 +136,17 @@ void view_resize(int w, int h)
 	effects_resize();
 }
 
+static bool s_low;                               // the Resolution row
 // 736 x 416: a depth surface's rows are whole multiples of 32 samples
-void gfx_low_res(bool on) { G.want_low = on; }
+void gfx_low_res(bool on) { s_low = on, G.want_low = on || gfx_tuned.low_res; }
+
+void gfx_tune(const GfxTune* t)
+{
+	if (t->low_res != gfx_tuned.low_res)
+		G.want_low = s_low || t->low_res;
+	gfx_tuned = *t;
+}
+void gfx_world_frame(void) { s_world = true; }
 
 // ---------------------------------------------------------------- memory
 
@@ -247,6 +268,10 @@ void gfx_begin(void)
 		view_resize(G.want_low ? 736 : 960, G.want_low ? 416 : 544);
 		G.want_low = -1;
 	}
+	if (s_view_read)
+		s_view_read--;
+	s_direct = gfx_tuned.direct && s_world && !s_view_read && gfx_view.w == 960;
+	s_world = false;
 	view_bind();
 }
 
@@ -286,11 +311,15 @@ void gfx_end(void)
 	log_second();
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glViewport(0, 0, 960, 544);
-	effect_state();
-	glUseProgram(effect_copy);
-	glBindTexture(GL_TEXTURE_2D, gfx_view.tex);
-	effect_quad(NULL, NULL);
+	if (!s_direct) {
+		effect_state();
+		glUseProgram(effect_copy);
+		glBindTexture(GL_TEXTURE_2D, gfx_view.tex);
+		effect_quad(NULL, NULL);
+	}
+	s_direct = false;
 	perf_gpu_mark("present");
+	perf_compare_mark();
 	effects_frame();
 	// r_end in parts for perf.txt's slow frame lines: r_pres the frame's last pass and the once a second
 	// log line, r_pace the wait for the 30 fps beat, r_swap vitaGL's swap (a full display queue, its
@@ -636,10 +665,12 @@ static Program* draw_program(void)
 	bool blended = G.blend == GFX_ALPHA || G.blend == GFX_ADD_ALPHA || G.blend == GFX_SUB_ALPHA || G.blend == GFX_DARKEN;
 	bool writes = G.depth == GFX_DEPTH_WRITE || G.depth == GFX_DEPTH_WRITE_EQUAL || G.st.on;
 	k.cut = G.cut && k.alpha != GFX_A_COLOUR && (writes || !blended);
-	k.cut_level0 = k.cut && tex && G.tex->max_level && G.program == GFX_WORLD;
+	k.cut = k.cut && gfx_tuned.cutout < 2;
+	k.cut_level0 = k.cut && !gfx_tuned.cutout && tex && G.tex->max_level && G.program == GFX_WORLD;
 	// what a colour written nowhere is does not matter
 	if (G.blend == GFX_NOTHING && !k.cut)
 		k.rgb = GFX_RGB_COLOUR, k.alpha = GFX_A_COLOUR, k.fog = 0, k.nlights = 0, k.lights = 0, k.twice = 0;
+	k.cheap = k.nlights && (k.rgb == GFX_RGB_BEAM || k.rgb == GFX_RGB_TEX_BEAM) ? gfx_tuned.shader : 0;
 	return program_for(k);
 }
 
@@ -775,7 +806,8 @@ void gfx_fog_layer_begin(void)
 {
 	if (s_fog_depth || G.layer)
 		return;
-	int w = gfx_view.w / s_fog_div & ~7, h = gfx_view.h / s_fog_div & ~7;
+	int div = gfx_tuned.fog_size ? 4 + gfx_tuned.fog_size : s_fog_div;
+	int w = gfx_view.w / div & ~7, h = gfx_view.h / div & ~7;
 	if (s_fog.w != w || s_fog.h != h) {
 		surface_free(&s_fog);
 		surface_make(&s_fog, w, h, false);

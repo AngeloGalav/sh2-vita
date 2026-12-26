@@ -1,6 +1,7 @@
 // The GL programs: written in Cg from what a draw's state asks for (Key) and compiled by the console's
 // own shader compiler, once: the results are kept on the card.
 #include "gfx_int.h"
+#include "../perf.h"
 #include <vitashark.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
@@ -251,8 +252,8 @@ static GLuint vertex_shader(Key k, u32* in)
 static void fragment_lights(Src* o, Key k)
 {
 	bool beam = k.rgb == GFX_RGB_BEAM || k.rgb == GFX_RGB_TEX_BEAM;
-	const char* t = beam ? "float" : "half";
-	ADD(o, "%s3 N = normalize(o_nrm);\nhalf3 sum = %s;\n", t, beam ? "half3(0.0)" : "ambient.xyz");
+	const char* t = beam && !k.cheap ? "float" : "half";
+	ADD(o, k.cheap == 2 ? "%s3 N = o_nrm;\nhalf3 sum = %s;\n" : "%s3 N = normalize(o_nrm);\nhalf3 sum = %s;\n", t, beam ? "half3(0.0)" : "ambient.xyz");
 	for (int i = 0; i < k.nlights; i++) {
 		int f = (int)(k.lights >> (5 * i) & 31), fall = f >> 1 & 3, spot = f >> 3 & 3, b = i * 4;
 		ADD(o, "{\n%s4 l0 = L[%d], l1 = L[%d];\n", t, b, b + 1);
@@ -269,6 +270,8 @@ static void fragment_lights(Src* o, Key k)
 			ADD(o, "a *= saturate(x * l3.x + l3.y);\n");
 		else if (spot == GFX_SPOT_SMOOTH)
 			ADD(o, "x = saturate(x * l3.x + l3.y);\na *= x * x * (3.0 - 2.0 * x);\n");
+		else if (spot == GFX_SPOT_COOKIE && k.cheap == 2)
+			ADD(o, "x = max(x, 0.01);\na *= saturate(1.0 + l3.x - l3.x / (x * x));\n");
 		else if (spot == GFX_SPOT_COOKIE)
 			// The PC's cookie runs straight into zero (0x5b6360), which leaves a line around the beam in the
 			// black rooms (reported from play, and again with a tenth of it eased). The port's own: it eases out from the middle on.
@@ -373,6 +376,9 @@ static Program* build(Key k)
 	if (tex != -1)
 		glUniform1i(tex, 0);
 	u32 took = (u32)(sys_time() - t0);
+	perf_compare_skip();                 // this frame's time is the compiler's
+	if (took > 4000)
+		perf_event("shader", "%llx made in %u ms", (unsigned long long)k.bits, (unsigned)(took / 1000));
 	if (sys_diag_log)
 		sys_log("program %llx built in %u ms", (unsigned long long)k.bits, (unsigned)(took / 1000));
 	return p;

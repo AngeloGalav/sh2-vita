@@ -17,6 +17,16 @@ void perf_mark_render(void);          // just before gfx_begin
 void perf_gpu_begin(void);
 void perf_gpu_mark(const char* name);
 void perf_part(const char* name, u64 t0);
+// The Performance page's Compare (the port's own): five seconds as the game is, five with the page's switches,
+// over and over in one run. Each frame ends by waiting for the GPU, so its time is the whole work, CPU and GPU
+// one after the other, without the display's beat; the frames after a change and those that built a program
+// are left out. A line for each pair goes to perf.txt, whether or not the log is on.
+void perf_compare(bool on, const char* switches);   // switches: what is on, for the line; a change starts over
+bool perf_compare_side(void);                  // each frame, before it: true, the switches' turn
+void perf_compare_mark(void);                  // gfx_end: the frame's drawing is all sent
+void perf_compare_skip(void);                  // not this frame
+const char* perf_compare_status(void);         // for the screen, NULL when off
+bool perf_compare_now(void);                   // the side being drawn: true, the switches'
 void perf_frame_end(const char* where); // after gfx_end
 const char* perf_status(void);
 // A measuring window (the autotest's perf mode): frames since perf_window_reset, the slowest frame
