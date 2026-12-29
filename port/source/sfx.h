@@ -14,8 +14,8 @@ typedef enum { SFX_DOOR_OPEN, SFX_DOOR_CLOSE, SFX_DOOR_UNLOCK, SFX_DOOR_JAM, SFX
 #define SFX_SAVE_POINT    10051     // save menu opened at a save point (0x48c680)
 #define SFX_GAME_START    15002     // new game, continue, load (0x498201, 0x4978c4, 0x454cc4)
 #define SFX_ITEM_PICKUP   11041     // item taken (0x48c3a0)
-#define SFX_LIGHT_ON      18001     // the PC has no flashlight sound: a short button click stands in
-#define SFX_LIGHT_OFF     18000
+#define SFX_LIGHT_ON      100001    // the port's own ids (sfx_extra): the PC has no flashlight sound
+#define SFX_LIGHT_OFF     100002
 
 // After audio_init (the mixer must be up). False if se.bnk is missing; every call is then a no-op.
 bool sfx_init(void);

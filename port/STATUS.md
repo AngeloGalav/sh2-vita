@@ -279,6 +279,7 @@ these are the eight faults that test found):
 | James has one flashlight, in his hand and lit | "Eddie and the body", Laura locking him in, Angela's hole (two), Maria lost | `demo.c` |
 | No halo of James' lamp through a door, a wall or a body; it still shows when the lamp is in view | "Eddie runs", any scene, in play | `chr.c`, `lensflare.c` |
 | The creepers and nests sit where the PC has them: both side walls, near wall and floor | the room before the prison, after the battery | `enemy.c` |
+| The keypad's right and wrong sounds, the flashlight's still its own | the room before the prison | `sfx.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` are new,
 so a release needs a repack and has to say so.

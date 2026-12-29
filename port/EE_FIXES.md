@@ -71,7 +71,7 @@ coordinates.
 | PreserveSoundsOnLoad | PlayWavSound.cpp, SfxPatch.cpp | ported | The PC plays 15002 when a game starts (0x498201, 0x4978c4) and cuts it off while loading; the port did not play it. `main.c` `title_start()` plays it during a one second title fade-out; `movie.c` `movie_play` stops it so it does not run on after the opening movie |
 | MenuSoundsFix | MenuSounds.cpp | ported | `main.c` `pause_update`: changing a value (brightness, controls, run) plays the cursor sound; moves, confirm and cancel already had sounds |
 | FixInventoryBGM | PatchInventoryBGM.cpp | already covered | The PC refreshes its music areas (0x5187e0) only in some menu states; `bgm_update` recomputes them every frame |
-| FlashlightToggleSFX | PlayWavSound.cpp | already covered | X plays SE 18001/18000 from the game's own data (EE ships WAVs) |
+| FlashlightToggleSFX | PlayWavSound.cpp | already covered | the EE's WAVs under ids of the port's own (`sfx.c` sfx_extra) |
 | SpecificSoundLoopFix | SpecificSoundLoopFix.cpp | already covered | The PC's wrong branch at 0x54a5b2 left the chainsaw sound running and its moth sound restarted after the item screen; the port stops the engine sounds (11044, 11045) when the saw is lowered (`combat.c`) and gives the moths no sound loop |
 | FixLyingFigureFootsteps | PlayWavSound.cpp | left out | Needs EE's `machi.wav`; enemies are frozen during scenes in the port, so the scene has no steps to fix |
 | AudioClipDetection | Wrappers/dsound | left out | Relies on DirectSound's volume ramp; on ndsp it would need a per-frame fade in the DSP callback |

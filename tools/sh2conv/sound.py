@@ -91,7 +91,7 @@ KNOWN = {
     11005: 'footstep material 7', 11006: 'footstep material 9', 11007: 'footstep material 3',
     11008: 'footstep material 10', 11009: 'footstep material 8', 11054: 'footstep material 8 (room 0x3e)',
     11041: 'item pickup (event.c 0x48c3a0)',
-    18000: 'button click (flashlight off in sh23ds)', 18001: 'button click (flashlight on in sh23ds)',
+    18000: 'keypad: right', 18001: 'keypad: wrong',
 }
 
 
