@@ -117,7 +117,7 @@ This is the layout of [sh3-vita](https://github.com/AngeloGalav/sh3-vita). Kicks
 
 The touch pads are not used. Strafing, the next weapon, quick heal and quick turn have no button by default; bind one in *Options*, *Control Options* (a D-Pad direction bound to an action no longer moves James).
 
-In menus, Cross confirms and Circle goes back, whatever the console's own setting. Every action can be rebound in *Options*, *Control Options*, where *Defaults* brings this layout back. More in [CONTROLS.md](port/CONTROLS.md).
+In menus, Cross confirms and Circle goes back, whatever the console's own setting. Every action can be rebound in *Options*, *Control Options*, where *Reset* brings this layout back. More in [CONTROLS.md](port/CONTROLS.md).
 
 ## Status
 

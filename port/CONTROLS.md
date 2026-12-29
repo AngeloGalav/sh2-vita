@@ -2,8 +2,8 @@
 
 James is controlled the PC way. The Options' Control Type is the PC's: Rotational Style (the "3D"
 type: the left stick turns him and walks him forward or back) or Directional Style (the "2D" type,
-see below). The buttons are actions; every action can be rebound on Control Options of the Options'
-Controls tab (`controls.c`), and the bindings are kept in `controls.txt` next to `options.txt`. Where the
+see below). The buttons are actions; every action can be rebound in Options, Control Options
+(`controls.c`), and the bindings are kept in `controls.txt` next to `options.txt`. Where the
 notes below name the C-Stick, ZL and ZR they come from sh23ds: on the Vita the C-Stick is the right stick,
 and there is no ZL or ZR.
 

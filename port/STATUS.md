@@ -297,8 +297,13 @@ these are the eight faults that test found):
 | The Hyper Spray by the rank of the last cleared game (0x539dd0): crawling Lying Figures up to 20 points, dazed ones below 100, death from 100; dazed Mannequins and Pyramid Heads strike the nearest enemy | the spray, New Game+ | `enemy.c`, `prog.c` |
 | Enemies' blows hurt the other enemies they meet | two or more enemies close together | `enemy.c` |
 | Eddie fights as on the PC: all ten states, cover behind the meat, reloads, difficulty in everything he does | both fights with Eddie | `enemy.c` |
+| Guns flash and smoke, and throw their cartridges; blood, footprints and the burning stairs the right way up | any shot, any hit, the hotel's burning stairs | `gunsmoke.c`, `blood.c` |
+| Water drips and it rains | the labyrinth, the flooded hotel, the hospital's courtyard | `drip.c` |
+| The television breaks, with splinters and dust | the scene with Angela and the Abstract Daddy | `tvglass.c` (new `effect/glass.t3x`) |
+| Maria looks about, tires after a run, cowers near enemies, steps aside, stumbles when run into, turns her head, reels by the blow | the town, the hospital, the labyrinth | `maria.c` |
+| Options and Movies on the original's pages; Vita Options holds the rest, Debug at its end | title, pause | `optmenu.c`, `titlemenu.c`, `controls.c` |
 
-The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` are new,
+The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` and `effect/glass.t3x` are new,
 so a release needs a repack and has to say so.
 
 Next: the enemies not yet compared line by line with the PC (the Mandarin first), and `stageparts.c`'s traffic lights:
