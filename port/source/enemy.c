@@ -2786,8 +2786,8 @@ static void nse_init(Enemy* e, int status, bool tough)
 // 0x4b00f0 walls and ceilings, 0x4ae360 bite, 0x4ae3e0 damage, 0x4ae730 dying, 0x4af450 event.
 // The event creepers are left out; the nests' swarm spawning is under "creeper nests" below.
 //
-// Climbing (states 4 / 5). A creeper listed on a wall (status 1 or 3) holds on to the nearest wall
-// segment at its height (the PC's wall probe 0x4ae7d0) and scuttles about on it (0x4aff00): its
+// Climbing (states 4 / 5). A creeper listed on a wall (status 1 or 3) holds on to the wall
+// the PC's probe finds (wall_stand, 0x4ae7d0) and scuttles about on it (0x4aff00): its
 // heading in the wall's plane turns away from what is ahead (0x4ad3a0 probes 500 ahead and turns
 // by steps), it heads straight down when it is more than 2000 above James, and a status 3 one,
 // within 100 of the floor, steps off onto it (100 out from the wall, facing away from it) and goes
@@ -2834,7 +2834,8 @@ static void tyu_move(Enemy* e, float speed, float dt)
 	}
 }
 
-static int nearest_wall(float x, float z, float y, float* cx, float* cz, float* nx, float* nz);
+#define WALL_OFF 35.0f                   // 0x6b5654: how far off its wall a creeper or a nest stands
+static int wall_stand(float x, float z, float y, float yaw, float* cx, float* cz, float* nx, float* nz);
 static bool climbable(int seg, float y)        // the port's: a wall with room for wall_move over the first 100
 {
 	return s_col->walls[seg].y_top + 250.0f < y - 100.0f;
@@ -2863,12 +2864,12 @@ static void tyu_wander(Enemy* e, const EnPlayer* p, float dt)          // 0x4af6
 		e->vx = sinf(e->yaw) * tyu_speed(), e->vz = cosf(e->yaw) * tyu_speed();
 		if (hypotf(e->tx - e->x, e->tz - e->z) < 100.0f + e->size) {     // (its size: move_exec stops it that far off)
 			float cx, cz, nx, nz;
-			int seg = nearest_wall(e->tx, e->tz, e->y - 100.0f, &cx, &cz, &nx, &nz);
+			int seg = wall_stand(e->x, e->z, e->y - 100.0f, e->yaw, &cx, &cz, &nx, &nz);
 			go_raw(e, TYU_WANDER);
 			if (seg < 0 || !climbable(seg, e->y))
 				return;
 			e->vx = e->vz = 0.0f;
-			e->x = cx + nx * 20.0f, e->z = cz + nz * 20.0f, e->y -= 100.0f;
+			e->x = cx + nx * WALL_OFF, e->z = cz + nz * WALL_OFF, e->y -= 100.0f;
 			e->type = 3, e->ival = seg;
 			e->aux[0] = atan2f(nx, nz), e->aux[1] = PI;        // straight up (0x4ae7d0)
 			go_raw(e, TYU_WALL);
@@ -2994,27 +2995,28 @@ static void tyu_stun(Enemy* e, float endurance)
 	set_hitback(e);
 }
 
-// Nearest wall segment to (x, z) that spans height y, within 1500: the contact point, the inward
-// normal and the segment's index (-1 if none).
-static int nearest_wall(float x, float z, float y, float* cx, float* cz, float* nx, float* nz)
+// 0x4ae7d0: the wall a creeper or a nest holds on to. Four rays through (x, z) at height y, 500 to each
+// side along its yaw and across it, both ways; the nearest hit counts. Its contact point, normal into
+// the room and index, or -1 (the PC leaves the thing as it is then and tries again next frame).
+static int wall_stand(float x, float z, float y, float yaw, float* cx, float* cz, float* nx, float* nz)
 {
 	int best = -1;
-	float bd = 1500.0f;
-	if (!s_col) return -1;
-	for (u32 i = 0; i < s_col->n_walls; i++) {
-		const WallSeg* w = &s_col->walls[i];
-		if (y < w->y_top - 100.0f || y > w->y_bottom + 100.0f)
+	float bd = 1e30f, dx = sinf(yaw) * 500.0f, dz = cosf(yaw) * 500.0f;
+	const float d[4][2] = { { dx, dz }, { -dz, dx }, { dz, -dx }, { -dx, -dz } };
+	for (int i = 0; s_col && i < 4; i++) {
+		int seg;
+		float x0 = x - d[i][0], z0 = z - d[i][1];
+		float t = col_ray(s_col, x0, z0, x + d[i][0], z + d[i][1], y, -1, &seg);
+		if (t < 0.0f || seg < 0 || seg >= (int)s_col->n_walls)
 			continue;
-		float vx = w->x1 - w->x0, vz = w->z1 - w->z0, l2 = vx * vx + vz * vz;
-		if (l2 < 1.0f) continue;
-		float t = ((x - w->x0) * vx + (z - w->z0) * vz) / l2;
-		t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-		float px = w->x0 + vx * t, pz = w->z0 + vz * t, d = hypotf(x - px, z - pz);
-		if (d < bd) {
-			float l = sqrtf(l2), ux = -vz / l, uz = vx / l;
-			if (ux * (x - px) + uz * (z - pz) < 0.0f) ux = -ux, uz = -uz;   // into the room
-			bd = d, best = (int)i, *cx = px, *cz = pz, *nx = ux, *nz = uz;
-		}
+		float hx = x0 + 2.0f * d[i][0] * t, hz = z0 + 2.0f * d[i][1] * t, r = hypotf(x - hx, z - hz);
+		if (r > bd - 0.5f)               // strictly nearer, whatever the rounding
+			continue;
+		const WallSeg* w = &s_col->walls[seg];
+		float vx = w->x1 - w->x0, vz = w->z1 - w->z0, l = hypotf(vx, vz), ux = -vz / l, uz = vx / l;
+		if (ux * d[i][0] + uz * d[i][1] > 0.0f)
+			ux = -ux, uz = -uz;          // the side the ray came from
+		bd = r, best = seg, *cx = hx, *cz = hz, *nx = ux, *nz = uz;
 	}
 	return best;
 }
@@ -3134,7 +3136,7 @@ static void wall_place(Enemy* e, const WallPos* w)
 	float len, ux, uz;
 	wall_axes(g, &ux, &uz, &len);
 	e->ival = w->seg;
-	e->x = g->x0 + ux * w->s + w->nx * 20.0f, e->z = g->z0 + uz * w->s + w->nz * 20.0f, e->y = w->y;
+	e->x = g->x0 + ux * w->s + w->nx * WALL_OFF, e->z = g->z0 + uz * w->s + w->nz * WALL_OFF, e->y = w->y;
 	e->aux[0] = atan2f(w->nx, w->nz);
 	e->aux[1] = wrap(w->h);
 	e->yaw = e->aux[0];
@@ -3149,7 +3151,7 @@ static void tyu_on_wall(Enemy* e, const EnPlayer* p, float dt)          // 0x4af
 	float len, ux, uz;
 	wall_axes(g, &ux, &uz, &len);
 	WallPos w = { e->ival, 0.0f, e->y, sinf(e->aux[0]), cosf(e->aux[0]), e->aux[1] };
-	w.s = (e->x - w.nx * 20.0f - g->x0) * ux + (e->z - w.nz * 20.0f - g->z0) * uz;
+	w.s = (e->x - w.nx * WALL_OFF - g->x0) * ux + (e->z - w.nz * WALL_OFF - g->z0) * uz;
 	if (e->slv == 0) { anim_set(e, 1); e->aux[3] = w.h; e->cnt = 0; e->cnt_max = 0; e->slv = 1; }
 	// 0x4ad3a0: the probe 500 ahead. Clear: keep the heading. Blocked at d: try 15 degrees either
 	// side (probing d + 50), widening by 15 each time up to 75, and turn round when none is clear;
@@ -3358,11 +3360,11 @@ static void tyu_init(Enemy* e, int status)
 		// on a wall at its listed height (e->aux[0], set by spawn_list); a status 3 one that finds
 		// no wall is a floor creeper (0x4aff00), a status 1 one too in the port
 		float y = e->aux[0], cx, cz, nx, nz;
-		int seg = nearest_wall(e->x, e->z, y, &cx, &cz, &nx, &nz);
+		int seg = wall_stand(e->x, e->z, y, e->yaw, &cx, &cz, &nx, &nz);
 		if (seg >= 0 && y < e->y - 150.0f) {
 			e->type = status;
 			e->ival = seg;
-			e->x = cx + nx * 20.0f, e->z = cz + nz * 20.0f, e->y = y;
+			e->x = cx + nx * WALL_OFF, e->z = cz + nz * WALL_OFF, e->y = y;
 			e->aux[0] = atan2f(nx, nz);
 			e->aux[1] = PI * (rnd() - 0.5f);
 			e->mlv = TYU_WALL;
@@ -5788,9 +5790,8 @@ static EnKind model_kind(int m)
 // a wall, 4 the ceiling). A nest cannot be killed: every blow that lands releases one creeper at its
 // spot (0x4add40 / 0x4ae020), stunned at first (state 7), as long as there are fewer than twelve
 // (DAT_01f7fa20 counts them). The port's creepers do not climb, so a released one drops to the
-// floor under the nest. Nests that sit on a wall (statuses 1 and 3) are lined up with the nearest
-// wall segment at their height, the way the PC's wall probe (0x4af260 -> 0x4ae7d0) stands them on
-// the wall facing into the room (e->type 1, the wall's inward bearing in mark_angle); a ceiling nest
+// floor under the nest. Nests that sit on a wall (statuses 1 and 3) are stood on the wall
+// their listed place and turn find (0x4af260 -> 0x4ae7d0, wall_stand), facing into the room (e->type 1, the wall's inward bearing in mark_angle); a ceiling nest
 // (status 4, 0x4af2c0) is turned over (rotation pi about x) at its own height (type 2).
 // Hit columns: radius 100 (ty2) and 250 (ty3), 150 tall.
 static void nest_init(Enemy* e, int status)
@@ -5801,30 +5802,27 @@ static void nest_init(Enemy* e, int status)
 	if (status == 4) {
 		e->type = 2;
 		e->y = e->aux[0];
-	} else if ((status == 1 || status == 3) && s_col) {
-		float y = e->aux[0], best = 1e30f, bx = 0.0f, bz = 0.0f, nx = 0.0f, nz = 0.0f;
-		for (u32 i = 0; i < s_col->n_walls; i++) {
-			const WallSeg* w = &s_col->walls[i];
-			if (y < w->y_top - 100.0f || y > w->y_bottom + 100.0f)
-				continue;
-			float vx = w->x1 - w->x0, vz = w->z1 - w->z0, l2 = vx * vx + vz * vz;
-			if (l2 < 1.0f) continue;
-			float t = ((e->x - w->x0) * vx + (e->z - w->z0) * vz) / l2;
-			t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-			float px = w->x0 + vx * t, pz = w->z0 + vz * t, d = hypotf(e->x - px, e->z - pz);
-			if (d < best) {
-				float l = sqrtf(l2);
-				best = d, bx = px, bz = pz, nx = -vz / l, nz = vx / l;
-				if (nx * (e->x - px) + nz * (e->z - pz) < 0.0f) nx = -nx, nz = -nz;   // into the room
-			}
-		}
-		if (best < 1500.0f) {
+	} else if (status == 1 || status == 3) {
+		float cx, cz, nx, nz;
+		e->y = e->aux[0];
+		if (wall_stand(e->x, e->z, e->y, e->yaw, &cx, &cz, &nx, &nz) >= 0) {
 			e->type = 1;
-			e->y = y;
-			e->x = bx + nx * 20.0f, e->z = bz + nz * 20.0f;
+			e->x = cx + nx * WALL_OFF, e->z = cz + nz * WALL_OFF;
 			e->mark_angle = atan2f(nx, nz);
 		}
 	}
+	e->path_angle = e->aux[0] = e->aux[1] = e->aux[2] = 0.0f;
+}
+
+// 0x4adec0: the swarm shivers. It slides along its own x, sprung back to its place (+0xb8, +0xc0; the
+// other axis, +0xbc, only doubles its 0), and turns by small random steps (+0xd0).
+static void nest_shiver(Enemy* e, float dt)
+{
+	float n = pc_frames(dt);
+	e->aux[1] = (e->aux[1] + rnd_signed(-5.0f, 1.0f) * sqrtf(n) - e->aux[0] * 0.05f * n) * powf(0.95f, n);
+	e->aux[0] += e->aux[1] * n;
+	e->aux[2] = (e->aux[2] + rnd_signed(-0.01745329f, 0.1f) * sqrtf(n)) * powf(0.9f, n);
+	e->path_angle = wrap(e->path_angle + e->aux[2] * n);
 }
 
 static int creeper_count(void)
@@ -5838,7 +5836,7 @@ static int creeper_count(void)
 
 static void nest_update(Enemy* e, const EnPlayer* p, float dt)
 {
-	(void)dt;
+	nest_shiver(e, dt);
 	e->p_dist = hypotf(p->x - e->x, p->z - e->z);
 	if (!check_damage(e))
 		return;
@@ -7347,6 +7345,10 @@ void enemy_draw(const Mat4* view, float dt)
 			mat4_rotate_x(&model, (float)M_PI);      // on the ceiling, upside down
 		} else {
 			mat4_rotate_y(&model, e->yaw);
+		}
+		if (e->kind == EN_KIND_NEST) {
+			mat4_rotate_y(&model, e->path_angle);
+			mat4_translate(&model, e->aux[0], 0.0f, 0.0f);
 		}
 		mat4_mul(&mv, view, &model);
 		gfx_modelview(&mv);

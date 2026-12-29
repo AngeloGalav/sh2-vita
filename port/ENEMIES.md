@@ -926,8 +926,8 @@ way).
   0x8928c0 he has not used lately, waits {3, 4, 5, 6} s facing James, shoots when he has him in view
   and leans out sideways (anime 4 / 5, past 50 degrees) up to three times when he does not; on
   beginner and easy he looks for cover again at once. James within 1000 makes him close in.
-* Wall and ceiling nests (`n6a*`): a status 1 / 3 nest is lined up with the nearest wall segment at
-  its height (0x4af260 -> 0x4ae7d0) and drawn standing on it, facing into the room; a status 4 nest is
+* Wall and ceiling nests (`n6a*`): a status 1 / 3 nest is lined up with the nearest of the walls
+  four rays of 500 meet along and across its listed facing, 35 off it (0x4af260 -> 0x4ae7d0, `wall_stand`; without one it stays where it is listed) and drawn standing on it, facing into the room; a status 4 nest is
   turned over at its own height (0x4af2c0). In ps39 the six ty3 masses now cover the walls.
 
 ### Balance on normal (the PC's tables, as the port uses them)
@@ -947,7 +947,7 @@ The PC applies an attack's power to James' health as it is (the damage step, lik
 
 ### Creeper climbing (states 4 / 5, 0x4aff00 / 0x4b00f0)
 
-* A creeper listed on a wall (status 1 or 3) holds on to the nearest wall segment at its listed
+* A creeper listed on a wall (status 1 or 3) holds on to the wall it finds as the nests do (`wall_stand`) at its listed
   height and runs about on it (state 4) with its belly to the wall; it heads straight down when it is
   more than 2000 above James, and a status 3 one steps off onto the floor once it is within 100 of it
   (100 out from the wall, facing away) and goes on as a floor creeper. A status 4 one runs about upside
