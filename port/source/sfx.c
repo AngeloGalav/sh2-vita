@@ -55,7 +55,7 @@ static Step s_steps[MAX_STEPS];
 static int s_nsteps;
 static float* s_floor;               // 10 floats per triangle: 9 coordinates, material
 static u32 s_nfloor;
-static struct { int id, set; float pos[3]; u32 not_before; } s_pending_close;
+static struct { bool on; int id, set; float pos[3]; u32 not_before; } s_pending_close;   // id 0: only stops the open sound
 static char s_status[64] = "sfx off";
 
 // A sample's first play used to read se.bnk on the main loop, 1..30 ms for a sound and more for a
@@ -575,7 +575,7 @@ void sfx_stop_all(void)
 {
 	for (int i = 0; i < NVOICES; i++)
 		voice_stop(&s_voices[i]);
-	s_pending_close.id = 0;
+	s_pending_close.on = false;
 }
 
 int sfx_channel(int id)
@@ -631,12 +631,13 @@ void sfx_update(void)
 		if (v->positional && v->wb.looping)
 			positional_mix(v);
 	}
-	if (s_pending_close.id && s_tick >= s_pending_close.not_before) {
+	if (s_pending_close.on && s_tick >= s_pending_close.not_before) {
 		int open = sfx_door_id(s_pending_close.set, SFX_DOOR_OPEN);
 		if (open)
 			sfx_stop(open);
-		sfx_play_at(s_pending_close.id, 1.0f, s_pending_close.pos);
-		s_pending_close.id = 0;
+		if (s_pending_close.id)
+			sfx_play_at(s_pending_close.id, 1.0f, s_pending_close.pos);
+		s_pending_close.on = false;
 	}
 }
 
@@ -653,7 +654,7 @@ static u32 s_open_started;
 
 void sfx_door_open(int set, const float pos[3])
 {
-	s_pending_close.id = 0;
+	s_pending_close.on = false;
 	int id = sfx_door_id(set, SFX_DOOR_OPEN);
 	if (id && sfx_play_at(id, 1.0f, pos) >= 0)
 		s_open_started = s_tick;
@@ -665,9 +666,12 @@ void sfx_door_open(int set, const float pos[3])
 
 void sfx_door_close(int set, const float pos[3])
 {
+	// 0x48e220 state 3: the open sound stops as the new room shows, with or without a close sound (the
+	// ladders and shafts, sets 2, 5, 12 and 13, have none; theirs went on for up to seven seconds)
 	int id = sfx_door_id(set, SFX_DOOR_CLOSE);
-	if (!id)
+	if (!id && !sfx_door_id(set, SFX_DOOR_OPEN))
 		return;
+	s_pending_close.on = true;
 	s_pending_close.id = id;
 	s_pending_close.set = set;
 	memcpy(s_pending_close.pos, pos, sizeof s_pending_close.pos);
