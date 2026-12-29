@@ -577,6 +577,9 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   (0x522b50; packs made before S3L and stagewalls.bin version 2 keep two-sided walls); the PC tests
   the previous frame's list where the port tests the current one. `clAddDynamicFloor` (0x522910) is not
   ported (stage 7 room 0x18, stage 34), nor four near-flat planes in stage 21's lists.
+- Falling water (`drip.c`, 0x401480, 0x4ee510, 0x4ee060): four units of drops in ten rooms of the labyrinth and eight of
+  the flooded hotel with the sound 0x427b, and the courtyard's rain, which grows with its sound after 214. Drawn as
+  the Enhanced Edition's streaks (RainParticles). The endings' own (0x4ee470, 0x4edcc0) is not ported. Not run on a console.
 - Gunshots (`gunsmoke.c`, 0x4efd70, 0x4efdb0): the flash and the three puffs of smoke, for James, Maria, Eddie and the
   closet scene, in place of two crossed quads. The PC's per-frame fades run at the Enhanced Edition's 60 steps a
   second. Not run on a console.

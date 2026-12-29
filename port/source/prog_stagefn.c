@@ -4,6 +4,7 @@
 // depends on are here (the hotel 2F weight check stays in prog_hotel.c). Room numbers are the PC's
 // (FUN_00494db0, bgm_room_id in the port).
 #include "demo.h"
+#include "drip.h"
 #include "playtest.h"
 #include "prog_int.h"
 #include "stageparts.h"
@@ -212,6 +213,7 @@ static void hospital_sounds(int room, const float* me, float dt)
 			sfx_set_volume(0x4db8, (float)s_h22_steps * 0.03125f);
 			s_h22_t = 0.0f;
 			s_h22_steps++;
+			drip_add();                 // the rain comes with it
 		}
 	} else if (room == 0x4c && enemy_count() == 0 && (s_h22_next -= dt) < 0.0f) {
 		float a = frand() * 6.2831855f;
@@ -229,6 +231,8 @@ static float s_t25, s_t28, s_t32, s_mv[3], s_mv_dir;   // 0x1d862f8, 0x1d862bc, 
 static void frame_sounds(int stage, int room, const float* me, float yaw, float dt)
 {
 	static float s_boiler_t, s_water_t;
+	if (drip_sounds() && !sfx_playing(0x427b))           // 0x4ee060
+		after_load(0x427b, 0.5f, NULL);
 	switch (stage) {
 	case 4:
 		forest_sounds(me, yaw, dt);
@@ -434,6 +438,7 @@ static void room_enter(int stage, int room)
 			sfx_stop(s_after_load_sfx[k]);
 			s_after_load_sfx[k] = 0;
 		}
+	drip_room(room, p_flag(216));       // 0x401480, and 0x58bf90 for the courtyard, before 216 is set below
 	switch (stage) {
 	case 4:
 		// 0x59fd30 sets the timers while 512 is off; 0x59fe40, the sound_call_after_load: the wind (its
@@ -467,8 +472,8 @@ static void room_enter(int stage, int room)
 	case 22:                             // 0x58bff0: room 0x49's sound, silent the first time (216)
 		if (room == 0x49) {
 			after_load(0x4db8, p_flag(216) ? 1.0f : 0.0f, NULL);
+			s_h22_steps = p_flag(216) ? 0x20 : 0, s_h22_t = 0.0f;       // 0x1d864a4
 			p_set(216);
-			s_h22_steps = 0, s_h22_t = 0.0f;
 		}
 		break;
 	case 44:                             // 0x576960: the map's marks of doors James has no need to try

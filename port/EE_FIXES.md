@@ -142,7 +142,7 @@ coordinates.
 | RestoreSpecialFX | Patches/SpecialFX.cpp | left out | Blur, bloom and the room 312 fog volume are post effects the port does not have |
 | RemoveEffectsFlicker | d3d8 wrapper | left out | Motion blur first frame; no motion blur |
 | HotelWaterFix, WaterEnhancedRender, WaterDrawOrderFix | HotelWater.cpp, WaterEnhancement.cpp, WaterDrawOrderFix.cpp | left out | `water_in.c` draws the PC's water in the PC's colours; of HotelWaterFix only the 1.75 stretch in the hallway by the kitchen |
-| RainParticles | Patches/RainParticles.cpp | left out | No rain |
+| RainParticles | Patches/RainParticles.cpp | ported | `drip.c` draws the falling water as its streaks: 2 wide, 100 tall, facing the camera, solid within 45 degrees of the flashlight |
 | FlashlightReflection | Patches/FlashlightReflection.cpp | left out | Needs EE's reflection assets and a reflection pass |
 | PS2StyleNoiseFilter | PS2NoiseFilter.cpp | ported | `noise.c` `noise_set`: with the grain style on PS2 (the default; `optmenu.c` "ps2noise", Noise Effect's PS2 value) the grey byte is divided by 7.4, 0x22 replaces 0xff past the ramp's knee and the alpha base is 0x1d7, as EE patches 0x47cb8a, 0x47cbaf and 0x47834d |
 | IncreaseNoiseEffectRes | PS2NoiseFilter.cpp | already covered | The port's noise texture is drawn one texel per pixel over the 400 x 240 screen |

@@ -36,6 +36,7 @@
 #include "mist.h"
 #include "shells.h"
 #include "gunsmoke.h"
+#include "drip.h"
 #include "roomfx.h"
 #include "lensflare.h"
 #include "water.h"
@@ -5272,6 +5273,10 @@ static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 		if (s_cam.mode == CAM_PLAYER)
 			gfx_fog(scene_fog()), enemy_moths_draw(proj, mv);
 		mist_draw(proj, mv);       // the hyper spray's puffs (mist.c)
+		if (s_state == ST_GAME) {  // falling water (drip.c)
+			float at[3] = { s_px, s_py, s_pz };
+			drip_draw(proj, mv, view_eye(), at, flash_lit() ? s_chrflash.dir : NULL, s_have_col ? &s_col : NULL, s_paused ? 0.0f : dt);
+		}
 		{                          // a shot's fire and smoke (gunsmoke.c)
 			float at[3] = { s_px, s_py, s_pz };
 			Mat4 reflect;
