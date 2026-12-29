@@ -270,26 +270,11 @@ Ordered by weight. Each line names where the work starts.
 
 ### To do on the Vita, from console tests
 
-**Waiting for a console test** (build of commit 54cc11f, installed 2026-12-23 with its new textures; none of it has
-been looked at on the Vita yet, the PC build's playthrough, endings and picture suite pass):
+**Waiting for a console test** (everything listed here before, up to a85dcbe, worked in the test of the build installed 2026-12-26;
+these are the eight faults that test found):
 
 | Test | Where | Changed in |
 | --- | --- | --- |
-| No line or rim in the flashlight's beam. If one is left, try Shadow Quality Off: the shadows' hard cut at 95 % of the cone (`shadow.c` beam_clip) is the next suspect | west apartments, dark rooms | fd4ca8b |
-| No lines between floor tiles at a distance | any tiled floor | 64175cc |
-| The original's water, and the frame rate with it; Options, System, Water Effects | labyrinth, flooded hotel, Strange Area, west apartments' stairwell, last boss | 618f347 |
-| The flooded elevator waits for the water | hotel basement | 618f347 |
-| Keypad, puzzles, choices, memo list and first run with the PC's cursor | hospital door and others | 19bc7d6 |
-| Only the soft part of the well's wall breaks, the hit's sound, the shorter fade (issue #20) | well | d79c434 |
-| The Abstract Daddy: solid, his walk and lunge, James' motions in his holds; the other bosses' holds too | labyrinth | 7afea50 |
-| Creepers: one test a bite, off until out of range | apartments, hospital | fa63e51 |
-| Enemies no longer stuck in corners | everywhere | f4ab559, 54cc11f |
-| The two Pyramid Heads work together | hotel | 54cc11f |
-| The flashlight in cutscenes: halo on James' chest, characters lit by it (not in the build of 54cc11f) | the list: "Pyramid Head on the stairs", "Eddie again" | `chrlight.c`, `lensflare.c` |
-| The Performance page: each switch, and Compare's numbers (not in the build of 54cc11f) | Options, Debug, Performance | `optmenu.c`, `gfx.c`, `perf.c` |
-| The cutscene list: Options, Debug, Cutscenes, from the title (not in the build of 54cc11f) | title screen | `scenetest.c` |
-| Leave's last scene is in the cemetery, no longer over the town (not in the build of 54cc11f) | the list, Endings, "Leave: the cemetery" | `events.c` |
-| English menu in the old lettering when the pack has none for the language | title screen | b482e9c |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` are new,
 so a release needs a repack and has to say so.
