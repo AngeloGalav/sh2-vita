@@ -36,6 +36,7 @@
 #include "mist.h"
 #include "shells.h"
 #include "gunsmoke.h"
+#include "tvglass.h"
 #include "drip.h"
 #include "roomfx.h"
 #include "lensflare.h"
@@ -665,6 +666,7 @@ static void load_current(void)
 		mist_clear();
 		shells_clear();
 		gunsmoke_clear();
+		tvglass_clear();
 		roomfx_room_loaded();     // 0x401480 -> 0x4c71b0: the room's effects start again
 		water_reset();            // and the room's water (water.c)
 		water_in_reset();
@@ -5281,6 +5283,7 @@ static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 			float at[3] = { s_px, s_py, s_pz };
 			Mat4 reflect;
 			bool mirror = s_cam.mode == CAM_PLAYER && demo_mirror(at, &reflect);
+			tvglass_draw(proj, mv, s_cam.mode == CAM_PLAYER ? scene_fog() : NULL);
 			gunsmoke_draw(proj, mv, mirror ? &reflect : NULL, s_cam.mode == CAM_PLAYER ? scene_fog() : NULL);
 		}
 		if (s_cam.mode == CAM_PLAYER)
@@ -5361,6 +5364,7 @@ int main(void)
 	noise_init();
 	blood_init(PACK_DIR, blood_floor);
 	gunsmoke_init(PACK_DIR);
+	tvglass_init(PACK_DIR);
 	mist_init(PACK_DIR);
 	roomfx_init(PACK_DIR);
 	lensflare_init(PACK_DIR, flare_clear);
@@ -5774,6 +5778,11 @@ int main(void)
 			if (demo_shot(at, dir))
 				gunsmoke_shot(SHELL_HANDGUN, at, dir);
 			gunsmoke_update(dt);
+			if (demo_glass())
+				tvglass_break();
+			tvglass_update(dt);
+			if (!demo_active())
+				tvglass_clear();
 		} else if (s_cam.mode == CAM_PLAYER && screens_update(down, held, &cp, dt)) {
 			// the map screen or the memo list has the buttons; the game waits
 		} else if (s_cam.mode == CAM_PLAYER) {

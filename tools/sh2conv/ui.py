@@ -340,6 +340,16 @@ def write_room_fx(data, pack):
     as ETC1A4 without mipmaps, fire and smoke at 256x256, the glow at 128x128."""
     os.makedirs(os.path.join(pack, 'effect'), exist_ok=True)
     jobs = []
+    # 0x52f2, glas03.tbn2, the television's splinters (tvglass.c): nine in the top left 96x96 of 512x512
+    img = load_tex(os.path.join(data, 'pic', 'effect', 'glas03.tbn2')).convert('RGBA').crop((0, 0, 128, 128))
+    img.paste((0, 0, 0, 0), (96, 0, 128, 128))
+    img.paste((0, 0, 0, 0), (0, 96, 128, 128))
+    img.save(os.path.join(pack, 'effect/glass.png'))
+    if os.path.exists(os.path.join(pack, 'effect/glass.t3x')):
+        os.remove(os.path.join(pack, 'effect/glass.t3x'))
+    encode_textures([('effect/glass.png', 'effect/glass.t3x', True)], pack, fmt='rgba8', mipmaps=False)
+    os.remove(os.path.join(pack, 'effect/glass.png'))
+    print('wrote effect/glass.t3x')
     for src, name, size in (('fire01', 'fire', 256), ('playable0', 'smoke', 256), ('flear', 'flare', 128)):
         img = load_tex(os.path.join(data, 'pic', 'effect', src + '.tbn2')).convert('RGBA')
         png, t3x = 'effect/%s.png' % name, 'effect/%s.t3x' % name

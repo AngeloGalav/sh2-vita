@@ -281,6 +281,7 @@ static struct {
 	DemoChar chars[DEMO_MAX_CHARS];
 	char key[32];
 	u32 cues;                  // the s_cues already done in this scene
+	bool glass;                // the television has broken (demo_glass)
 	int shots;                 // James' shots in the closet so far (demo_shot)
 	int cuts;                  // cuts after the scene's first record (0x1f7d3a4 & 1)
 	u32 can_ticks;             // kanzume's can opener: the second its sound last played
@@ -1778,6 +1779,13 @@ const Character* demo_lamp_prop(float pos[3], float* yaw)
 			return S.chars[i].model;
 		}
 	return NULL;
+}
+
+bool demo_glass(void)
+{
+	bool now = S.active && !strcmp(S.key, "papa_agl") && S.cur - 1.0f > 715.0f, first = now && !S.glass;
+	S.glass = now;
+	return first;
 }
 
 // 0x545810: the scene's gun (kind 0x40d) has the flash at (81, 77, 0) of its first bone and points along that one's Y.
