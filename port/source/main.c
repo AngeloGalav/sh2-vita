@@ -2459,6 +2459,14 @@ static void player_update(const Stick* cp, u32 held, float dt)
 	s_turn_speed = mo.turn_speed;
 	float ox = s_px, oz = s_pz;
 	if (s_have_col) {
+		// 0x54ef10 (0x548bf0 with a target locked): he slows on a slope, each axis by the squared cosine of the
+		// floor's normal along it (0x1fbaa64, found by 0x534be0 from 250 above his left foot to 750 below, the
+		// port: his feet, as walk_step). On the 30 degree stairs under the Historical Society 1535 a second
+		// for 2000: without it he outran the camera, which goes down 1000 a second at most (0x6c8508).
+		static float n[3] = { 0.0f, 1.0f, 0.0f };
+		col_floor_normal(&s_col, s_px, s_pz, s_py, 160.0f, 750.0f, n);
+		mo.dx *= cosf(n[0]) * cosf(n[0]);
+		mo.dz *= cosf(n[2]) * cosf(n[2]);
 		s_drop = false;
 		walk_move(&s_px, &s_py, &s_pz, mo.dx, mo.dz, true);
 		if (s_drop)

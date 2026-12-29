@@ -156,6 +156,30 @@ bool col_floor_climb(const Collision* c, float x, float z, float y_ref, float up
 	return found;
 }
 
+bool col_floor_normal(const Collision* c, float x, float z, float y_ref, float up, float down, float n[3])
+{
+	const FloorTri* t = NULL;
+	float best = 0;
+	for (u32 i = 0; i < c->n_floors; i++) {
+		float y;
+		if (!tri_height(&c->floors[i], x, z, &y) || y < y_ref - up || y > y_ref + down)
+			continue;
+		if (!t || y < best)
+			best = y, t = &c->floors[i];
+	}
+	if (!t)
+		return false;
+	const float* v = t->v;
+	float ax = v[3] - v[0], ay = v[4] - v[1], az = v[5] - v[2], bx = v[6] - v[0], by = v[7] - v[1], bz = v[8] - v[2];
+	float r[3] = { ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx };
+	float l = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+	if (l < 1e-6f)
+		return false;
+	for (int i = 0; i < 3; i++)
+		n[i] = r[i] / l;
+	return true;
+}
+
 static bool wall_overlaps(const WallSeg* w, float y, float h)
 {
 	// body spans y - h (head) .. y (feet); Y down

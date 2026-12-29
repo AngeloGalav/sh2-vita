@@ -48,6 +48,8 @@ bool col_merge(Collision* out, const Collision* const* parts, int n);
 bool col_floor(const Collision* c, float x, float z, float y_ref, float max_step, float* y_out);
 // The highest floor under (x, z) from up above y_ref to down below it (Y down): James' steps.
 bool col_floor_climb(const Collision* c, float x, float z, float y_ref, float up, float down, float* y_out);
+// The unit normal of the floor col_floor_climb finds; false (n as it was) without one.
+bool col_floor_normal(const Collision* c, float x, float z, float y_ref, float up, float down, float n[3]);
 
 // Walls the stage code adds for the current frame (the PC's per-frame collision lists 0x1f98680 and
 // 0x1f92880, filled by 0x5228e0 / 0x522910): every collision set pushes against them as well.
