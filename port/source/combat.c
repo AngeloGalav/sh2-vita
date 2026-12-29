@@ -1349,6 +1349,8 @@ void combat_set_sight(bool dark, bool flashlight)
 	s_light = flashlight;
 }
 
+bool combat_dark(void) { return s_dark; }
+
 static bool in_sight_at(const CombatBody* b, float x, float z)
 {
 	int mode = !s_dark ? 0 : s_maria ? 3 : s_light ? 1 : 2;
@@ -2160,20 +2162,6 @@ void combat_set_options(bool hold_to_stomp, bool swap_light_heavy)
 // per floor material. James' steps stay with main.c's clips (combat_own_footsteps).
 static const JAnim* s_step_anim;
 static float s_step_f;
-
-static int maria_step_id(int material)
-{
-	switch (material) {
-	case 1: return 19035;
-	case 2: return 19032;
-	case 5: return 19038;
-	case 6: return 19037;
-	case 7: return 19036;
-	case 8: return 19033;
-	case 10: return 19034;
-	default: return 19031;
-	}
-}
 
 static void maria_steps(const CombatBody* b, const JAnim* a)
 {

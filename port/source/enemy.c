@@ -891,7 +891,7 @@ static void blow_enemies(Enemy* e, int id, float reach, float arc, float ap)
 // character in reach): once per attack.
 static void blow_others(Enemy* e, int id, float reach, float arc, float ap)
 {
-	if (!e->maria_hit && maria_hit(e->x, e->z, e->yaw, reach, arc, ap))
+	if (!e->maria_hit && maria_hit(id, e->x, e->z, e->yaw, reach, arc, ap))
 		e->maria_hit = true;
 	blow_enemies(e, id, reach, arc, ap);
 }
@@ -6427,7 +6427,7 @@ static void arm_strike(Enemy* e, const EnPlayer* p, float f)
 			if (hypotf(jf - T[i].f0 - vf * k, jr - T[i].r0 - vr * k) > 130.0f)
 				continue;
 			if (who) {
-				e->maria_hit = maria_hit(e->x, e->z, e->yaw, 600.0f, PI, 10.0f);
+				e->maria_hit = maria_hit(e->anim == 4 ? 0x46 : 0x47, e->x, e->z, e->yaw, 600.0f, PI, 10.0f);
 			} else {
 				e->attack_hit = true;
 				hit_james(p, e->anim == 4 ? 0x46 : 0x47, 10.0f, e);
@@ -6916,7 +6916,7 @@ static void edi_fire(Enemy* e, const EnPlayer* p)              // 0x4a5fe0, anim
 	// the ray (0x544870, attack 58): James or Maria if it reaches them; walls and meat stop it
 	if (p->alive && e->p_dist < 5000.0f && edi_clear(e, p) &&
 	    fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 0.12f) {
-		if (p->maria) maria_hit(e->x, e->z, e->yaw, 5000.0f, 0.12f, 24.0f);
+		if (p->maria) maria_hit(58, e->x, e->z, e->yaw, 5000.0f, 0.12f, 24.0f);
 		else hit_james(p, 58, 24.0f, e);
 	}
 	e->ival--;

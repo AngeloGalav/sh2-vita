@@ -10,41 +10,61 @@
 #include "events.h"
 #include "prog.h"
 #include "sfx.h"
+#include "blood.h"
+#include "combat.h"
+#include "move.h"
 
-// The PC keeps all of this in shMariaWork (sh2mar at 0x1fb3860). Main states (0x8bced0): stand,
-// close to James, alert, discover, recover, boredom, damaged. Sub states (0x8bcef0) pick the
-// motion: stand, relax, relax off, afraid, tired, one step, walk, run, damage. The port has all
-// but the one step (her shuffle when James bumps into her) and the looking about.
+// The PC keeps all of this in shMariaWork (sh2mar at 0x1fb3860). Main states (0x8bced0, picked by 0x52b8d0) say
+// what she is after; the sub states (0x8bcef0) are what she does and pick the motion (0x52bb80). A main state
+// changes the sub state only where the flags at 0x1fb3990 allow it (each sub state's own to begin with, 0x6cdf58).
 
 #define PI 3.14159265f
 #define TRAIL 12                  // DAT_01fb38b8: James' last positions, one every half second
 #define RADIUS 150.0f             // her hit column (DAT_01fb3ae8)
 
-enum { SUB_STAND, SUB_RELAX, SUB_RELAX_OFF, SUB_AFRAID, SUB_TIRED, SUB_WALK, SUB_RUN, SUB_DAMAGE, SUB_DYING };
+enum { MAIN_STAND, MAIN_FOLLOW, MAIN_ALERT, MAIN_DISCOVER, MAIN_TIRED, MAIN_BORED, MAIN_HURT, MAIN_PUSHED };
+enum { SUB_STAND, SUB_RELAX, SUB_RELAX_OFF, SUB_AFRAID, SUB_TIRED, SUB_STEP, SUB_WALK, SUB_RUN, SUB_HURT };
+enum { F_DONE = 1, F_RELAX = 2, F_RELAX_OFF = 4, F_AFRAID = 8, F_TIRED = 16, F_STEP = 32, F_WALK = 64, F_RUN = 128, F_HURT = 256 };
+static const u16 SUB_FLAGS[9] = { 0xda, 0, 4, 0, 0, 0, 0xc0, 0xc0, 0 };       // 0x6cdf58
 
-// lll_mar.anm (pmaria_anim, ids from 11): {start, end, loop, speed (2048 = 30 fps)}
+// lll_mar.anm (pmaria_anim, 0x6cd4a4, ids from 11): {start, end, loop, speed (2048 = 30 fps)}
 typedef struct { u16 start, end; u8 loop; s16 speed; } MarAnim;
 static const MarAnim ANIM[] = {
-	{ 0, 9, 1, 384 },        // 0 id 11 stands, breathing
-	{ 10, 33, 1, 1536 },     // 1 id 12 walks
-	{ 34, 57, 1, 1792 },     // 2 id 13 runs
-	{ 58, 77, 1, 1024 },     // 3 id 14 tired, hands on knees
-	{ 204, 218, 0, 1024 },   // 4 id 20 hit from the front
-	{ 219, 233, 0, 1024 },   // 5 id 21 hit from behind
-	{ 234, 248, 0, 1024 },   // 6 id 22 hit from the left
-	{ 249, 263, 0, 1024 },   // 7 id 23 hit from the right
-	{ 264, 293, 0, 512 },    // 8 id 24 falls
-	{ 78, 108, 0, 512 },     // 9 id 15 afraid: backs off, arms up
-	{ 109, 138, 0, 1024 },   // 10 id 16 settles into a relaxed stance
-	{ 109, 138, 0, -3072 },  // 11 id 17 the same backwards, quickly: ready to go again
-	{ 139, 148, 1, 128 },    // 12 id 18 relaxed, hand on hip
+	{ 0, 9, 1, 384 }, { 10, 33, 1, 1536 }, { 34, 57, 1, 1792 }, { 58, 77, 1, 1024 },     // 11..
+	{ 78, 108, 0, 512 }, { 109, 138, 0, 1024 }, { 109, 138, 0, -3072 }, { 139, 148, 1, 128 },     // 15..
+	{ 149, 203, 0, 640 }, { 204, 218, 0, 1024 }, { 219, 233, 0, 1024 }, { 234, 248, 0, 1024 },     // 19..
+	{ 249, 263, 0, 1024 }, { 264, 293, 0, 512 }, { 294, 323, 0, 512 }, { 324, 338, 0, 1024 },     // 23..
+	{ 339, 353, 0, 1024 }, { 354, 383, 0, 512 }, { 384, 413, 0, 512 }, { 414, 428, 0, 1024 },     // 27..
+	{ 429, 443, 0, 1024 }, { 444, 473, 0, 512 }, { 474, 504, 0, 512 }, { 505, 519, 0, 1024 },     // 31..
+	{ 520, 534, 0, 1024 }, { 535, 565, 0, 512 }, { 566, 595, 0, 512 }, { 596, 625, 0, 512 },     // 35..
+	{ 626, 640, 0, 1024 }, { 641, 655, 0, 1024 }, { 656, 685, 0, 512 }, { 686, 715, 0, 512 },     // 39..
+	{ 716, 730, 0, 1024 }, { 731, 745, 0, 1024 }, { 746, 775, 0, 512 }, { 776, 805, 0, 512 },     // 43..
+	{ 806, 820, 0, 1024 }, { 821, 835, 0, 1024 }, { 836, 850, 0, 1024 },     // 47..
 };
-enum { MA_STAND, MA_WALK, MA_RUN, MA_TIRED, MA_HIT, MA_FALL = 8, MA_AFRAID, MA_RELAX_IN, MA_RELAX_OFF, MA_RELAX };
+enum { MA_STAND = 11, MA_WALK, MA_RUN, MA_TIRED, MA_AFRAID, MA_RELAX_IN, MA_RELAX_OFF, MA_RELAX, MA_LOOK, MA_HURT,
+       MA_STEP = 48, MA_STEP_BACK };
+#define TAB(id) ANIM[(id) - 11]
+
+// 0x52c940: the motion a blow gives her, by attack id, { from ahead, from behind } and the same when it kills
+static const u8 HURT[0x35][4] = {
+	[0] = { 20, 21 },
+	[1] = { 28, 29, 28, 29 }, [2] = { 28, 29, 28, 29 }, [4] = { 28, 29, 28, 29 }, [6] = { 28, 29, 28, 29 },
+	[8] = { 22, 23, 22, 23 }, [9] = { 22, 23, 22, 23 },
+	[12] = { 39, 40, 45, 45 }, [13] = { 39, 40, 45, 45 }, [14] = { 34, 35, 36, 37 }, [15] = { 39, 40, 45, 45 },
+	[16] = { 39, 40, 45, 45 }, [17] = { 34, 35, 36, 37 }, [18] = { 30, 31, 32, 33 }, [19] = { 38, 38, 38, 38 },
+	[20] = { 38, 38, 38, 38 }, [21] = { 38, 38, 38, 38 }, [22] = { 38, 38, 38, 38 }, [23] = { 39, 40, 45, 45 },
+	[24] = { 43, 44, 45, 46 },
+	[42] = { 22, 23, 24, 25 }, [43] = { 47, 47, 24, 25 }, [44] = { 26, 27, 28, 29 }, [45] = { 26, 27, 28, 29 },
+	[46] = { 34, 35, 36, 37 }, [47] = { 30, 31, 32, 33 }, [48] = { 34, 35, 36, 37 }, [49] = { 30, 31, 32, 33 },
+	[50] = { 38, 38, 38, 38 }, [51] = { 38, 38, 38, 38 }, [52] = { 43, 44, 45, 46 },
+};
 
 static char s_pack[64];
 static Character s_chr;
 static Anim s_anim;
 static bool s_loaded;
+static bool s_posed;               // drawn since she was put down: a motion blends from the last pose
+static float s_draw_dt;
 static u64 s_retry;                // after a load that failed, when to try again
 static const Collision* s_col;
 
@@ -59,20 +79,33 @@ static struct {
 	int wait_room;           // active type 2: waits until James is in this room past x -86700
 	float x, y, z, yaw;
 	float speed;             // EnLOCAL-like spd (+0xa8): 1.4 walking, 3.5 running, 500 units each
-	int sub;
+	int main, sub, was;      // 0x1fb3980, 0x1fb3988, 0x1fb398c (the sub state before)
+	u32 flags;               // 0x1fb3990
 	int anim;
-	float frame;
-	bool anim_end;
+	float frame, prev_frame;
+	bool anim_end, anim_new, replay;       // 0x1fb3998 bit 0; for the draw; 0x1fb3994 bit 0x40
+	float blend;             // seconds left of a motion's start: no other state until then (0x1fb3994 bits 2, 4)
+	float blend_len;
+	int relax;               // 0x1fb3b4a: settling, relaxed, looking about
+	float relax_time;        // 0x1fb3b2c
 	float hp, hp_max;
+	float tired;             // 0x1fb3b40: running tires her, in ticks of 1/60 s, up to 600
 	float invuln;            // DAT_01fb3b28: two seconds after a hit
 	float sub_time;          // DAT_01fb3b24: time in the walk / run sub state
-	float dead_time;
+	bool hurt, dead, dead_over;            // 0x1fb3b4b, 0x1fb3b4c, 0x1fbad17
+	int hurt_anim;           // 0x1fb3b48
+	float hurt_dir;          // +0xb4: the way it moves her, from her facing
+	int step;                // 0x1fb397c: pushed from behind 1, from ahead -1
+	bool lost;               // 0x1fb397e: no point of the trail is in sight
+	bool hurry;              // 0x1fb3b52: James is 7000 ahead, until he is within 6000
+	float ex, ez;            // where the last update left her
+	float look[2];           // +0x25c, +0x260: her head's pitch and yaw
 	float trail[TRAIL][3];
 	float trail_time;        // DAT_01fb3b34
 	float stand_time;        // DAT_01fb3b20: time standing about (relaxes after 6 s)
 	float radius;            // her column: 150, 50 when resting (active type 1)
+	float head;              // 0x1fb38a4: the way she walks
 	float tx, tz;            // where she heads (DAT_01fb38a8)
-	float step_snd;
 	float last_px, last_pz;
 	u32 drawn, updated;
 } M;
@@ -81,22 +114,17 @@ static struct {
 // and 0 when she is created (0x52c000); EventMain (0x48ecb0) reads it every frame all the same, so
 // before she first comes along it is 0 ("near") and after she leaves it keeps her last distance.
 static float s_ending_dist;
-// Running into her (0x52cf70, counted by EventMain into 0x1f7da7b): James within 365 of her, faster
-// than 3 m/s, heading at her. Latched until it no longer holds (the PC waits for her reaction).
+// 0x52cf70: James runs into her, within 365 of her, faster than 3 m/s and straight at her. She stumbles
+// (0x52d280), and EventMain counts it into 0x1f7da7b.
 static float s_bump_px, s_bump_pz;
-static bool s_bump_latch;
 
-static void bump_check(const EnPlayer* p, float dt)
+static bool bumped(const EnPlayer* p, float dist3, float dt)
 {
 	float mx = p->x - s_bump_px, mz = p->z - s_bump_pz;
 	s_bump_px = p->x, s_bump_pz = p->z;
-	float step = sqrtf(mx * mx + mz * mz);
-	float dx = p->x - M.x, dz = p->z - M.z, d = sqrtf(dx * dx + dz * dz);
-	bool on = dt > 0.0f && step < 200.0f && step / dt > 1500.0f && d < 365.0f && d > 1.0f &&
-	          (mx * dx + mz * dz) / (step * d) < -0.85f;
-	if (on && !s_bump_latch)
-		prog_score_bump();
-	s_bump_latch = on;
+	float step = hypotf(mx, mz), dx = p->x - M.x, dz = p->z - M.z, d = hypotf(dx, dz);
+	return dt > 0.0f && step < 200.0f && step / dt > 1500.0f && dist3 < 365.0f && d > 1.0f &&
+	       (sinf(p->yaw) * dx + cosf(p->yaw) * dz) / d < -0.85f;
 }
 
 // Appear points (maria_apeear_point_list, 0x6cd6d0): coming into room `now` from room `prev`, she
@@ -169,28 +197,52 @@ static bool clear_line(float x0, float z0, float x1, float z1, float y)
 	return (cx - x1) * (cx - x1) + (cz - z1) * (cz - z1) < 1.0f;
 }
 
-static void set_anim(int a)
+static void set_anim(int id, float blend)
 {
-	if (M.anim != a) {
-		M.anim = a;
-		M.frame = ANIM[a].speed < 0 ? ANIM[a].end : ANIM[a].start;
-		M.anim_end = false;
-	}
+	const MarAnim* t = &TAB(id);
+	M.anim = id;
+	M.frame = t->speed < 0 ? t->end : t->start;
+	M.prev_frame = -1.0f;
+	M.anim_end = false;
+	M.anim_new = true;
+	M.blend = M.blend_len = blend;
 }
 
-static void step_anim(float rate, float dt)
+static void step_anim(float dt)
 {
-	const MarAnim* t = &ANIM[M.anim];
-	float len = (float)(t->end - t->start + 1);
-	M.frame += dt * 30.0f * (t->speed / 2048.0f) * rate;
+	const MarAnim* t = &TAB(M.anim);
+	M.prev_frame = M.frame;
+	M.frame += dt * 30.0f * (t->speed / 2048.0f);
 	if (t->loop) {
-		while (M.frame >= t->end + 1.0f) M.frame -= len;
+		while (M.frame >= t->end + 1.0f) M.frame -= (float)(t->end - t->start + 1);
 	} else if (M.frame >= t->end) {
 		M.frame = t->end;
 		M.anim_end = true;
 	} else if (M.frame <= t->start && t->speed < 0) {
 		M.frame = t->start;
 		M.anim_end = true;
+	}
+}
+
+static int anim_frame(void) { return (int)M.frame - TAB(M.anim).start; }        // 0x539510
+
+// 0x52a080: another sub state, once the motion of the last one is in
+static void enter(int sub)
+{
+	if (M.blend > 0.0f || M.sub == sub)
+		return;
+	M.was = M.sub;
+	M.sub = sub;
+	M.flags = SUB_FLAGS[sub];
+}
+
+static void done(void)                       // 0x52a0c0 and its copies
+{
+	enter(SUB_STAND);
+	if (M.was == SUB_HURT) {
+		M.invuln = 2.0f;
+		M.hurt = false;
+		M.was = -1;
 	}
 }
 
@@ -264,9 +316,13 @@ static void fill_trail(float x, float z)
 static void stand_at(const EnPlayer* p, float x, float y, float z, float yaw)
 {
 	M.x = x, M.y = y, M.z = z, M.yaw = yaw;
-	M.speed = 0.0f;
-	M.sub = SUB_STAND;
-	set_anim(MA_STAND);
+	M.ex = x, M.ez = z;                      // 0x52c000
+	M.speed = M.tired = M.stand_time = M.relax_time = M.sub_time = M.invuln = M.trail_time = 0.0f;
+	M.main = MAIN_STAND, M.sub = SUB_STAND, M.was = 0, M.flags = SUB_FLAGS[SUB_STAND];
+	M.hurt = M.lost = M.hurry = M.replay = false;
+	M.relax = M.step = 0;
+	set_anim(MA_STAND, 0.0f);
+	s_posed = false;
 	fill_trail(p->x, p->z);
 	M.tx = p->x, M.tz = p->z;
 }
@@ -322,29 +378,39 @@ static bool place(const EnPlayer* p)
 
 // MariaSetStraightRoot (0x52adc0): heads for James when nothing stands between them, else for the
 // newest point of his trail she can see; the trail gets a point every half second he moves.
+static bool s_see;                 // 0x1fb3b4f
+
 static void route(const EnPlayer* p, float dt)
 {
-	if (p->x != M.last_px || p->z != M.last_pz)
+	float ox = M.last_px, oz = M.last_pz;
+	if (p->x != ox || p->z != oz)
 		M.trail_time += dt;
 	M.last_px = p->x, M.last_pz = p->z;
-	// a new point when half a second of walking has passed, or at once when James went round a
-	// corner from the last one
-	if (M.trail_time >= 0.5f || !clear_line(M.trail[0][0], M.trail[0][2], p->x, p->z, M.y)) {
+	// a new point when half a second of walking has passed, or, when James went round a corner from the last one,
+	// where he was the frame before
+	bool clear = clear_line(M.trail[0][0], M.trail[0][2], p->x, p->z, M.y);
+	if (M.trail_time >= 0.5f || !clear) {
 		memmove(&M.trail[1], &M.trail[0], sizeof M.trail[0] * (TRAIL - 1));
-		M.trail[0][0] = p->x, M.trail[0][2] = p->z;
+		M.trail[0][0] = clear ? p->x : ox, M.trail[0][2] = clear ? p->z : oz;
 		M.trail_time = M.trail_time < 0.5f ? 0.0f : M.trail_time - 0.5f;
 	}
-	if (clear_line(M.x, M.z, p->x, p->z, M.y)) {
+	s_see = clear_line(M.x, M.z, p->x, p->z, M.y);
+	if (s_see) {
+		if (M.lost) {
+			M.lost = false;
+			fill_trail(p->x, p->z);
+		}
 		M.tx = p->x, M.tz = p->z;
 		return;
 	}
 	int i = 0;
-	while (i < TRAIL - 1 && !clear_line(M.x, M.z, M.trail[i][0], M.trail[i][2], M.y))
+	while (i < TRAIL && !clear_line(M.x, M.z, M.trail[i][0], M.trail[i][2], M.y))
 		i++;
+	if (i == TRAIL)
+		M.lost = true, i = TRAIL - 1;
 	M.tx = M.trail[i][0], M.tz = M.trail[i][2];
-	if (hypotf(M.tx - M.x, M.tz - M.z) < 150.0f) {
+	if (hypotf(M.tx - M.x, M.tz - M.z) < 150.0f)
 		M.x = M.tx, M.z = M.tz;     // reached a trail point
-	}
 }
 
 // 0x529d60: turns toward a heading, 15 * 0.323 of the difference a second.
@@ -356,11 +422,10 @@ static void turn_to(float target, float dt)
 	else M.yaw = wrap(M.yaw + step);
 }
 
-static void move(float dt)
+static void move(float dir, float dt)
 {
 	if (M.speed <= 0.0f || !s_col)
 		return;
-	float dir = atan2f(M.tx - M.x, M.tz - M.z);
 	float v = M.speed * 500.0f * dt;
 	float nx = M.x + sinf(dir) * v, nz = M.z + cosf(dir) * v;
 	float ny;
@@ -376,20 +441,261 @@ static void move(float dt)
 		M.x = nx, M.z = nz, M.y = ny;
 }
 
-// Footsteps on the walk and run cycles (MariaCheckSoundLower, SE 0x4a57 on the default floor).
-static void footsteps(float f0)
+int maria_step_id(int material)               // 0x52c2b0
 {
-	if (M.anim != MA_WALK && M.anim != MA_RUN)
-		return;
-	const MarAnim* t = &ANIM[M.anim];
-	float half = (t->end - t->start + 1) * 0.5f;
-	float a = f0 - t->start, b = M.frame - t->start;
-	if (b < a) b += 2.0f * half;
-	if ((a < 1.0f && b >= 1.0f) || (a < 1.0f + half && b >= 1.0f + half)) {
-		float pos[3] = { M.x, M.y, M.z };
-		sfx_play_at(19031, M.anim == MA_RUN ? 0.5f : 0.35f, pos);
+	switch (material) {
+	case 1: case 3: case 4: return 19035;
+	case 2: return 19032;
+	case 5: case 9: case 11: return 19038;
+	case 6: return 19037;
+	case 7: return 19036;
+	case 8: return 19033;
+	case 10: return 19034;
+	default: return 19031;
 	}
 }
+
+static bool passed(int f)                     // the motion came to its frame f
+{
+	float at = (float)(TAB(M.anim).start + f);
+	return M.frame >= at ? M.prev_frame < at || M.prev_frame > M.frame : false;
+}
+
+// 0x52c2b0 her steps and 0x529f50 her voice, at frames of the motion
+static void sounds(void)
+{
+	static const u8 T[][5] = {                // motion, frames
+		{ MA_RELAX_IN, 18 }, { MA_AFRAID, 10, 16, 22, 26 }, { MA_STEP, 6, 12 }, { MA_WALK, 5, 17 }, { MA_RUN, 5, 17 },
+		{ 20, 6, 10 }, { 21, 4, 12 }, { 22, 2, 4, 9 }, { 23, 4, 9, 13 }, { 24, 3, 6 }, { 25, 3, 5, 9 }, { 26, 5, 8 },
+		{ 27, 4, 8 }, { 28, 5, 8 }, { 29, 5, 9 }, { 30, 6, 12 }, { 31, 4, 5, 13 }, { 34, 2, 6 }, { 35, 7, 13 },
+		{ 39, 3, 11 }, { 40, 2, 11 }, { 47, 10 },
+	};
+	float pos[3] = { M.x, M.y, M.z };
+	for (u32 i = 0; i < sizeof T / sizeof *T; i++)
+		for (int k = 1; k < 5 && T[i][0] == M.anim && T[i][k]; k++)
+			if (passed(T[i][k])) {
+				sfx_play_at(maria_step_id(sfx_floor_material(M.x, M.y, M.z)),
+				            M.sub == SUB_WALK || M.sub == SUB_RUN ? 0.7f : M.sub == SUB_HURT ? 0.6f : 0.4f, pos);
+				blood_footstep(pos, M.yaw);
+			}
+	if ((M.sub == SUB_TIRED || M.sub == SUB_HURT) && passed(1))
+		sfx_play_at(M.sub == SUB_TIRED ? 19039 : M.dead ? 19041 : 19040, M.sub == SUB_TIRED ? 0.5f : M.dead ? 1.0f : 0.7f, pos);
+}
+
+// 0x52b8d0: what she is after
+static void pick_main(float dist)
+{
+	if (M.hurt)
+		return;
+	if (M.waiting) {                          // active types 0 to 2
+		if (M.lost) { M.main = MAIN_STAND; return; }
+	} else {
+		if ((dist > 1000.0f || !s_see) && !M.lost) { M.main = MAIN_FOLLOW; return; }
+		if (M.step) { M.main = MAIN_PUSHED; return; }
+		if (M.tired >= 400.0f || M.hp < M.hp_max * 0.5f) { M.main = MAIN_TIRED; return; }
+		if (M.lost) { M.main = MAIN_STAND; return; }
+		if (enemy_near(1e9f) && M.stand_time >= 6.0f) { M.main = MAIN_ALERT; return; }     // 0x5422b0
+	}
+	M.main = M.stand_time < 6.0f && move_last()->state != MV_RELAX ? MAIN_STAND : MAIN_BORED;  // James relaxing too
+}
+
+static void run_main(float dist)              // 0x52a1f0 .. 0x52a570
+{
+	switch (M.main) {
+	case MAIN_STAND:
+		if (M.flags & F_RELAX_OFF) enter(SUB_RELAX_OFF);
+		else if (M.flags & F_DONE) done();
+		break;
+	case MAIN_FOLLOW:
+		if (M.flags & F_RELAX_OFF) enter(SUB_RELAX_OFF);
+		else if ((M.flags & F_RUN) && dist >= 2000.0f) enter(SUB_RUN);
+		else if ((M.flags & F_WALK) && (dist >= 1000.0f || !s_see)) enter(SUB_WALK);
+		else if (M.flags & F_DONE) done();
+		break;
+	case MAIN_ALERT:
+		if (M.flags & F_AFRAID) enter(SUB_AFRAID);
+		else if (M.flags & F_DONE) done();
+		break;
+	case MAIN_TIRED:
+		if (M.flags & F_TIRED) enter(SUB_TIRED);
+		else if (M.flags & F_DONE) done();
+		break;
+	case MAIN_BORED:
+		if (M.flags & F_RELAX) enter(SUB_RELAX);
+		else if (M.flags & F_DONE) done();
+		break;
+	case MAIN_HURT:
+		if (M.flags & F_HURT) enter(SUB_HURT);
+		if (M.flags & F_DONE) done();
+		break;
+	case MAIN_PUSHED:
+		if (M.flags & F_STEP) enter(SUB_STEP);
+		break;
+	}
+}
+
+static void slow_down(float dt)               // 0x529e10
+{
+	M.speed = fmaxf(M.speed - dt * (M.was == SUB_RUN ? 10.0f : 8.0f), 0.0f);
+}
+
+// 0x52a5b0 .. 0x52ab10, 0x52c750
+static void run_sub(float dist, float dt)
+{
+	float ticks = dt * 60.0f;
+	int f = anim_frame();
+	if (M.sub <= SUB_AFRAID) {
+		M.stand_time = M.room == 0x46 ? 0.0f : M.stand_time + dt;
+		M.sub_time = 0.0f;
+	} else {
+		M.stand_time = 0.0f;
+	}
+	if (M.sub != SUB_RELAX)
+		M.relax_time = 0.0f;
+	if (M.sub == SUB_STAND || M.sub == SUB_RELAX || (M.sub >= SUB_AFRAID && M.sub <= SUB_STEP))
+		M.tired -= ticks;
+	switch (M.sub) {
+	case SUB_STAND:
+		slow_down(dt);
+		break;
+	case SUB_RELAX:
+		// 0x52a610: she settles, stands relaxed for ten seconds, looks about, and so on
+		M.relax_time += dt;
+		slow_down(dt);
+		if (M.relax == 1 ? M.relax_time >= 10.0f : M.anim_end) {
+			if (M.relax == 2)
+				M.relax_time = 0.0f;
+			M.relax = M.relax == 1 ? 2 : 1;
+			M.replay = true;
+		}
+		if (M.main != MAIN_BORED) {
+			M.flags |= F_RELAX_OFF;
+			M.relax = 0;
+		}
+		break;
+	case SUB_RELAX_OFF:
+		slow_down(dt);
+		if (M.anim_end)
+			M.flags = (M.flags & ~F_RELAX_OFF) | F_DONE;
+		break;
+	case SUB_AFRAID:
+		slow_down(dt);
+		if (M.anim_end) {
+			M.flags = (M.flags & ~F_AFRAID) | F_DONE;
+			M.stand_time = 0.0f;
+		}
+		break;
+	case SUB_TIRED:
+		M.sub_time = 0.0f;
+		M.hp = fminf(M.hp + dt * 0.5f, M.hp_max);
+		slow_down(dt);
+		if ((M.tired < 300.0f && M.hp >= M.hp_max * 0.5f) || dist >= 1000.0f)
+			M.flags = (M.flags & ~F_TIRED) | F_DONE;
+		break;
+	case SUB_STEP:
+		M.speed = f >= 2 && f <= 6 ? 1.0f : 0.0f;
+		M.hurt_dir = M.step == 1 ? 0.0f : -PI;
+		if (M.anim_end) {
+			M.flags = (M.flags & ~F_STEP) | F_DONE;
+			M.step = M.relax = 0;
+		}
+		break;
+	case SUB_WALK:
+	case SUB_RUN: {
+		M.sub_time += dt;
+		if (M.sub == SUB_RUN) {
+			M.tired += ticks * 2.0f;          // 0x52ab10 and 0x52b7f0
+			M.hurry = dist >= 7000.0f || (M.hurry && dist >= 6000.0f);
+		}
+		float top = M.sub == SUB_WALK ? 1.4f : M.hurry ? 5.0f : 3.5f, up = M.sub == SUB_WALK ? 2.0f : 3.0f;
+		M.speed = M.speed <= top ? fminf(M.speed + dt * up, top)
+		                         : fmaxf(M.speed - dt * (M.sub == SUB_WALK ? 4.0f : 3.0f), top);
+		M.head = atan2f(M.tx - M.x, M.tz - M.z);
+		turn_to(M.head, dt);
+		if (M.sub_time >= (M.sub == SUB_WALK ? 1.06f : 0.91f) || M.lost)
+			M.flags |= F_DONE;
+		break;
+	}
+	case SUB_HURT:
+		M.sub_time = 0.0f;
+		slow_down(dt);
+		if (M.anim == M.hurt_anim && M.blend <= 0.0f)
+			switch (M.anim) {
+			case 20: case 22: case 26: case 34:
+				M.speed = f < 2 || f > 6 ? 0.2f : 1.0f;
+				break;
+			case 21: case 23: case 27: case 35:
+				if (f >= 3)
+					M.speed = f < 6 ? 1.2f : 0.3f;
+				break;
+			case 24: case 25: case 28: case 29: case 32: case 33: case 36: case 37: case 38: case 41: case 42: case 45: case 46:
+				if (f > 1 && f < 15)
+					M.speed = f * 0.05f;
+			}
+		if (M.anim_end && M.anim == M.hurt_anim) {
+			if (M.dead)
+				M.dead_over = true;
+			else
+				M.flags = (M.flags & ~F_HURT) | F_DONE;
+		}
+		break;
+	}
+	M.tired = fmaxf(fminf(M.tired, 600.0f), 0.0f);
+	move(M.sub == SUB_STEP || M.sub == SUB_HURT ? wrap(M.yaw + M.hurt_dir) : M.head, dt);
+}
+
+static void run_anim(int sub_was)             // 0x52bb80
+{
+	if (M.sub == sub_was && !M.replay)
+		return;
+	M.replay = false;
+	static const float B2 = 2.0f / 30.0f, B4 = 4.0f / 30.0f, B10 = 10.0f / 30.0f;
+	switch (M.sub) {
+	case SUB_STAND:     set_anim(MA_STAND, B4); break;
+	case SUB_RELAX:     set_anim(M.relax == 0 ? MA_RELAX_IN : M.relax == 1 ? MA_RELAX : MA_LOOK, B4); break;
+	case SUB_RELAX_OFF: set_anim(MA_RELAX_OFF, B4); break;
+	case SUB_AFRAID:    set_anim(MA_AFRAID, B4); break;
+	case SUB_TIRED:     set_anim(MA_TIRED, B4); break;
+	case SUB_STEP:      set_anim(M.step == 1 ? MA_STEP : MA_STEP_BACK, B4); break;
+	case SUB_WALK:      set_anim(MA_WALK, M.was == SUB_RELAX_OFF ? B2 : M.was == SUB_RUN ? B10 : B4); break;
+	case SUB_RUN:       set_anim(MA_RUN, M.was == SUB_WALK ? B10 : B4); break;
+	case SUB_HURT:      set_anim(M.hurt_anim, B4); break;
+	}
+}
+
+// 0x52b640: her head turns to the nearest one she sees, James or an enemy (0x542300 with her areas, 0x542e80:
+// a ball 2000 ahead of her in the lit rooms, 600 in the dark ones; 0x542eb0: 1000 about her for enemies), at 10 x
+// 0.3235 of the gap a second. The items she looks at too are left out.
+static void look_about(const EnPlayer* p, float dt)
+{
+	float yaw = 0.0f, pitch = 0.0f, best = 1e9f, s = sinf(M.yaw), c = cosf(M.yaw), r = combat_dark() ? 600.0f : 2000.0f;
+	if (M.sub != SUB_AFRAID && M.sub != SUB_TIRED && M.sub != SUB_HURT)
+		for (int i = -1; i < enemy_count(); i++) {
+			const Enemy* e = i < 0 ? NULL : enemy_get(i);
+			if (i >= 0 && !enemy_alive(e))
+				continue;
+			float x = e ? e->x : p->x, z = e ? e->z : p->z, y = p->y - 800.0f, d = hypotf(x - M.x, z - M.z);
+			if (d >= best || (hypotf(x - M.x - s * r, z - M.z - c * r) > r &&
+			                  (!e || hypotf(x - M.x - s * 100.0f, z - M.z - c * 100.0f) > 1000.0f)) ||
+			    !clear_line(M.x, M.z, x, z, M.y))
+				continue;
+			if (e) {
+				float cx, cz, cr, top, bottom;
+				enemy_hit_cylinder(e, &cx, &cz, &cr, &top, &bottom);
+				y = top + 0.15f * (bottom - top);
+			}
+			best = d;
+			yaw = wrap(atan2f(x - M.x, z - M.z) - M.yaw);
+			pitch = atan2f(M.y - 800.0f - y, d);
+		}
+	yaw = yaw < -0.8f ? -0.8f : yaw > 0.8f ? 0.8f : yaw;
+	pitch = pitch < -0.4f ? -0.4f : pitch > 0.5f ? 0.5f : pitch;
+	float k = fminf(10.0f * 0.32345787f * dt, 1.0f);
+	M.look[0] += (pitch - M.look[0]) * k;
+	M.look[1] += (yaw - M.look[1]) * k;
+}
+
+static void hurt(int id, float ap, float dx, float dz);
 
 void maria_update(const EnPlayer* p, float dt)
 {
@@ -429,137 +735,71 @@ void maria_update(const EnPlayer* p, float dt)
 	}
 	if (!M.here && !M.waiting)
 		return;
-	float f0 = M.frame;
-	if (M.invuln > 0.0f) M.invuln -= dt;
-	float dist = hypotf(p->x - M.x, p->z - M.z);
-	if (M.here) {
-		s_ending_dist = sqrtf(dist * dist + (p->y - M.y) * (p->y - M.y));
-		if (M.sub < SUB_DAMAGE)
-			bump_check(p, dt);
-	}
-	if (M.sub == SUB_DYING) {
-		step_anim(1.0f, dt);
-		if (M.anim_end) M.dead_time += dt;
-		return;
-	}
-	if (M.sub == SUB_DAMAGE) {
-		step_anim(1.0f, dt);
-		M.speed = 0.0f;
-		if (M.anim_end) {
-			M.sub = SUB_STAND;
-			M.invuln = 2.0f;
-			set_anim(MA_STAND);
-		}
-		return;
-	}
-	if (M.waiting) {
-		turn_to(atan2f(p->x - M.x, p->z - M.z), dt * 0.3f);
-		step_anim(1.0f, dt);
-		return;
-	}
-	route(p, dt);
-	bool see = M.tx == p->x && M.tz == p->z;
-	// 0x52b8d0 / 0x52a280: run when 2000 away, walk when 1000 away or out of sight, else stand
-	// (catching her breath when hurt: tired, 0x52a810, half a point a second)
-	// standing: tired when hurt (main state 4), afraid with an enemy about (2, alert: the PC asks
-	// the radio's enemy flag, the port an enemy within 3000), relaxed after 6 s of nothing (5)
-	int want = dist >= 2000.0f ? SUB_RUN : (dist > 1000.0f || !see) ? SUB_WALK
-	         : M.hp < M.hp_max * 0.5f ? SUB_TIRED
-	         : enemy_nearest(M.x, M.z) < 3000.0f ? SUB_AFRAID
-	         : M.stand_time >= 6.0f ? SUB_RELAX : SUB_STAND;
-	if (M.sub == SUB_RELAX && want != SUB_RELAX) {
-		want = SUB_RELAX_OFF;       // 0x52a700: the relaxed stance unwinds first
-	} else if (M.sub == SUB_RELAX_OFF) {
-		want = M.anim_end ? (want == SUB_RELAX ? SUB_STAND : want) : SUB_RELAX_OFF;
-	}
-	if (want != M.sub) {
-		// walking and running keep on for at least 1.06 / 0.91 s (0x6cdf80 / 0x6cdf84)
-		bool hold = (M.sub == SUB_WALK && M.sub_time < 1.06f && want < SUB_WALK) ||
-		            (M.sub == SUB_RUN && M.sub_time < 0.91f && want < SUB_WALK);
-		if (!hold) {
-			M.sub = want;
-			M.sub_time = 0.0f;
+	float dist = sqrtf((p->x - M.x) * (p->x - M.x) + (p->y - M.y) * (p->y - M.y) + (p->z - M.z) * (p->z - M.z));
+	if (M.here)
+		s_ending_dist = dist;
+	// 0x529e70: someone's column pushed her while she stood: she steps with it
+	if (M.main != MAIN_PUSHED) {
+		float dx = M.x - M.ex, dz = M.z - M.ez;
+		M.step = 0;
+		if (M.speed == 0.0f && hypotf(dx, dz) > 0.1f) {
+			M.step = fabsf(wrap(M.yaw - atan2f(dx, dz))) >= PI / 2.0f ? -1 : 1;
+			M.flags |= F_STEP;
 		}
 	}
-	M.sub_time += dt;
-	M.stand_time = (M.sub == SUB_STAND || M.sub == SUB_RELAX) ? M.stand_time + dt : 0.0f;
-	float rate = 1.0f;
-	switch (M.sub) {
-	case SUB_WALK:
-		// 0x52aa00: speeds up to 1.4 at 2 a second
-		M.speed = M.speed < 1.4f ? fminf(M.speed + dt * 2.0f, 1.4f) : fmaxf(M.speed - dt * 4.0f, 1.4f);
-		set_anim(MA_WALK);
-		rate = M.speed / 1.12f;          // 561 units/s at rate 1 (measured from lll_mar.anm)
-		break;
-	case SUB_RUN: {
-		// 0x52ab10: up to 3.5 at 3 a second, 5.0 once she is 6000 behind (after falling 7000)
-		float top = dist >= 6000.0f ? 5.0f : 3.5f;
-		M.speed = M.speed < top ? fminf(M.speed + dt * 3.0f, top) : fmaxf(M.speed - dt * 3.0f, top);
-		set_anim(MA_RUN);
-		rate = M.speed / 3.5f;
-		break;
+	if (bumped(p, dist, dt) && !M.hurt && !M.dead) {
+		prog_score_bump();
+		hurt(0, 0.0f, sinf(p->yaw), cosf(p->yaw));
 	}
-	case SUB_RELAX:
-		M.speed = fmaxf(M.speed - dt * 8.0f, 0.0f);
-		if (M.anim != MA_RELAX_IN && M.anim != MA_RELAX) set_anim(MA_RELAX_IN);
-		else if (M.anim == MA_RELAX_IN && M.anim_end) set_anim(MA_RELAX);
-		break;
-	case SUB_RELAX_OFF:
-		M.speed = 0.0f;
-		set_anim(MA_RELAX_OFF);
-		break;
-	case SUB_AFRAID:
-		M.speed = fmaxf(M.speed - dt * 8.0f, 0.0f);
-		set_anim(MA_AFRAID);         // plays once and holds
-		break;
-	case SUB_TIRED:
-		M.speed = fmaxf(M.speed - dt * 8.0f, 0.0f);
-		set_anim(MA_TIRED);
-		M.hp = fminf(M.hp + dt * 0.5f, M.hp_max);
-		break;
-	default:
-		M.speed = fmaxf(M.speed - dt * 8.0f, 0.0f);   // 0x529e10
-		set_anim(MA_STAND);
-		break;
-	}
-	float head = M.speed > 0.0f ? atan2f(M.tx - M.x, M.tz - M.z) : atan2f(p->x - M.x, p->z - M.z);
-	turn_to(head, dt);
-	move(dt);
-	step_anim(rate, dt);
-	footsteps(f0);
+	if (!M.dead)
+		M.hp = fminf(M.hp + dt, M.hp_max);    // 0x52d280: a point a second
+	if (M.here)
+		route(p, dt);
+	else
+		s_see = true, M.lost = false;
+	M.invuln = fmaxf(M.invuln - dt, 0.0f);
+	M.blend = fmaxf(M.blend - dt, 0.0f);
+	int sub = M.sub;
+	pick_main(dist);
+	run_main(dist);
+	run_sub(dist, dt);
+	run_anim(sub);
+	look_about(p, dt);
+	step_anim(dt);
+	sounds();
+	M.ex = M.x, M.ez = M.z;
+	s_draw_dt += dt;
 }
 
-// Damage from the direction (dx, dz): `id` James' attack, or -1 for an enemy's.
+// 0x52d280: a blow travelling (dx, dz) by the PC's attack id (James' up to 41, the enemies' from 42), 0 James
+// running into her.
 static void hurt(int id, float ap, float dx, float dz)
 {
 	M.hp -= ap;
-	prog_score_maria_hurt(ap, id >= 0);          // 0x539820 from 0x52d3b2
-	float pos[3] = { M.x, M.y, M.z };
-	M.speed = 0.0f;
-	if (M.hp <= 0.0f || id == 1 || id == 2 || id == 4 || id == 6 || (id >= 0x13 && id <= 0x16)) {
-		// 0x52c750 with the dead flag: the falling motion, then game over
-		M.hp = 0.0f;
-		M.sub = SUB_DYING;
-		set_anim(MA_FALL);
-		sfx_play_at(19041, 1.0f, pos);
-		return;
-	}
-	// MariaDamageMotionNo: front, back, left or right of her
-	float side = wrap(atan2f(-dx, -dz) - M.yaw);
-	int a = fabsf(side) < PI / 4.0f ? 0 : fabsf(side) > 3.0f * PI / 4.0f ? 1 : side > 0.0f ? 3 : 2;
-	M.sub = SUB_DAMAGE;
-	set_anim(MA_HIT + a);
-	sfx_play_at(19040, 0.7f, pos);
+	if (id)
+		prog_score_maria_hurt(ap, id < 0x2a);    // 0x539820 from 0x52d3b2
+	bool dead = id && (M.hp <= 0.0f || id == 1 || id == 2 || id == 4 || id == 6 || (id >= 0x13 && id <= 0x16) || id == 0x32 || id == 0x33);
+	// 0x52c940: the motion; past the table's end the PC reads on into its first rows
+	float way = wrap(atan2f(dx, dz) - M.yaw);
+	int row = id >= 0x3a ? id - 0x39 : id == 0x39 ? 0x2b : id >= 0x35 ? 0x18 : id;
+	int a = HURT[row < 0x35 ? row : 0][(dead ? 2 : 0) + (way >= -PI / 2.0f && way < PI / 2.0f)];
+	M.hurt_anim = a ? a : HURT[0][way >= -PI / 2.0f && way < PI / 2.0f];
+	M.hurt_dir = id ? way : M.hurt_anim == 20 ? PI : 0.0f;       // 0x52c750
+	M.hurt = true;
+	M.dead = dead;
+	M.relax = 0;
+	M.flags |= F_HURT;
+	M.main = MAIN_HURT;
 }
 
-bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
+bool maria_hit(int id, float x, float z, float yaw, float reach, float arc, float ap)
 {
-	if (!M.here || M.sub >= SUB_DAMAGE || M.invuln > 0.0f)
+	if (!M.here || M.hurt || M.dead || M.invuln > 0.0f)
 		return false;
 	float dx = M.x - x, dz = M.z - z;
 	if (sqrtf(dx * dx + dz * dz) > reach + M.radius || fabsf(wrap(atan2f(dx, dz) - yaw)) > arc)
 		return false;
-	hurt(-1, ap, dx, dz);
+	hurt(id, ap, dx, dz);
 	return true;
 }
 
@@ -567,9 +807,14 @@ bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
 // count for a tenth, and a bullet or a swing of the chainsaw or the great knife brings her down for good.
 void maria_struck(int id, float ap, float dx, float dz)
 {
-	if (!M.here || M.sub >= SUB_DAMAGE || (id >= 0x1f && id <= 0x29))
+	if (!M.here || M.dead || (id >= 0x1f && id <= 0x29))
 		return;
-	hurt(id, id > 7 && id < 0x1f ? ap * 0.1f : ap, dx, dz);
+	if (id > 7 && id < 0x1f)
+		ap *= 0.1f;
+	if (M.hurt)
+		M.hp = fmaxf(M.hp - ap, 0.0f);       // while she reels it only costs her health
+	else
+		hurt(id, ap, dx, dz);
 }
 
 bool maria_present(void) { return M.here || M.waiting; }
@@ -586,22 +831,27 @@ void maria_pushed(float x, float z) { M.x = x, M.z = z; }
 
 bool maria_target(const EnPlayer* james, EnPlayer* out)
 {
-	if (!M.here || M.sub == SUB_DYING)
+	if (!M.here || M.dead)
 		return false;
 	*out = (EnPlayer){ M.x, M.y, M.z, M.yaw, false, true, james->stomping, true };
 	return true;
 }
 float maria_distance(void) { return s_ending_dist; }
-bool maria_dead(void) { return M.sub == SUB_DYING && M.dead_time > 1.5f; }
+bool maria_dead(void) { return M.dead_over; }
 
 void maria_event_tick(float dt)
 {
-	if (!M.here || M.sub >= SUB_DAMAGE || !s_loaded)
+	if (!M.here || M.hurt || !s_loaded)
 		return;
 	M.speed = 0.0f;
-	if (M.anim != MA_STAND)
-		set_anim(MA_STAND);
-	step_anim(1.0f, dt);
+	if (M.sub != SUB_STAND) {
+		M.was = M.sub, M.sub = SUB_STAND, M.main = MAIN_STAND, M.flags = SUB_FLAGS[SUB_STAND];
+		M.relax = M.step = 0;
+		set_anim(MA_STAND, 4.0f / 30.0f);
+	}
+	M.blend = fmaxf(M.blend - dt, 0.0f);
+	step_anim(dt);
+	s_draw_dt += dt;
 }
 
 void maria_draw(const Mat4* view)
@@ -621,8 +871,21 @@ void maria_draw(const Mat4* view)
 	mat4_rotate_y(&model, M.yaw);
 	mat4_mul(&mv, view, &model);
 	gfx_modelview(&mv);
-	const MarAnim* t = &ANIM[M.anim];
-	chr_pose_loop(&s_chr, &s_anim, M.frame, t->loop ? t->start : 0, t->loop ? t->end : 0);
+	const MarAnim* t = &TAB(M.anim);
+	static ChrBlend blend;
+	if (!s_posed) {
+		memset(&blend, 0, sizeof blend);
+		s_posed = true, M.anim_new = false;
+	}
+	if (M.anim_new)
+		chr_blend_start(&blend, M.blend_len);
+	M.anim_new = false;
+	blend.loop_start = t->loop ? t->start : 0, blend.loop_end = t->loop ? t->end : 0;
+	blend.upper_root = -1;
+	blend.look_head = 9, blend.look_neck = 6, blend.neck_share = 0.2f;      // as the playable one's (main.c)
+	blend.look_pitch = M.look[0], blend.look_yaw = M.look[1];
+	chr_pose_blend(&s_chr, &s_anim, M.frame, &blend, s_draw_dt);
+	s_draw_dt = 0.0f;
 	float at[3] = { M.x, M.y, M.z };
 	chrlight_at(at, false);
 	shadow_cast(&s_chr, at, M.yaw);   // the port's own (see maria_load)

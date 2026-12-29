@@ -613,9 +613,9 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   0x80 (0x4a3d00), a yellowish haze.
 - Stomping a body James killed, again and again until he walks 1000 units away (`enemy.c`
   `enemy_corpse_stompable`): the port's choice; the PC never offers a dead body (0x542a10).
-- Maria (`maria.c`): looking about and pointing at enemies, the one-step shuffle, lying down in the resting rooms (type 1 stands), appear points in streamed town tiles,
-  being drawn behind the pause menu. In Born From a Wish, her hurt voice by damage state and her ground
-  speeds from the PC's table.
+- Maria (`maria.c`): turning her head to items, lying down in the resting rooms (type 1 stands), appear points in
+  streamed town tiles, being drawn behind the pause menu. In Born From a Wish, her hurt motions and voice by
+  damage state (0x549a10) and her ground speeds from the PC's table.
 - Music (`bgm.c`): situation pages 2 and 3 (0x515690: James under 0.2 health, an enemy within 6000 units; 19
   stages have areas for them) count every live enemy as active (the PC asks +0x148 & 0x400), but nests and
   Pyramid Head in stage 7; the menus that stop the game duck it to 0.5 (gEventIndex 5..9). Neither run on a

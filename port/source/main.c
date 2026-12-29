@@ -2466,11 +2466,7 @@ static void player_update(const Stick* cp, u32 held, float dt)
 	in.hp_frac = combat_hp() / JAMES_HP_MAX;
 	in.maria = combat_own_footsteps();
 	in.drag = combat_grip() == 8;
-	// 0x5422b0: an enemy is about (the PC's battle flag 0x400; here one that has seen or heard James)
-	for (int i = 0; i < enemy_count() && !in.enemy_near; i++) {
-		const Enemy* e = enemy_get(i);
-		in.enemy_near = enemy_alive(e) && !enemy_is_down(e) && e->alert > 0.0f && e->p_dist < 8000.0f;
-	}
+	in.enemy_near = enemy_near(1e9f);    // 0x5422b0: any live enemy, wherever it is (+0x148 & 0x400, set by 0x53a270)
 	if (s_have_col) {
 		// 0x536a20: a wall within 250 of a 900 probe ahead stops a run before it starts
 		float ex = s_px + sinf(s_yaw) * 900.0f, ez = s_pz + cosf(s_yaw) * 900.0f;

@@ -92,6 +92,7 @@ void combat_set_parts(int move_state);
 // Per frame from main.c: the room is dark, the flashlight is on (how far James sees enemies to lock
 // on to them, 0x52f2c0).
 void combat_set_sight(bool dark, bool flashlight);
+bool combat_dark(void);                       // a dark room, as combat_set_sight last said
 
 // What James' head turns to (0x535720): the locked target, else the nearest enemy or point (people,
 // items lying about) in his sight that the room does not hide. False: nothing, or he is busy

@@ -18,9 +18,10 @@ void maria_event_tick(float dt);                // a stage program has James: sh
 void maria_draw(const Mat4* view);
 
 // An enemy blow from (x, z) facing yaw, reaching `reach` within `arc` radians to either side:
-// true if it caught her (she takes `ap`).
-bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap);
+// true if it caught her (she takes `ap`); id is the PC's attack id.
+bool maria_hit(int id, float x, float z, float yaw, float reach, float arc, float ap);
 void maria_struck(int id, float ap, float dx, float dz);   // a blow of James' that met her column (0x52d280)
+int maria_step_id(int material);               // the sound of her step on a floor material
 bool maria_present(void);
 // A stage program puts her down following James: 0x539310 on her (0x105) at the end of a scene, or
 // 0x48fcc0 where it makes her
