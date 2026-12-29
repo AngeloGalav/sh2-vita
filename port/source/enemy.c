@@ -2445,6 +2445,123 @@ static void mkn_attack(Enemy* e, const EnPlayer* p, float dt)       // 0x4c2c70
 	recover_endurance(e, dt);
 }
 
+// 0x4c1bb0: the one listed with status 9 (room 205's) lies still, not to be hit or aimed at, until its
+// type is 7: EvProgGetLight (0x59b4c0, by 0x4a8750) sets that as James takes the flashlight. Then it
+// gets up and comes for him.
+static void mkn_event(Enemy* e)
+{
+	if (e->slv == 0) {
+		anim_set(e, 0x1b);
+		e->slv = 1;
+	} else if (e->slv == 1) {
+		reset_damage(e);
+		if (e->type != 7)
+			return;
+		anim_set(e, 0x17);
+		set_size(e, 150.0f, 800.0f, false);
+		float pos[3] = { e->x, e->y, e->z };
+		sfx_play_at(12505 + (int)(rnd() * 3.99f), 1.0f, pos);
+		e->type = glb_set() ? 4 : 1;
+		e->slv = 2;
+	} else if (e->anim_end) {
+		reset_damage(e);
+		go_raw(e, MKN_PRECAUTION);
+	}
+}
+
+void enemy_mannequin_wake(void)
+{
+	for (int i = 0; i < ENEMY_MAX; i++)
+		if (s_en[i].used && s_en[i].kind == EN_KIND_MKN && s_en[i].mlv == MKN_EVENT && s_en[i].slv < 2)
+			s_en[i].type = 7;
+}
+
+// The fall's clip, as slow as the fall is deep (0x6bb34c, 0x6bb348): 1.0 is 0x1000
+static float mkn_fall_rate(const Enemy* e, const EnPlayer* p)
+{
+	float n = sqrtf(fmaxf((p->y - e->y) * 0.18367347f + 0.25f, 0.0f)) - 1.0f;
+	return n < 0.5f ? 15.0f : 7.5f / n;
+}
+
+// 0x4c1cd0 (status 10) drops off its ledge, 0x4c20f0 (status 11) leaps from where it hides, once James is
+// within 4000. The first steers for the point 1000 ahead of him, or behind him where a wall is in the way;
+// the second goes straight on at 2000 with 7500 upward. aux[1] is the speed down (EnLOCAL +0xcc).
+static void mkn_fall(Enemy* e, const EnPlayer* p, float dt)
+{
+	bool leap = e->mlv == MKN_FALL2;
+	int seg;
+	if (check_damage(e)) {
+		reduce_hp(e);
+		set_hitback(e);
+	}
+	switch (e->slv) {
+	case 0:
+		if (e->p_dist >= 4000.0f)
+			return;
+		anim_set(e, 0x1c);
+		set_size(e, 250.0f, 200.0f, false);
+		e->aux[1] = leap ? -7500.0f : 0.0f;
+		e->rate = leap ? 0.0f : mkn_fall_rate(e, p);
+		e->slv = 1;
+		return;
+	case 1: {
+		float vx = sinf(e->yaw) * 2000.0f, vz = cosf(e->yaw) * 2000.0f, was = e->aux[1];
+		if (!leap) {
+			float ax = sinf(p->yaw) * 1000.0f, az = cosf(p->yaw) * 1000.0f;
+			if (s_col && col_ray(s_col, p->x, p->z, p->x + ax, p->z + az, p->y - 900.0f, -1, &seg) >= 0.0f)
+				ax = -ax, az = -az;
+			vx = p->x + ax - e->x, vz = p->z + az - e->z;
+			float d = sqrtf(vx * vx + vz * vz + (p->y - e->y) * (p->y - e->y));
+			if (d >= 2500.0f) {
+				float h = hypotf(vx, vz);
+				vx *= 2500.0f / h, vz *= 2500.0f / h;
+			}
+		}
+		e->aux[1] += 9800.0f * dt;
+		if (leap && was < 0.0f && e->aux[1] >= 0.0f)
+			e->rate = mkn_fall_rate(e, p);
+		float nx = e->x + vx * dt, nz = e->z + vz * dt, fy;
+		if (!s_col || col_ray(s_col, e->x, e->z, nx, nz, e->y - 50.0f, -1, &seg) < 0.0f)
+			e->x = nx, e->z = nz;
+		e->y += e->aux[1] * dt;
+		if (p->y - e->y >= 50.0f || e->aux[1] <= 0.0f)
+			return;
+		if (!s_col || !col_floor(s_col, e->x, e->z, e->y - 500.0f, 1500.0f, &fy))
+			fy = p->y;
+		if (e->y < fy)
+			return;
+		// 0x4a58b0: the town at night, 2 its first glb and 3 the other by day
+		int g = ev_glb_crd(), snd = g == 2 && ev_flag(251) ? 0x9d3b : g == 3 && !ev_flag(251) ? 0x9d46 : 0;
+		float pos[3] = { e->x, fy, e->z };
+		if (snd)
+			sfx_play_at(snd, 1.0f, pos);
+		e->y = fy;
+		anim_set(e, 0x1d);
+		e->type = 1;
+		set_timer(e, 30);
+		e->slv = 2;
+		return;
+	}
+	case 2: {
+		int left = reduce_timer(e, ticks60(dt));
+		if (!e->anim_end || left > 0)
+			return;
+		anim_set(e, 0x17);
+		set_size(e, 150.0f, 800.0f, false);
+		add_hp(e, 100.0f);
+		e->flags |= 0x10000;                // not to be hit while it gets up (0x4a6440)
+		e->slv = 3;
+		return;
+	}
+	case 3:
+		if (e->anim_end) {
+			e->flags &= ~0x10000u;
+			go_raw(e, MKN_CHASE);
+		}
+		return;
+	}
+}
+
 static void mkn_update(Enemy* e, const EnPlayer* p, float dt)
 {
 	e->p_dist = hypotf(p->x - e->x, p->z - e->z);
@@ -2452,7 +2569,8 @@ static void mkn_update(Enemy* e, const EnPlayer* p, float dt)
 		return;
 	switch (e->mlv) {
 	case MKN_STAY: mkn_stay(e, p, dt); break;
-	case MKN_EVENT: case MKN_FALL: case MKN_FALL2: go_raw(e, MKN_STAY); break;   // event drops, not ported
+	case MKN_EVENT: mkn_event(e); break;
+	case MKN_FALL: case MKN_FALL2: mkn_fall(e, p, dt); break;
 	case MKN_WANDER: mkn_wander(e, p, dt); break;
 	case MKN_PRECAUTION: mkn_precaution(e, p, dt); break;
 	case MKN_CHASE: mkn_chase(e, p, dt); break;
@@ -2465,7 +2583,11 @@ static void mkn_update(Enemy* e, const EnPlayer* p, float dt)
 		break;
 	case MKN_CONFUSE: go(e, SCU_PRECAUTION); break;   // fights other enemies, not ported
 	case MKN_DOWN: scu_down(e, p, dt); break;
-	case MKN_DYING: scu_dying(e); break;
+	case MKN_DYING:
+		if (e->status == 9)
+			ev_flag_set(2457, false);       // 0x59bca0
+		scu_dying(e);
+		break;
 	}
 	float f0 = e->frame;
 	float adv = anim_step(e, dt);
@@ -2516,12 +2638,25 @@ static void mkn_init(Enemy* e, int status)
 		set_size(e, 250.0f, 200.0f, true);
 		return;
 	case 9:
-		// lies in wait (event state 1 in the PC, it gets up when the story says so): wakes like a
-		// standing mannequin here
 		e->type = 6;
+		go_raw(e, MKN_EVENT);
 		scale = 0.7f;
+		if (ev_flag(2457)) {
+			// 0x59bba0: awake and not dead yet when the room was left (0x59bca0 clears the flag at its death)
+			e->type = 7;
+			go_raw(e, MKN_ATTACK);
+		} else {
+			anim_set(e, 0x1b);
+		}
 		break;
-	case 10: case 11: scale = 1.0f; break;   // drops from the ceiling (not ported): stands instead
+	case 10: case 11:                  // up on a ledge, or behind a fence, until James comes near
+		e->type = status == 10 ? 2 : 3;
+		e->lie = 1;
+		if (status == 10)
+			e->y = e->aux[0];
+		go_raw(e, status == 10 ? MKN_FALL : MKN_FALL2);
+		anim_set(e, 0x1c);
+		break;
 	default: break;
 	}
 	set_hp(e, scale * vitality[s_diff], scale * endurance[s_diff]);
@@ -7001,6 +7136,23 @@ void enemy_prefetch_stage(int stage, void (*want)(const char* path))
 			want_model(m, want);
 }
 
+// The Mannequins that leap out (status 11) wait behind a hedge or a fence, off every floor: one belongs to
+// the loaded rooms when a floor of theirs comes within the 4000 it leaps at.
+static bool off_floor_near(const Collision* c, float x, float z)
+{
+	for (u32 i = 0; i < c->n_floors; i++)
+		for (int k = 0; k < 3; k++) {
+			const float* a = &c->floors[i].v[3 * k];
+			const float* b = &c->floors[i].v[(3 * k + 3) % 9];
+			float ex = b[0] - a[0], ez = b[2] - a[2], l = ex * ex + ez * ez;
+			float t = l > 0.0f ? ((x - a[0]) * ex + (z - a[2]) * ez) / l : 0.0f;
+			t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+			if (hypotf(a[0] + ex * t - x, a[2] + ez * t - z) < 4000.0f)
+				return true;
+		}
+	return false;
+}
+
 // Spawns the stage's Enemy_List rows that stand on the loaded collision and are not there yet
 // (debug rows are tracked by ids below -99).
 static void spawn_list(int stage, const Collision* col)
@@ -7027,8 +7179,11 @@ static void spawn_list(int stage, const Collision* col)
 		if (present || slot < 0)
 			continue;
 		float fy;
-		if (!col_floor(col, (float)l->x, (float)l->z, (float)l->y, 3000.0f, &fy))
-			continue;                  // not in the loaded rooms
+		if (!col_floor(col, (float)l->x, (float)l->z, (float)l->y, 3000.0f, &fy)) {
+			if (m != MDL_MKN || l->status != 11 || !off_floor_near(col, (float)l->x, (float)l->z))
+				continue;              // not in the loaded rooms
+			fy = (float)l->y;
+		}
 		if (!load_model(m))
 			continue;
 		Enemy* e = &s_en[slot];
@@ -7042,7 +7197,7 @@ static void spawn_list(int stage, const Collision* col)
 		e->status = status;
 		e->x = (float)l->x, e->y = fy, e->z = (float)l->z;
 		e->yaw = wrap(l->rot / 4096.0f);   // Enemy_List rot_y: 4.12 fixed-point radians
-		if (m == MDL_TY2 || m == MDL_TY3 || m == MDL_TYU) e->aux[0] = (float)l->y;   // walls and ceilings keep their height
+		if (m == MDL_TY2 || m == MDL_TY3 || m == MDL_TYU || m == MDL_MKN) e->aux[0] = (float)l->y;   // walls and ceilings keep their height
 		switch (e->kind) {
 		case EN_KIND_MKN: mkn_init(e, status); break;
 		case EN_KIND_NSE: nse_init(e, status, kind == 0x20b); break;   // 0x20b: chr/xoo, same code
@@ -7088,7 +7243,8 @@ void enemy_stream_update(int stage, const Collision* col)
 		Enemy* e = &s_en[k];
 		float fy;
 		if (e->used && e->kind != EN_KIND_BOS && e->kind != EN_KIND_IKE && k != s_ev_slot &&
-		    !col_floor(col, e->x, e->z, e->y, 3000.0f, &fy))
+		    !col_floor(col, e->x, e->z, e->y, 3000.0f, &fy) &&
+		    !(e->kind == EN_KIND_MKN && e->mlv == MKN_FALL2 && off_floor_near(col, e->x, e->z)))
 			e->used = false;
 	}
 	spawn_list(stage, col);
@@ -7389,6 +7545,8 @@ Enemy* enemy_get(int i) { return (i >= 0 && i < ENEMY_MAX && s_en[i].used) ? &s_
 
 bool enemy_alive(const Enemy* e)
 {
+	if (e && e->kind == EN_KIND_MKN && e->mlv == MKN_EVENT && e->slv < 2)
+		return false;                    // 0x4a6460: nothing to aim at or hit until it gets up
 	if (e && e->kind == EN_KIND_EDI)
 		return e->used && !e->dead_flag && e->mlv != EDI_FLEE;
 	if (e && e->kind == EN_KIND_IKE)

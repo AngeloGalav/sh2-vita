@@ -148,6 +148,7 @@ void enemy_update(const EnPlayer* p, float dt);
 // enemies are moved here; James' move comes back in jdx / jdz for main.c to walk.
 void enemy_push_apart(float jx, float jz, float jy, float jyaw, float jr, float jahead, float* jdx, float* jdz);
 void enemy_spawn_list(void);              // the stage's list rows not present yet (0x586f40)
+void enemy_mannequin_wake(void);    // 0x4a8750(2, 1): the Mannequin lying in wait gets up
 void enemy_event_create(int status, float x, float y, float z, float yaw, float delay);   // a program's own figure (0x48fcc0)
 void enemy_event_remove(void);                                                // 0x53a350
 void enemy_event_prefetch(void);          // start reading its model before it is needed

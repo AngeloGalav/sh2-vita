@@ -291,6 +291,7 @@ these are the eight faults that test found):
 | The music box plays: the table turns with the boxes and the key on it, the little doors and the crank move; with a wrong order the crank turns | hotel lobby | `stagemdl.c`, `prog_hotel.c` |
 | The refrigerator stands shut until Maria and James open it, and open afterwards | hospital, Nowhere side | `stagemdl.c`, `motion.py` (new `chr/item/b_rei_shut.s3a`, `b_rei_open.s3a`) |
 | Set camera shots while James stands there: the letter in the newspaper box, the pipe on the car, the statue, the doghouse, the monument, the porch with the wrench (night); Maria at the barrier | both halves of the town, Born From a Wish | `prog_stagefn.c` |
+| The Mannequin in room 205 lies in the dark and gets up as James takes the flashlight; by day in the west of the town others leap over the hedges at him, and one drops from a wall at night | Wood Side 205, the road to the park | `enemy.c`, `prog_apart.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` are new,
 so a release needs a repack and has to say so.
@@ -591,7 +592,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   (216), stage 28 room 0x5d's ambience, stage 36's room code (365, model 0x41c), Laura's model in
   stage 14 (0x104, motion 0xb55, and 0x408), stage 32 room 0x72's timer and room 0x68's sound, the
   labyrinth lift's sounds (0x4655 / 0x4656) and its gate shake. None gates the critical path.
-- Enemies (`enemy.c`): Mannequin event drops and ceiling drops (status 10 / 11 stand instead), confused
+- Enemies (`enemy.c`): confused
   enemies fighting each other, the Abstract Daddy's confuse state, the oni's Hyper Spray reaction,
   creepers climbing from a wall onto the ceiling or slopes, Eddie's deepest cover (0x4aa800; the freezer's
   carcasses are not in the collision), Mary's moths steering one by one and leaving by the exits

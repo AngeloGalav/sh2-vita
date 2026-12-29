@@ -1,5 +1,6 @@
 #include "prog_int.h"
 #include "gamecam.h"
+#include "enemy.h"
 #include "sfx.h"
 #include <stdio.h>
 #include <string.h>
@@ -302,6 +303,7 @@ static int s07_get_light(Prog* p)
 	if (p_flag(66) && p_flag(67))
 		p_set(68);
 	p_set(2457);                        // 0x1f7d710 |= 0x2000000
+	enemy_mannequin_wake();             // 0x4a8750(2, 1): the one lying there gets up
 	return 1;
 }
 
