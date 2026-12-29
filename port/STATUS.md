@@ -286,6 +286,7 @@ these are the eight faults that test found):
 | James stays in the picture down the long stairs; he is a little slower on slopes and stairs, as on the PC | Historical Society to the prison, stairs everywhere | `main.c` |
 | The light behind the chosen word fades out at both ends | title menu | `titlemenu.c` |
 | The touch pads do nothing (asked for by the user); strafing has no button until one is bound | everywhere, Options > Controls > Buttons | `sys.c`, `controls.c` |
+| Nothing of the game shows between two scenes, or between a scene and the next room; the radio quiz, Angela's scream and Laura's piano start with the room in view, not black | falling into the well, everywhere scenes follow each other | `main.c`, `demo.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` are new,
 so a release needs a repack and has to say so.

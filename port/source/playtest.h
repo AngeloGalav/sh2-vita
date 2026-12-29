@@ -18,6 +18,8 @@ typedef struct {
 	bool loading;            // a warp is pending, the screen is fading or tiles are still coming in
 	bool message, save_prompt, panel, picture, inv, paused, screens;
 	bool prog, prog_locked, demo;
+	bool scene;              // an in-engine scene is on the screen
+	float black;             // 0 clear .. 1 black
 	float hp;
 	bool dead;
 } PtState;

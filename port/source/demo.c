@@ -950,6 +950,7 @@ static bool scene_start(const char* pack_dir, const char* key)
 static struct {
 	const char* steps;         // what is left of s_seq[id], NULL when no sequence runs
 	bool skipped;
+	bool pictured;             // a scene of the sequence has been up
 	bool waiting;              // a "!" step holds the next step until hold frames have passed
 	float hold;
 	char pack[48];
@@ -1110,15 +1111,19 @@ static bool seq_advance(void)
 			Q.hold = colon ? (float)atof(colon + 1) : 0.0f;
 			if (colon)
 				*colon = '\0';
-			if (track_start(tok + 1)) {
+			// a track with no time of its own to run first: the scene starts with it. (Waiting showed the
+			// game for the one frame in between.)
+			if (track_start(tok + 1) && Q.hold > 0.0f) {
 				Q.waiting = true;
 				return true;
 			}
 			continue;
 		}
 		pick(tok, key, sizeof key);
-		if (scene_start(Q.pack, key))
+		if (scene_start(Q.pack, key)) {
+			Q.pictured = true;
 			return true;
+		}
 	}
 	Q.steps = NULL;
 	return false;
@@ -1129,7 +1134,7 @@ void demo_end(void)
 	scene_end();
 	track_stop();
 	Q.steps = NULL;
-	Q.waiting = Q.skipped = false;
+	Q.waiting = Q.skipped = Q.pictured = false;
 }
 
 bool demo_start_key(const char* pack_dir, const char* key)
@@ -1357,10 +1362,25 @@ bool demo_update(u32 down, float dt)
 	return !demo_active();
 }
 
+#define VOICE_FADE 0.4f      // as main.c's SCENE_FADE
+
+// A sequence that begins with a voice for a while: the PC keeps the room up meanwhile, James standing still
+// (0x57beb0's states 0x10 and 0x1b, 0x580c00's 0x1c, 0x588e60's), and only then goes to the scene.
+bool demo_opens_on_room(int id)
+{
+	const char* s = id > 0 && id < DEMO_COUNT ? s_seq[id] : NULL;
+	const char* hold = s && s[0] == '!' ? strchr(s, ':') : NULL;
+	return hold && atof(hold + 1) > 0.0;
+}
+
 float demo_fade(void)
 {
-	if (!S.active)
-		return 0.0f;
+	if (!S.active && Q.waiting && !Q.pictured) {     // a voice over the room (demo_opens_on_room): out before the picture
+		float f = 1.0f - (Q.hold - Q.elapsed) / (VOICE_FADE * 30.0f);
+		return f > 0.0f ? f : 0.0f;
+	}
+	if (!S.active)               // the sound of a sequence can outlast its last picture: black until it ends
+		return Q.pictured && demo_active() ? 1.0f : 0.0f;
 	float a = 1.0f - S.fade_in / FADE_SECONDS;
 	float b = next_is_movie() ? 0.0f : S.fade_out / FADE_SECONDS;
 	a = a > b ? a : b;

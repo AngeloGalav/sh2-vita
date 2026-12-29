@@ -92,6 +92,7 @@ const char* demo_subtitle(int* serial);
 bool demo_voice_free(const char* pack_dir, const char* key);
 bool demo_voice_free_tick(float dt);
 
+bool demo_opens_on_room(int id);   // it begins with a voice over the room: no fade before it starts
 // 0..1 black over the picture: short fades at the start and the end of a scene.
 float demo_fade(void);
 

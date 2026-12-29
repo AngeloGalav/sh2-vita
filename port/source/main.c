@@ -1423,6 +1423,9 @@ static bool save_prompt_update(u32 down)
 // stays black for 0.133 of the fade time and hides James' and the camera's first frames in the new
 // room. The port's fade-in runs at 3 per second, which makes the hold 44 ms.
 #define FADE_IN_HOLD (0.133334f / 3.0f)
+// After a scene the black stays this long: its program ends, sets its flag, and the event that waits for it
+// takes James on to the next room or scene, a frame each. The PC does that under its own black (0x4ee620(3, 0)).
+#define SCENE_END_HOLD 0.17f
 static float s_fade_hold;
 
 // A new game stays black until the opening movie is up: the first room is ready a moment before its
@@ -1465,7 +1468,7 @@ static void fade_update(float dt)
 			apply_warp();
 			perf_crumb("door: room in");
 			s_warp_pending = false;
-			s_fade_hold = FADE_IN_HOLD;
+			s_fade_hold = FADE_IN_HOLD > SCENE_END_HOLD ? FADE_IN_HOLD : SCENE_END_HOLD;   // its first event the same
 			float feet[3] = { s_px, s_py, s_pz };
 			sfx_door_close(s_warp.door_sound, feet);
 		}
@@ -3755,15 +3758,20 @@ static u64 s_scene_fade_tick;    // when demo_preroll last asked for it
 // Before an in-engine scene the room fades to black over 0.4 s, and the scene then fades in from
 // that black (demo.c), instead of the room cutting to black. True once it is black.
 #define SCENE_FADE 0.4f
+// It goes on from the black there is: after another scene or a door it is all there still, and the PC shows
+// nothing of the room then (0x587920 goes black at once with 0x4ee620(3, 0), and 0x48ecb0 runs the new
+// stage's first program before its first picture).
 static bool demo_preroll(int id)
 {
 	static int pre_id;
 	static u64 pre_tick;
+	static float pre_black;
 	if (pre_id != id) {
 		pre_id = id;
 		pre_tick = sys_time();
+		pre_black = s_fade;
 	}
-	float f = (float)(sys_time() - pre_tick) / SYS_SECOND / SCENE_FADE;
+	float f = pre_black + (float)(sys_time() - pre_tick) / SYS_SECOND / SCENE_FADE;
 	s_scene_fade = f > 1.0f ? 1.0f : f;
 	s_scene_fade_tick = sys_time();
 	if (f < 1.0f)
@@ -3825,7 +3833,7 @@ static bool host_demo(int id)
 	bool black = s_scene_test >= 0 && s_fade >= 1.0f;
 	if (black)
 		s_fade = 0.0f;
-	if (!cut && !black && !strstr(name, ".sfd") && !demo_preroll(id))
+	if (!cut && !black && !strstr(name, ".sfd") && !demo_opens_on_room(id) && !demo_preroll(id))
 		return false;
 	for (const char* sfd; (sfd = strstr(name, ".sfd")) != NULL; name = sfd + 4) {
 		const char* start = sfd;
@@ -3857,6 +3865,7 @@ static void demo_finish(void)
 	s_demo_over = s_demo_req != 0;
 	s_gamecam_reset = true;
 	s_fade = 1.0f;               // the scene closed on black
+	s_fade_hold = SCENE_END_HOLD;
 	s_scene_done = true;
 }
 
@@ -4998,6 +5007,15 @@ static const PtHost s_pt_host = {
 #define OVER_FADE 2.0f
 static float s_over_t;               // into the fade, 0 in play
 
+// How black the picture is: the game's fade, the scene's own and the one before a scene
+static float screen_black(void)
+{
+	float black = s_fade > demo_fade() ? s_fade : demo_fade();
+	if (sys_time() - s_scene_fade_tick > SYS_SECOND / 4)
+		s_scene_fade = 0.0f;         // nothing waits on a scene any more: no black left behind
+	return black > s_scene_fade ? black : s_scene_fade;
+}
+
 static void pt_frame(u32* down, u32* held, float dt)
 {
 	PtState st = {
@@ -5006,7 +5024,7 @@ static void pt_frame(u32* down, u32* held, float dt)
 		.loading = s_warp_pending || s_arrival || s_fade > 0.02f, .message = s_msg_page != NULL,
 		.save_prompt = s_save_prompt, .panel = s_panel[0] != 0 || prog_puzzle_open() || s_shelf_put, .picture = s_pic_shown, .inv = s_inv_open,
 		.paused = s_paused, .screens = screens_open(), .prog = prog_running(), .prog_locked = prog_player_locked(),
-		.demo = demo_active() && !demo_held(), .hp = combat_hp(), .dead = combat_dead(),
+		.black = screen_black(), .scene = demo_scene_shown(), .demo = demo_active() && !demo_held(), .hp = combat_hp(), .dead = combat_dead(),
 	};
 	playtest_frame(&st, down, held, dt);
 }
@@ -5247,11 +5265,7 @@ static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 		perf_gpu_mark("filters");
 after_world:
 		tr = sys_time();
-		float black;
-		black = s_fade > demo_fade() ? s_fade : demo_fade();
-		if (sys_time() - s_scene_fade_tick > SYS_SECOND / 4)
-			s_scene_fade = 0.0f;         // nothing waits on a scene any more: no black left behind
-		black = black > s_scene_fade ? black : s_scene_fade;
+		float black = screen_black();
 		// Enhanced Edition "DisableRedCrossInCutScenes" (Patches/DisableRedCrossDuringCutscenes.cpp,
 		// zlib licence): no cross in scenes, still pictures, the item screen or while a stage
 		// program holds James for a scripted shot; the pause menu hides it too

@@ -610,6 +610,35 @@ static void auto_advance(const PtState* st)
 }
 
 // What changed since the last frame, into the log.
+// The game showing for a moment between two scenes, or between a scene and the room it leads to, with the
+// player given nothing to do: the PC stays black there. Logged as "glimpse".
+static int s_step_n;
+static void glimpse(const PtState* st)
+{
+	static float t, clear;
+	static int from, step0;          // what was up before: 1 a scene, 2 black
+	static char room[16];
+	int now = st->state != PT_GAME ? 0 : st->scene ? 1 : st->black > 0.98f ? 2 : 3;
+	if (now == 3 && !st->picture && !st->message && !st->inv && !st->save_prompt && !st->panel) {
+		if (t == 0.0f)
+			step0 = s_step_n, clear = 0.0f, snprintf(room, sizeof room, "%s", st->map);
+		t += s_dt;
+		clear = 1.0f - st->black > clear ? 1.0f - st->black : clear;
+		return;
+	}
+	if (t > 0.0f && t < 2.5f && from && (now == 1 || now == 2)) {
+		playtest_log("glimpse %.2f s, %.0f%% clear, stage %d %s -> %s, %s -> %s%s", t, clear * 100.0f, st->stage, room,
+		             st->map, from == 1 ? "scene" : "black", now == 1 ? "scene" : "black",
+		             s_step_n != step0 ? " (script)" : "");
+		if (t < 0.3f && s_step_n == step0) {      // nobody asked for it: the game shows between two blacks
+			s_fail++;
+			playtest_log("FAIL: the game showed for %.2f s between two scenes", t);
+		}
+	}
+	t = 0.0f;
+	from = now == 3 ? 0 : now;
+}
+
 static void watch(const PtState* st)
 {
 	u8 flags[EV_MAX_FLAGS / 8];
@@ -841,6 +870,7 @@ static bool copy_file(const char* from, const char* to)
 static void next(void)
 {
 	s_pc++;
+	s_step_n++;
 	s_phase = 0;
 	s_frames = 0;
 	s_cmd_t = 0.0f;
@@ -2011,6 +2041,7 @@ void playtest_frame(const PtState* st, u32* down, u32* held, float dt)
 	s_cmd_t += dt;
 	s_dt = dt;
 	watch(st);
+	glimpse(st);
 	if (s_god && st->state == PT_GAME)
 		combat_set_hp(combat_hp_max());
 	if (s_noenemies && st->state == PT_GAME)
