@@ -276,6 +276,7 @@ these are the eight faults that test found):
 | Test | Where | Changed in |
 | --- | --- | --- |
 | One teddy bear, not two over each other | the needle scene, with Maria and without | `stagemdl.c` |
+| James has one flashlight, in his hand and lit | "Eddie and the body", Laura locking him in, Angela's hole (two), Maria lost | `demo.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` are new,
 so a release needs a repack and has to say so.

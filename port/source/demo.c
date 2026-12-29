@@ -1732,6 +1732,32 @@ const Character* demo_lamp_james(float pos[3], float* yaw)
 	return NULL;
 }
 
+// The player's 0x8000 bit: the scenes in which James has the flashlight in his hand. The parts code leaves
+// the one on his chest out while it is set (0x540d80, 0x52f6a0), and the lamp hangs on the scene's own
+// flashlight, kind 0x418 (0x5369c0 -> 0x5367e0). Set by the five programs that play them: 0x58b750
+// EvProgLauraDeceive3rd, 0x59aa30 EvProgAnyoneInHole and 0x59ad80 EvProgNooneInHole all through, 0x584fc0
+// EvProgEddieKillHuman in its first scene only, 0x58d7e0 EvProgLostMaria until 902 (0x733960).
+static bool hand_lamp(void)
+{
+	static const char* const all[] = { "lau_damasu_2", "ana", "ana_c", "edi_korosu_a" };
+	for (u32 i = 0; S.active && i < sizeof all / sizeof *all; i++)
+		if (!strcmp(S.key, all[i]))
+			return true;
+	return S.active && !strcmp(S.key, "hagureru") && S.cur - 1.0f < 902.0f;
+}
+
+const Character* demo_lamp_prop(float pos[3], float* yaw)
+{
+	for (int i = 0; hand_lamp() && i < S.n_chars; i++)
+		if (S.chars[i].model && S.chars[i].rec->kind == 0x418) {
+			char_place(i, blend(), pos);
+			*yaw = (float)M_PI;
+			pose_char(&S.chars[i]);
+			return S.chars[i].model;
+		}
+	return NULL;
+}
+
 // 0x5aeb90: the characters that cast no shadow in a scene, by its number
 static bool no_shadow(int kind, int dn, float t)
 {
@@ -1862,10 +1888,10 @@ void demo_draw(const Mat4* view)
 		// James' parts: hhl and hhh James (0x102, 0x103) by 0x540d80, lll and hll James by the
 		// player's 0x52f6a0 in its event state. The port's scenes never show his weapon, and an
 		// unshown weapon leaves both hands open (right 3, left 14; hhh has no hands to swap, hhl no
-		// left ones). The flashlight (21) once he has it.
+		// left ones). The flashlight (21) once he has it, unless it is in his hand (hand_lamp).
 		int kind = dc->rec->kind;
 		if (kind >= 0x100 && kind <= 0x103)
-			chr_set_parts(dc->model, kind <= 0x101 ? 14 : 0, kind == 0x103 ? 0 : 3, ev_have_item(18) ? 21 : 0);
+			chr_set_parts(dc->model, kind <= 0x101 ? 14 : 0, kind == 0x103 ? 0 : 3, ev_have_item(18) && !hand_lamp() ? 21 : 0);
 		// Pyramid Head (0x208) has no knife in the apartment closet scene: red.mdl's blade is its part 3, on
 		// bone 36. The port's own rule, from the console test; the PC's way of hiding it isn't traced
 		// (0x53d3f0 clears his +0x19c through 0x4a56d0)

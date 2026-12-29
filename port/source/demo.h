@@ -77,6 +77,8 @@ bool demo_has_james(void);
 // The James of the running scene for his flashlight (0x536190), posed for this frame: his model, with his
 // place and yaw written to pos and yaw. NULL, and both left alone, when the scene has none.
 const Character* demo_lamp_james(float pos[3], float* yaw);
+// The same for the flashlight itself in the scenes that have it in his hand (0x5367e0), else NULL.
+const Character* demo_lamp_prop(float pos[3], float* yaw);
 bool demo_has_kind(int kind);
 // The running scene has the chara of that kind and id: 0x4a0b30 takes an existing one (0x537950) for each
 // of its characters and creates one only when there is none, so a character the stage's code placed is the

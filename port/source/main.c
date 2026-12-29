@@ -1666,21 +1666,26 @@ static void beam_setup(const RoomEnv* e)
 
 // The flashlight's lamp (0x536190): hung on James' bone 3 at (60.98, -78.37, 94.97) in its space and
 // aimed at (-9, -34, 1117), then through his world placement. In a scene with a James of its own it
-// hangs on that one (0x5361a5: the player's 0x2000 bit, then kind 0x103, 0x102). False without his model.
+// hangs on that one (0x5361a5: the player's 0x2000 bit, then kind 0x103, 0x102), and with the flashlight in
+// his hand on that (0x5367e0, demo_lamp_prop): bone 0, at (-15, 0, 13), aimed at (0, 0, 500). False without a model.
 static bool flash_from_bone(float pos[3], float dir[3])
 {
 	float at[3] = { s_px, s_py, s_pz }, yaw = s_yaw;
-	const Character* c = demo_lamp_james(at, &yaw);
+	const Character* c = demo_lamp_prop(at, &yaw);
+	bool prop = c != NULL;
+	if (!c)
+		c = demo_lamp_james(at, &yaw);
 	if (!c) {
 		c = &s_james;
 		if (!s_have_james)
 			return false;
 	}
-	if (c->n_bones <= 3)
+	int bone = prop ? 0 : 3;
+	if ((int)c->n_bones <= bone)
 		return false;
 	// the bone's world matrix B = skin * bind, bind the inverse of inv_bind
-	const Mtx34* sk = &c->skin[3];
-	const Mtx34* ib = &c->inv_bind[3];
+	const Mtx34* sk = &c->skin[bone];
+	const Mtx34* ib = &c->inv_bind[bone];
 	float a[3][3], inv[3][3], bt[3];
 	for (int i = 0; i < 3; i++)
 		for (int j = 0; j < 3; j++)
@@ -1706,7 +1711,9 @@ static bool flash_from_bone(float pos[3], float dir[3])
 			B[i][j] = sk->m[i][0] * inv[0][j] + sk->m[i][1] * inv[1][j] + sk->m[i][2] * inv[2][j];
 		B[i][3] = sk->m[i][0] * bt[0] + sk->m[i][1] * bt[1] + sk->m[i][2] * bt[2] + sk->m[i][3];
 	}
-	static const float P0[3] = { 60.98f, -78.37f, 94.97f }, P1[3] = { -9.0f, -34.0f, 1117.0f };
+	static const float CHEST[2][3] = { { 60.98f, -78.37f, 94.97f }, { -9.0f, -34.0f, 1117.0f } };
+	static const float HAND[2][3] = { { -15.0f, 0.0f, 13.0f }, { 0.0f, 0.0f, 500.0f } };   // 0x536869, 0x8bd094
+	const float *P0 = prop ? HAND[0] : CHEST[0], *P1 = prop ? HAND[1] : CHEST[1];
 	float m0[3], m1[3];
 	for (int i = 0; i < 3; i++) {
 		m0[i] = B[i][0] * P0[0] + B[i][1] * P0[1] + B[i][2] * P0[2] + B[i][3];
