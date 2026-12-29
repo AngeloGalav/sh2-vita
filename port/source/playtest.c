@@ -1424,7 +1424,7 @@ static void step(const PtState* st)
 			// stairwell Pyramid Head's long swing reaches 1500 and kills, the others' blows less far)
 			float keep = near->kind == EN_KIND_RED ? 1600.0f : near->kind == EN_KIND_ONI ? 1100.0f
 			           : near->kind == EN_KIND_BOS ? 700.0f : near->kind == EN_KIND_PAP ? 0.0f     // (solid, and slower than a turn away: stood up to)
-			           : near->kind == EN_KIND_IKE ? 0.0f : 500.0f;
+			           : 500.0f;
 			static float run_dir;
 			// rounds in the gun in hand (an empty one reloads on A: a long time standing still)
 			const char* wl2 = combat_weapon_line();
