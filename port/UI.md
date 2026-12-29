@@ -2,7 +2,7 @@
 
 Everything is on the one screen, after the PC's own menus: the title and its menus (`titlemenu.c`,
 0x496280, 0x4968c0, 0x496490, 0x497fc0), pause (`pausemenu.c`, 0x407310 / 0x407620), items (`itemmenu.c`,
-0x472e80, 0x475230), options (`optmenu.c`, 0x4630c0, 0x467e70, with the port's tabs), save files
+0x472e80, 0x475230), options (`optmenu.c`, 0x4630c0, 0x467e70), save files
 (`savescreen.c`, 0x4537b0), the map (`map.c`), the memo list (`main.c` `memos_draw_top`, 0x499c30, 0x498cf0)
 and the puzzles. Texts come from the PC's message files in the player's language. sh23ds's touch screen, its
 lists and its drawings are gone.
@@ -24,11 +24,16 @@ The PC's: the paper at three quarters of its light, the titles centred round the
 
 ## Options
 
-The PC's settings in the port's five tabs (`optmenu.c`): Controls, Game, Display, Sound and System, and Debug
-when it is on. L and R switch tabs. Every setting sits one step from the tab; only Brightness Level (the PC's
-screen) and Buttons (`controls.c`) open a screen of their own. A row another setting overrides is dim but can
-still be changed. One table in `optmenu.c` (`SETTINGS`) holds each setting: tab, field, values, what it does,
-and when it is dim or noted.
+The PC's pages (`optmenu.c`, 0x4630c0, 0x464eb0, drawn as 0x461600): Options, with Game Options, Advanced Options and
+Control Options (`controls.c`) behind its first rows and Brightness Level behind Advanced Options. A changed value is
+yellow until it is kept. Options and Advanced Options ask "Change the settings?" as they are left; Game Options leaves
+its changes to Options' question. The labels, values and help lines are the PC's texts.
+
+Vita Options is the port's: the Enhanced Edition's choices, the console's own settings, the cheats and, last, Debug.
+Rows with nothing to set on the Vita (Vibration, Screen Position, 3D Sound, High Res. Textures) are left out. One
+table in `optmenu.c` (`SETTINGS`) holds each setting: page, field, values, help, and when it is dim.
+
+The Movie Menu (`titlemenu.c`, 0x466710) uses the same panel: ten movies at a time, with arrows where the list goes on.
 
 ## Text that always fits
 

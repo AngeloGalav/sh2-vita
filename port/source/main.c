@@ -97,7 +97,7 @@ static int s_debug_results;           // debug.txt "results 1": the results scre
 static Options s_opt;                 // options.txt, edited by the options screens (optmenu.c)
 static char s_status[160];
 static int s_render_mode;             // 0 textured, 1 flat colour per group, 2 vertex colour only
-// The console test of the map's drawing (Options, Debug): each mode takes one part away, so a
+// The console test of the map's drawing (Vita Options, Debug): each mode takes one part away, so a
 // console shows which one draws what is wrong
 #define MAP_TESTS 7
 static int s_map_test;
@@ -140,7 +140,7 @@ static bool s_save_prompt;
 static int s_slot;               // the save file Continue loads and saves go to (savescreen.c)
 static int s_save_place = -1;    // the save point last used (its place name in the file list)
 static bool s_debug_hud;
-static bool s_dbg_txt_hud;       // debug.txt's debughud (the Debug tab's row is the other way on)
+static bool s_dbg_txt_hud;       // debug.txt's debughud (the Debug page's row is the other way on)
 static int s_dbg_txt_shadow;      // debug.txt's shadowdebug
 #define SAVE_PATH PACK_DIR "/save.dat"
 static char s_panel[512];        // stage program panel (choices, puzzles), empty when none
@@ -4121,12 +4121,12 @@ static void options_apply(void)
 
 // The options screens' host: every change goes into the game at once (the flashlight's look and
 // the light scale want the room's lights rebuilt), the file is written when the changes are kept.
-// The Debug tab (optmenu.c): debug.txt's switches from the menu; either one turns a switch on
+// The Debug page (optmenu.c): debug.txt's switches from the menu; either one turns a switch on
 static void debug_apply(void)
 {
 	s_debug_hud = s_opt.dbg_hud || s_dbg_txt_hud;
 	perf_set_log(s_opt.dbg_perflog || s_perflog, s_memlog || s_memtest);
-	{   // the Debug tab's Shadow Volumes: Off, Volumes (1), Drop (7), None (6), and one source off at
+	{   // the Debug page's Shadow Volumes: Off, Volumes (1), Drop (7), None (6), and one source off at
 		// a time: No Map (8), No Props (9), No Chars (10), in shadow.c's modes
 		static const u8 mode[7] = { 0, 1, 7, 6, 8, 9, 10 };
 		shadow_debug(s_opt.dbg_shadows ? mode[s_opt.dbg_shadows < 7 ? s_opt.dbg_shadows : 0] : s_dbg_txt_shadow);
@@ -5135,7 +5135,7 @@ static void filters_frame(void)
 }
 
 // ---------------------------------------------------------------- the debug HUD
-// The Debug tab's Debug HUD (and the room viewer): lines of state over the picture, made anew twice a second.
+// The Debug page's Debug HUD (and the room viewer): lines of state over the picture, made anew twice a second.
 static char s_hud[28][80];
 static int s_hud_n;
 
@@ -5580,7 +5580,7 @@ int main(void)
 		down = menu_keys(down, held, dt, menu_frame());
 		if (s_debug_die && frame == s_debug_die && s_state == ST_GAME)
 			combat_damage_james(0x3e, JAMES_HP_MAX * (float)s_debug_die_pct / 100.0f, s_px, s_pz);
-		// the fog and map tests and the camera trace are Options rows now (Debug tab, debug_apply), not
+		// the fog and map tests and the camera trace are Options rows now (Debug page, debug_apply), not
 		// SELECT combinations
 		u32 gdown, gheld;                    // the game keys (controls.c): actions, not buttons
 		if (playtest_active())
@@ -6091,7 +6091,7 @@ int main(void)
 		gfx_end();
 		perf_part("r_end", tt);
 		perf_frame_end(s_nrooms ? s_rooms[s_room] : "-");
-		int cap = s_opt.framerate == 2 ? 60 : 30;   // an even 30 holds every frame two refreshes (Options, System)
+		int cap = s_opt.framerate == 2 ? 60 : 30;   // an even 30 holds every frame two refreshes (Vita Options, FPS Cap)
 		if ((frame % 60) == 59) {
 			u32 behind, all;
 			if (tpcam_behind_count(&behind, &all)) {

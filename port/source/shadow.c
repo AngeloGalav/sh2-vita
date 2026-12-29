@@ -40,7 +40,7 @@
 #define DROP_CASTERS 16          // the PC's character list (0x1dbe9bc, 16 slots)
 #define CONE_SEG 16              // beam_clip's cone: sides and the far cap
 #define CONE_VERTS (CONE_SEG * 6)
-// beam_clip: the share of the cone's tangent that casts (the Debug tab's Shadow Cone, shadow_beam); 0.95
+// beam_clip: the share of the cone's tangent that casts (the Debug page's Shadow Cone, shadow_beam); 0.95
 // leaves about a tenth of the PC's cookie (1 - tan^2 / tan^2 cone) at the edge
 static float s_beam_tan = 0.95f;
 void shadow_beam(float share) { s_beam_tan = share; }

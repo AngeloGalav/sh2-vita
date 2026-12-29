@@ -9,15 +9,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { TAB_CONTROLS, TAB_GAME, TAB_DISPLAY, TAB_SOUND, TAB_SYSTEM, TAB_DEBUG, TAB_N, TAB_SPEED = TAB_N };   // Speed: the Debug tab's Performance page, not among the tabs
-enum { PG_TABS, PG_BRIGHT, PG_BUTTONS, PG_SCENES, PG_SPEED };   // the tabs, or the screen a row opens
+// The PC's pages (gOptionsPage 2 with 0x944201 0 and 1, and 7), the port's lists behind the Vita Options row,
+// and the screens of another kind a row opens.
+enum { PG_OPTIONS, PG_GAME, PG_ADV, PG_VITA, PG_DEBUG, PG_SPEED, PG_LISTS, PG_BRIGHT = PG_LISTS, PG_BUTTONS, PG_SCENES, PG_N };
+static const u8 PARENT[PG_N] = { [PG_DEBUG] = PG_VITA, [PG_SPEED] = PG_DEBUG, [PG_BRIGHT] = PG_ADV, [PG_SCENES] = PG_DEBUG };
 enum { ST_OFF, ST_MENU, ST_ASK };
 enum { K_LIST, K_BAR, K_PAGE, K_TIMES };
 
 // A setting: where it is, its field and values, and what the screen says about it. Text the
 // port writes may name the bound buttons with {AIM}, {RUN}, {ACT} and {LOOK} (expand).
 typedef struct {
-	int tab, kind;
+	int page, kind;                  // the list it is on
 	int label;                       // option.msg number of the name, -1: name
 	const char* name;
 	size_t off;                      // the field (rows with get and set stand for two)
@@ -26,19 +28,21 @@ typedef struct {
 	const char* const* texts;        // the port's names of the values
 	int (*get)(const Options*);
 	void (*set)(Options*, int);
-	int page;                        // K_PAGE: the PG_* it opens
+	int opens;                       // K_PAGE: the PG_* it opens
+	int help;                        // option.msg number of the line at the bottom, 0: what
 	const char* what;                // what the setting does
 	bool (*dim)(const Options*);     // another setting overrides it now
 	bool (*shown)(void);
 } Setting;
 
 #define MAX_ROWS 16
+#define PC_ROWS 11               // on the screen at once
 
 static Options* s_live;
 static Options s_old;            // as they were when the screen opened
 static OptHost s_host;
-static int s_state = ST_OFF, s_page, s_tab, s_sel, s_yes = 1;
-static int s_tab_sel[TAB_N + 1];     // the row last chosen on each tab (kept for the next opening)
+static Options s_snap[PG_LISTS]; // as they were when each page was entered
+static int s_state = ST_OFF, s_page, s_sel, s_first, s_yes = 1;
 static const Setting* s_rows[MAX_ROWS];
 static int s_n;
 
@@ -219,127 +223,119 @@ static const char* const TUNE_FOG[3] = { "As set", "Fifth", "Sixth" };
 static const char* const TUNE_SPRITES[3] = { "All", "3 of 4", "Half" };
 static const char* const TUNE_RES[2] = { "As set", "720 x 416" };
 #define AT(field) .off = offsetof(Options, field)
+static const short SIMPLE_COMPLEX[2] = { 179, 180 };
 static const Setting SETTINGS[] = {
-	// Controls: the camera and the Control Type first, as they change the most
-	{ .tab = TAB_CONTROLS, .label = -1, .name = "Camera", AT(camera), .hi = 1, .texts = CAMERA,
+	// OPTIONS (0x461600). Vibration (28) has nothing to set on the Vita and is left out; Vita Options is the port's.
+	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = 189, .name = "Game Options", .opens = PG_GAME, .help = 190 },
+	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = 166, .name = "Advanced Options", .opens = PG_ADV, .help = 191 },
+	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = 6, .name = "Control Options", .opens = PG_BUTTONS, .help = 7 },
+	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = -1, .name = "Vita Options", .opens = PG_VITA,
+	  .what = "This version's own settings" },
+	{ .page = PG_OPTIONS, .label = 84, .name = "Control Type", AT(control_type), .hi = 1, .names = CONTROL_TYPE,
+	  .help = 87, .dim = behind },
+	{ .page = PG_OPTIONS, .label = 76, .name = "Language", AT(lang), .lo = 1, .hi = 5, .names = LANGUAGE, .help = 77 },
+	{ .page = PG_OPTIONS, .label = 74, .name = "Subtitles", AT(subtitles), .hi = 1, .names = OFF_ON, .help = 75 },
+	{ .page = PG_OPTIONS, .label = 34, .name = "Speaker Config.", AT(speaker), .hi = 2, .names = SPEAKER, .help = 35 },
+	{ .page = PG_OPTIONS, .kind = K_BAR, .label = 40, .name = "BGM Volume", AT(bgm), .hi = 15, .help = 41 },
+	{ .page = PG_OPTIONS, .kind = K_BAR, .label = 42, .name = "SFX Volume", AT(se), .hi = 15, .help = 43 },
+	// GAME OPTIONS (0x461600)
+	{ .page = PG_GAME, .label = 44, .name = "Ready Weapon", AT(weapon), .hi = 1, .names = NORMAL_SWITCH, .help = 45 },
+	{ .page = PG_GAME, .label = 94, .name = "Map", AT(map_zoom), .hi = 1, .names = ZOOM, .help = 99 },
+	{ .page = PG_GAME, .label = 57, .name = "Movement", .hi = 3, .names = WALK_RUN, .texts = WALK_RUN_T,
+	  .get = walkrun_get, .set = walkrun_set, .help = 58 },
+	{ .page = PG_GAME, .label = 53, .name = "Search View", AT(view), .hi = 1, .names = NORMAL_SWITCH, .help = 54, .dim = behind },
+	{ .page = PG_GAME, .label = 48, .name = "Blood Color", AT(blood), .hi = 3, .names = BLOOD, .help = 49 },
+	{ .page = PG_GAME, .kind = K_TIMES, .label = 65, .name = "Ammo Adjust", AT(bullet), .lo = 1, .hi = 3, .help = 66, .shown = cleared },
+	// ADVANCED OPTIONS (0x464eb0). Left out: Screen Position, 3D Sound and High Res. Textures, with nothing to set here.
+	{ .page = PG_ADV, .kind = K_PAGE, .label = 2, .name = "Brightness Level", .opens = PG_BRIGHT, .help = 3 },
+	{ .page = PG_ADV, .label = 97, .name = "Noise Effect", .hi = 2, .names = NOISE, .texts = NOISE_T,
+	  .get = noise_get, .set = noise_set_v, .help = 98 },
+	{ .page = PG_ADV, .label = 168, .name = "Display Resolution", AT(res), .hi = 1, .texts = VITA_RES, .help = 202 },
+	{ .page = PG_ADV, .label = 175, .name = "Shadows", AT(shadows), .hi = 1, .names = OFF_ON, .help = 203 },
+	{ .page = PG_ADV, .label = 178, .name = "Fog", AT(fog), .hi = 1, .names = SIMPLE_COMPLEX, .help = 204 },
+	{ .page = PG_ADV, .label = 181, .name = "Advanced Filters", AT(filters), .hi = 1, .names = OFF_ON, .help = 205 },
+	{ .page = PG_ADV, .label = 192, .name = "Lens Flare", AT(lens_flare), .hi = 1, .names = OFF_ON, .help = 208 },
+	// VITA OPTIONS: the Enhanced Edition's choices, the port's own and the console's
+	{ .page = PG_VITA, .label = -1, .name = "Camera", AT(camera), .hi = 1, .texts = CAMERA,
 	  .what = "How the game frames James while you play." },
-	{ .tab = TAB_CONTROLS, .label = 84, .name = "Control Type", AT(control_type), .hi = 1, .names = CONTROL_TYPE,
-	  .what = "How the left stick steers James.", .dim = behind },
-	{ .tab = TAB_CONTROLS, .label = -1, .name = "Camera Speed", AT(ps2_camera), .hi = 1, .texts = PC_PS2,
+	{ .page = PG_VITA, .label = -1, .name = "Camera Speed", AT(ps2_camera), .hi = 1, .texts = PC_PS2,
 	  .what = "How quickly the PC camera turns and settles.", .dim = behind },
-	{ .tab = TAB_CONTROLS, .label = 44, .name = "Weapon Control", AT(weapon), .hi = 1, .names = NORMAL_SWITCH,
-	  .what = "How {AIM} raises the weapon." },
-	{ .tab = TAB_CONTROLS, .label = 57, .name = "Walk/Run Control", .hi = 3, .names = WALK_RUN, .texts = WALK_RUN_T,
-	  .get = walkrun_get, .set = walkrun_set, .what = "When James walks and when he runs." },
-	{ .tab = TAB_CONTROLS, .label = 53, .name = "View Control", AT(view), .hi = 1, .names = NORMAL_SWITCH,
-	  .what = "How {LOOK} turns the view to where James faces.", .dim = behind },
-	{ .tab = TAB_CONTROLS, .label = -1, .name = "Heavy Attack", .hi = 1, .texts = HEAVY, .get = heavy_get,
+	{ .page = PG_VITA, .label = -1, .name = "Heavy Attack", .hi = 1, .texts = HEAVY, .get = heavy_get,
 	  .set = heavy_set, .what = "How {ACT} picks a light or a heavy attack." },
-	{ .tab = TAB_CONTROLS, .kind = K_PAGE, .label = -1, .name = "Buttons", .page = PG_BUTTONS,
-	  .what = "Choose the button for each action." },
-	// Game: the PC's Game Options and the port's cheats
-	{ .tab = TAB_GAME, .label = 94, .name = "Map", AT(map_zoom), .hi = 1, .names = ZOOM,
-	  .what = "How the map opens." },
-	{ .tab = TAB_GAME, .label = 48, .name = "Blood Color", AT(blood), .hi = 3, .names = BLOOD,
-	  .what = "The color of blood." },
-	{ .tab = TAB_GAME, .kind = K_TIMES, .label = 65, .name = "Bullet Adjust", AT(bullet), .lo = 1, .hi = 3,
-	  .what = "How many rounds a box of ammo holds.", .shown = cleared },
-	{ .tab = TAB_GAME, .label = -1, .name = "Infinite Stamina", AT(inf_stamina), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Whether running tires James." },
-	{ .tab = TAB_GAME, .label = -1, .name = "Infinite Ammo", AT(inf_ammo), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Whether shots use up rounds." },
-	// Display
-	{ .tab = TAB_DISPLAY, .kind = K_PAGE, .label = 2, .name = "Brightness Level", .page = PG_BRIGHT,
-	  .what = "How bright the game's darkness looks." },
-	{ .tab = TAB_DISPLAY, .label = 97, .name = "Noise Effect", .hi = 2, .names = NOISE, .texts = NOISE_T,
-	  .get = noise_get, .set = noise_set_v, .what = "Film grain over the picture." },
-	{ .tab = TAB_DISPLAY, .label = 175, .name = "Shadows", AT(shadows), .hi = 1, .names = OFF_ON,
-	  .what = "Shadows that characters cast from the lights." },
-	{ .tab = TAB_DISPLAY, .label = 192, .name = "Lens Flare", AT(lens_flare), .hi = 1, .names = OFF_ON,
-	  .what = "The glow round a lamp that faces the camera." },
-	{ .tab = TAB_DISPLAY, .label = -1, .name = "Gunshot Light", AT(shot_light), .hi = 1, .names = OFF_ON,
-	  .what = "A shot lights the room for a moment." },
-	// Sound
-	{ .tab = TAB_SOUND, .label = 74, .name = "Subtitles", AT(subtitles), .hi = 1, .names = OFF_ON,
-	  .what = "Spoken lines written out on screen." },
-	{ .tab = TAB_SOUND, .label = 34, .name = "Speaker Config.", AT(speaker), .hi = 2, .names = SPEAKER,
-	  .what = "How sound is mixed for the speakers." },
-	{ .tab = TAB_SOUND, .kind = K_BAR, .label = 40, .name = "BGM Volume", AT(bgm), .hi = 15,
-	  .what = "Music and ambient sound." },
-	{ .tab = TAB_SOUND, .kind = K_BAR, .label = 42, .name = "SE Volume", AT(se), .hi = 15,
-	  .what = "Sound effects and voices." },
-	// System: the language and the display
-	{ .tab = TAB_SYSTEM, .label = 76, .name = "Language", AT(lang), .lo = 1, .hi = 5, .names = LANGUAGE,
-	  .what = "The language of the game's text." },
-	// The port's own: what the console draws, not in the PC's options
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Resolution", AT(res), .hi = 1, .texts = VITA_RES,
-	  .what = "How many pixels the world is drawn with." },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "FPS Cap", AT(framerate), .lo = 1, .hi = 2, .texts = VITA_FPS,
+	{ .page = PG_VITA, .label = -1, .name = "FPS Cap", AT(framerate), .lo = 1, .hi = 2, .texts = VITA_FPS,
 	  .what = "The most frames a second the game draws." },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Texture Filter", AT(trilinear), .hi = 1, .texts = VITA_FILTER,
-	  .what = "How textures blend with distance." },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Fog", AT(fog), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "The drifting fog." },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Fog Detail", AT(fog_size), .hi = 2, .texts = VITA_FOGSIZE,
-	  .what = "How finely the fog is drawn." },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Indoor Fog", AT(fog_indoor), .hi = 1, .texts = VITA_INFOG,
-	  .what = "The drifting fog in the rooms inside that have it." },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Water Effects", AT(water), .hi = 1, .texts = VITA_WATER,
-	  .what = "The water in the flooded rooms." },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Shadow Quality", AT(shadow_q), .hi = 2, .texts = VITA_SHQ,
+	{ .page = PG_VITA, .label = -1, .name = "Shadow Quality", AT(shadow_q), .hi = 2, .texts = VITA_SHQ,
 	  .what = "How the flashlight's shadows are edged." },
-	{ .tab = TAB_SYSTEM, .label = -1, .name = "Filters", AT(filters), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "The blur in some scenes." },
+	{ .page = PG_VITA, .label = -1, .name = "Fog Detail", AT(fog_size), .hi = 2, .texts = VITA_FOGSIZE,
+	  .what = "How finely the fog is drawn." },
+	{ .page = PG_VITA, .label = -1, .name = "Indoor Fog", AT(fog_indoor), .hi = 1, .texts = VITA_INFOG,
+	  .what = "The drifting fog in the rooms inside that have it." },
+	{ .page = PG_VITA, .label = -1, .name = "Water Effects", AT(water), .hi = 1, .texts = VITA_WATER,
+	  .what = "The water in the flooded rooms." },
+	{ .page = PG_VITA, .label = -1, .name = "Texture Filter", AT(trilinear), .hi = 1, .texts = VITA_FILTER,
+	  .what = "How textures blend with distance." },
+	{ .page = PG_VITA, .label = -1, .name = "Gunshot Light", AT(shot_light), .hi = 1, .names = OFF_ON,
+	  .what = "A shot lights the room for a moment." },
+	{ .page = PG_VITA, .label = -1, .name = "Infinite Stamina", AT(inf_stamina), .hi = 1, .texts = OFF_ON_TEXT,
+	  .what = "Whether running tires James." },
+	{ .page = PG_VITA, .label = -1, .name = "Infinite Ammo", AT(inf_ammo), .hi = 1, .texts = OFF_ON_TEXT,
+	  .what = "Whether shots use up rounds." },
+	{ .page = PG_VITA, .kind = K_PAGE, .label = -1, .name = "Debug", .opens = PG_DEBUG,
+	  .what = "Test views and logs, for reports." },
 	// Debug (the port's own): debug.txt's switches from the menu, for player reports
-	{ .tab = TAB_DEBUG, .kind = K_PAGE, .label = -1, .name = "Cutscenes", .page = PG_SCENES, .shown = from_title,
+	{ .page = PG_DEBUG, .kind = K_PAGE, .label = -1, .name = "Cutscenes", .opens = PG_SCENES, .shown = from_title,
 	  .what = "Play any in-engine scene; saves are safe." },
-	{ .tab = TAB_DEBUG, .kind = K_PAGE, .label = -1, .name = "Performance", .page = PG_SPEED,
+	{ .page = PG_DEBUG, .kind = K_PAGE, .label = -1, .name = "Performance", .opens = PG_SPEED,
 	  .what = "Ways to draw faster, to try alone or together." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Debug HUD", AT(dbg_hud), .hi = 1, .texts = OFF_ON_TEXT,
+	{ .page = PG_DEBUG, .label = -1, .name = "Debug HUD", AT(dbg_hud), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Frame time and test readouts on screen." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Performance Log", AT(dbg_perflog), .hi = 1, .texts = OFF_ON_TEXT,
+	{ .page = PG_DEBUG, .label = -1, .name = "Performance Log", AT(dbg_perflog), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Frame times and freezes, for a bug report." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Shadow Volumes", AT(dbg_shadows), .hi = 6, .texts = DBG_SHD_T,
+	{ .page = PG_DEBUG, .label = -1, .name = "Shadow Volumes", AT(dbg_shadows), .hi = 6, .texts = DBG_SHD_T,
 	  .what = "Draws the shadows' shapes in red, or turns them off." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Shadow Cone", AT(dbg_cone), .hi = 6, .texts = DBG_CONE_T,
+	{ .page = PG_DEBUG, .label = -1, .name = "Shadow Cone", AT(dbg_cone), .hi = 6, .texts = DBG_CONE_T,
 	  .what = "How far from the beam's middle shadows show." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Freeze Watchdog", AT(dbg_watch), .hi = 1, .texts = OFF_ON_TEXT,
+	{ .page = PG_DEBUG, .label = -1, .name = "Freeze Watchdog", AT(dbg_watch), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Records where the game stops if it freezes." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Sound Buffer Guard", AT(dbg_guard), .hi = 1, .texts = OFF_ON_TEXT,
+	{ .page = PG_DEBUG, .label = -1, .name = "Sound Buffer Guard", AT(dbg_guard), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Keeps a sound slip from freezing the game." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Diagnostic Log", AT(dbg_log), .hi = 1, .texts = OFF_ON_TEXT,
+	{ .page = PG_DEBUG, .label = -1, .name = "Diagnostic Log", AT(dbg_log), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Statistics in vita_log.txt each second." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Map Test", AT(dbg_maptest), .hi = 6, .texts = DBG_MAP_T,
+	{ .page = PG_DEBUG, .label = -1, .name = "Map Test", AT(dbg_maptest), .hi = 6, .texts = DBG_MAP_T,
 	  .what = "Takes one part of the room's drawing away." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Fog Test", AT(dbg_fogtest), .hi = 12, .texts = DBG_FOG_T,
+	{ .page = PG_DEBUG, .label = -1, .name = "Fog Test", AT(dbg_fogtest), .hi = 12, .texts = DBG_FOG_T,
 	  .what = "Takes one part of the fog's drawing away." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Frame Burst", AT(dbg_burst), .hi = 1, .texts = OFF_ON_TEXT,
+	{ .page = PG_DEBUG, .label = -1, .name = "Frame Burst", AT(dbg_burst), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Three seconds later, 16 frames in a row to frames.raw." },
-	{ .tab = TAB_DEBUG, .label = -1, .name = "Save Camera Trace", AT(dbg_camtrace), .hi = 1, .texts = OFF_ON_TEXT,
+	{ .page = PG_DEBUG, .label = -1, .name = "Save Camera Trace", AT(dbg_camtrace), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "The camera's last minute, to camtrace.txt." },
-	{ .tab = TAB_SPEED, .label = -1, .name = "Compare", AT(tune_compare), .hi = 1, .texts = OFF_ON_TEXT,
+	{ .page = PG_SPEED, .label = -1, .name = "Compare", AT(tune_compare), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Every 5 seconds: the game as it is, then these switches." },
-	{ .tab = TAB_SPEED, .label = -1, .name = "Direct to Screen", AT(tune_direct), .hi = 1, .texts = OFF_ON_TEXT,
+	{ .page = PG_SPEED, .label = -1, .name = "Direct to Screen", AT(tune_direct), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Skips the last copy, where no soft shadow or blur shows." },
-	{ .tab = TAB_SPEED, .label = -1, .name = "Shadow Blur", AT(tune_shadow), .hi = 3, .texts = TUNE_SHADOW,
+	{ .page = PG_SPEED, .label = -1, .name = "Shadow Blur", AT(tune_shadow), .hi = 3, .texts = TUNE_SHADOW,
 	  .what = "Fewer passes to soften the shadows." },
-	{ .tab = TAB_SPEED, .label = -1, .name = "Lamp Shader", AT(tune_shader), .hi = 2, .texts = TUNE_SHADER,
+	{ .page = PG_SPEED, .label = -1, .name = "Lamp Shader", AT(tune_shader), .hi = 2, .texts = TUNE_SHADER,
 	  .what = "A cheaper flashlight beam on the walls." },
-	{ .tab = TAB_SPEED, .label = -1, .name = "Cutout Test", AT(tune_cutout), .hi = 2, .texts = TUNE_CUT,
+	{ .page = PG_SPEED, .label = -1, .name = "Cutout Test", AT(tune_cutout), .hi = 2, .texts = TUNE_CUT,
 	  .what = "Leaves and fences: Off is only for measuring." },
-	{ .tab = TAB_SPEED, .label = -1, .name = "Fog Size", AT(tune_fogsize), .hi = 2, .texts = TUNE_FOG,
+	{ .page = PG_SPEED, .label = -1, .name = "Fog Size", AT(tune_fogsize), .hi = 2, .texts = TUNE_FOG,
 	  .what = "A smaller, softer fog picture." },
-	{ .tab = TAB_SPEED, .label = -1, .name = "Fog Sprites", AT(tune_sprites), .hi = 2, .texts = TUNE_SPRITES,
+	{ .page = PG_SPEED, .label = -1, .name = "Fog Sprites", AT(tune_sprites), .hi = 2, .texts = TUNE_SPRITES,
 	  .what = "Draws fewer puffs; the fog gets thinner." },
-	{ .tab = TAB_SPEED, .label = -1, .name = "World Size", AT(tune_res), .hi = 1, .texts = TUNE_RES,
+	{ .page = PG_SPEED, .label = -1, .name = "World Size", AT(tune_res), .hi = 1, .texts = TUNE_RES,
 	  .what = "Fewer pixels, over the Resolution setting." },
 };
 #define N_SETTINGS ((int)(sizeof SETTINGS / sizeof *SETTINGS))
-static const char* const TABS[TAB_N + 1] = { "Controls", "Game", "Display", "Sound", "System", "Debug", "Performance" };
+// each list's title: option.msg's, in spaced full-width letters, else the port's
+static const struct { int msg; const char* name; } TITLE[PG_LISTS] = {
+	{ 72, "Options" }, { 73, "Game Options" }, { 167, "Advanced Options" }, { -1, "Vita Options" }, { -1, "Debug" }, { -1, "Performance" }
+};
 
 // ---------------------------------------------------------------- values and text
 
-static int get(const Setting* s) { return s->get ? s->get(s_live) : ((const u8*)s_live)[s->off]; }
+static int get_in(const Options* o, const Setting* s) { return s->get ? s->get(o) : ((const u8*)o)[s->off]; }
+static int get(const Setting* s) { return get_in(s_live, s); }
 static void set(const Setting* s, int v)
 {
 	if (s->set)
@@ -418,32 +414,24 @@ static void build(void)
 {
 	s_n = 0;
 	for (int i = 0; i < N_SETTINGS && s_n < MAX_ROWS; i++)
-		if (SETTINGS[i].tab == s_tab && (!SETTINGS[i].shown || SETTINGS[i].shown()))
+		if (SETTINGS[i].page == s_page && (!SETTINGS[i].shown || SETTINGS[i].shown()))
 			s_rows[s_n++] = &SETTINGS[i];
 }
 
-static const char* page_title(int page)
+// A list, from its first row (0x4630c0 and 0x464eb0 put 0x944202 back to 0 on every page they leave)
+static void show(int page)
 {
-	if (page == PG_BRIGHT)
-		return msg(2, "Brightness Level");
-	return ev_language() == 1 ? "Options" : msg(23, "Options");   // "Option" in English
-}
-
-static void go_tab(int tab)
-{
-	s_page = PG_TABS;
-	s_tab = tab == TAB_SPEED && s_tab == TAB_DEBUG ? TAB_SPEED : (tab % TAB_N + TAB_N) % TAB_N;
-	build();
-	s_sel = s_tab_sel[s_tab] < s_n ? s_tab_sel[s_tab] : 0;
+	s_page = page;
+	s_sel = s_first = 0;
+	if (page < PG_LISTS)
+		build();
 }
 
 static void go(int page)
 {
-	if (page == PG_SPEED) {
-		go_tab(TAB_SPEED);
-		return;
-	}
-	s_page = page;
+	if (page < PG_LISTS)
+		s_snap[page] = *s_live;
+	show(page);
 	if (page == PG_BUTTONS)
 		controls_menu_open();
 }
@@ -454,7 +442,7 @@ void optmenu_open(Options* live, const OptHost* host)
 	s_old = *live;
 	s_host = *host;
 	s_state = ST_MENU;
-	go_tab(s_tab);
+	go(PG_OPTIONS);
 }
 
 bool optmenu_active(void) { return s_state != ST_OFF; }
@@ -462,14 +450,35 @@ bool optmenu_brightness(void) { return s_state == ST_MENU && s_page == PG_BRIGHT
 
 bool optmenu_noise_focus(void)
 {
-	return s_state == ST_MENU && s_page == PG_TABS && s_sel < s_n && s_rows[s_sel]->get == noise_get;
+	return s_state == ST_MENU && s_page < PG_LISTS && s_sel < s_n && s_rows[s_sel]->get == noise_get;
 }
 
 void optmenu_open_scenes(Options* live, const OptHost* host)
 {
 	optmenu_open(live, host);
-	go_tab(TAB_DEBUG);
-	s_page = PG_SCENES;
+	go(PG_VITA);
+	go(PG_DEBUG);
+	go(PG_SCENES);
+}
+
+// Options and the pages from Advanced Options on ask about their changes as they are left; Game Options goes
+// back at once and leaves them to Options (0x4630c0, 0x464eb0)
+static bool asks(int page) { return page != PG_GAME; }
+static const Options* before(void) { return asks(s_page) && s_page != PG_OPTIONS ? &s_snap[s_page] : &s_old; }
+
+// Yes on a page under Options: its changes are settled, the others still wait for Options' own question
+static void settle(void)
+{
+	const u8* now = (const u8*)s_live;
+	const Options was = s_snap[s_page];
+	for (size_t i = 0; i < sizeof(Options); i++)
+		if (now[i] != ((const u8*)&was)[i]) {
+			((u8*)&s_old)[i] = now[i];
+			for (int p = PARENT[s_page]; p != PG_OPTIONS; p = PARENT[p])
+				((u8*)&s_snap[p])[i] = now[i];
+		}
+	if (s_host.save)
+		s_host.save(&s_old);
 }
 
 static void close_screen(void)
@@ -518,6 +527,12 @@ bool optmenu_update(u32 down)
 		int pick = down & PAD_CROSS ? s_yes : -1;
 		if (pick == 1) {
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
+			s_state = ST_MENU;
+			if (s_page != PG_OPTIONS) {
+				settle();
+				show(PARENT[s_page]);
+				return true;
+			}
 			if (s_host.save)
 				s_host.save(s_live);
 			close_screen();
@@ -525,9 +540,14 @@ bool optmenu_update(u32 down)
 		}
 		if (pick == 0) {
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
-			*s_live = s_old;
+			*s_live = *before();
 			if (s_host.apply)
 				s_host.apply(s_live);
+			s_state = ST_MENU;
+			if (s_page != PG_OPTIONS) {
+				show(PARENT[s_page]);
+				return true;
+			}
 			close_screen();
 			return false;
 		}
@@ -539,13 +559,13 @@ bool optmenu_update(u32 down)
 	}
 	if (s_page == PG_BUTTONS) {
 		if (!controls_menu_update(down))
-			go_tab(s_tab);
+			show(PARENT[s_page]);
 		return true;
 	}
 	if (s_page == PG_SCENES) {
 		int r = scenetest_update(down);
 		if (r == SCT_BACK)
-			go_tab(s_tab);
+			show(PARENT[s_page]);
 		if (r != SCT_PLAY)
 			return true;
 		if (memcmp(s_live, &s_old, sizeof s_old) && s_host.save)   // a scene to look at with them: kept
@@ -554,7 +574,7 @@ bool optmenu_update(u32 down)
 		return false;
 	}
 	if (s_page == PG_BRIGHT) {
-		// 0x466c30: left and right from 0 to 7, back to the tab with either button
+		// 0x466c30: left and right from 0 to 7, back to the page with either button
 		int v = s_live->bright + (down & PAD_RIGHT ? 1 : 0) - (down & PAD_LEFT ? 1 : 0);
 		if (v >= 0 && v <= 7 && v != s_live->bright) {
 			s_live->bright = (u8)v;
@@ -562,18 +582,8 @@ bool optmenu_update(u32 down)
 		}
 		if (down & (PAD_CROSS | PAD_CIRCLE)) {
 			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
-			go_tab(s_tab);
+			show(PARENT[s_page]);
 		}
-		return true;
-	}
-	if (s_tab == TAB_SPEED && (down & (PAD_CIRCLE | PAD_L | PAD_R))) {
-		sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
-		go_tab(TAB_DEBUG);
-		return true;
-	}
-	if (down & (PAD_L | PAD_R)) {
-		sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
-		go_tab(s_tab + (down & PAD_R ? 1 : -1));
 		return true;
 	}
 	if (s_n && (down & (PAD_UP | PAD_DOWN))) {
@@ -582,25 +592,32 @@ bool optmenu_update(u32 down)
 	}
 	if (s_sel >= s_n)
 		s_sel = 0;
-	s_tab_sel[s_tab] = s_sel;
+	if (s_sel < s_first)
+		s_first = s_sel;
+	if (s_sel >= s_first + PC_ROWS)
+		s_first = s_sel - PC_ROWS + 1;
 	const Setting* r = s_n ? s_rows[s_sel] : NULL;
 	if (r && r->kind == K_PAGE) {
 		if (down & PAD_CROSS) {
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
-			go(r->page);
+			go(r->opens);
 			return true;
 		}
 	} else if (r && (down & (PAD_LEFT | PAD_RIGHT | PAD_CROSS))) {
 		step(r, down & PAD_LEFT ? -1 : 1);
 	}
 	if (down & PAD_CIRCLE) {
-		if (memcmp(s_live, &s_old, sizeof s_old)) {
+		if (asks(s_page) && memcmp(s_live, before(), sizeof s_old)) {
 			s_state = ST_ASK;
 			s_yes = 1;
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 			return true;
 		}
 		sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
+		if (s_page != PG_OPTIONS) {
+			show(PARENT[s_page]);
+			return true;
+		}
 		close_screen();
 		return false;
 	}
@@ -666,7 +683,7 @@ static void brightness_screen(void)
 // console's as shown in its screenshots, which the positions here follow, in pixels of 640 x 480): the
 // title in spaced capitals, an eight-sided grey panel with a blue edge, a line above the help, labels to
 // the right of x 303 and values from x 340, a row every 29, the chosen one white with violet arrows. The
-// tabs are the port's, with its own settings among the game's, changed with L and R.
+// rows that open a page are centred, and a changed value turns yellow until it is kept (0x4615d0).
 static float px(float x) { return 200.0f + (x - 320.0f) * 0.5f; }   // 320 wide on the 400 layout's 4:3
 static float py(float y) { return y * 0.5f; }
 
@@ -700,22 +717,25 @@ static void panel(void)
 	seg(32, 412, 610, 412, 2.0f, 0x5a5a5affu);
 }
 
-// The title in capitals, a letter at a time, wide apart
+// A title of the port's in the PC's full-width capitals (A is 0x17c, as in option.msg 167), an I closer to its
+// neighbours (0xfc03) as the PC's titles have it
 static void title(const char* s)
 {
-	const u32 full = 0xfefefeffu;
-	float w = 0.0f;
-	char one[2] = { 0, 0 };
-	for (const char* c = s; *c; c++) {
-		one[0] = *c >= 'a' && *c <= 'z' ? (char)(*c - 32) : *c;
-		w += font_width(FONT_BIG, one) + 12.0f;
+	u16 code[96];
+	int n = 0;
+	for (; *s && n < 92; s++) {
+		char c = *s >= 'a' && *s <= 'z' ? (char)(*s - 32) : *s;
+		if (c < 'A' || c > 'Z') {
+			code[n++] = 0xfffe;
+			continue;
+		}
+		if (c == 'I' && n)
+			code[n++] = 0xfc03;
+		code[n++] = (u16)(0x17c + c - 'A');
+		if (c == 'I' && s[1])
+			code[n++] = 0xfc03;
 	}
-	float x = 256.0f - (w - 12.0f) * 0.5f;
-	for (const char* c = s; *c; c++) {
-		one[0] = *c >= 'a' && *c <= 'z' ? (char)(*c - 32) : *c;
-		font_text(FONT_BIG, x, 28, one, FONT_LEFT, full, full);
-		x += font_width(FONT_BIG, one) + 12.0f;
-	}
+	font_codes(FONT_BIG, 256, 28, code, n, FONT_CENTER, 0xfefefeffu, 0xfefefeffu);
 }
 
 static void violet(float x, float y, int dir)
@@ -738,14 +758,36 @@ static void blocks(float x, float y, int v, int hi, bool on)
 	}
 }
 
+void optmenu_title(int msg_id, const char* fallback)
+{
+	const char* m = full_width_msg(msg_id);      // the PC's own spaced letters (0x480a00 at 0x100, 0x34)
+	if (m)
+		font_text(FONT_BIG, 256, 28, m, FONT_CENTER, 0xfefefeffu, 0xfefefeffu);
+	else
+		title(fallback);
+}
+
+void optmenu_tip(float x, float y, int dir)      // an arrow up or down (0x460360, 0x4607e0)
+{
+	MapVert v[3] = { { sx(x - 12), sy(y), 0, 0 }, { sx(x + 12), sy(y), 0, 0 }, { sx(x), sy(y + 15 * dir), 0, 0 } };
+	s_draw(NULL, v, 3, 0x7a64e8ffu);
+}
+
+void optmenu_help(const char* t)
+{
+	int f = font_width(FONT_BIG, t) * 0.625f > 280.0f ? FONT_SMALL : FONT_BIG;
+	font_text(f, 70 + 2, 452 + 2, t, FONT_LEFT, 0x000000c0u, 0x000000c0u);
+	font_text(f, 70, 452, t, FONT_LEFT, 0xfefefeffu, 0xfefefeffu);
+}
+
 void optmenu_panel(MapDrawFn draw, const char* t)
 {
 	s_draw = draw;
 	panel();
-	title(t);
+	if (t)
+		title(t);
 }
 
-#define PC_ROWS 11
 #define LABEL_X 242.0f           // 303 of 640
 #define VALUE_X 272.0f           // 340 of 640
 static void draw_pc(void)
@@ -753,14 +795,14 @@ static void draw_pc(void)
 	const u32 full = 0xfefefeffu, soft = 0xa8a8a8ffu, dark = 0x686868ffu, shade = 0x000000c0u;
 	panel();
 	if (s_state == ST_ASK) {
-		title(TABS[s_tab]);
+		optmenu_title(TITLE[s_page].msg, TITLE[s_page].name);
 		font_text(FONT_BIG, 256, 200, msg(89, "Change the settings?"), FONT_CENTER, full, full);
 		font_text(FONT_BIG, 226 - (s_yes ? 2 : 0), 240 - (s_yes ? 2 : 0), msg(90, "Yes"), FONT_RIGHT, s_yes ? full : soft, s_yes ? full : soft);
 		font_text(FONT_BIG, 286 - (s_yes ? 0 : 2), 240 - (s_yes ? 0 : 2), msg(91, "No"), FONT_LEFT, s_yes ? soft : full, s_yes ? soft : full);
 		return;
 	}
 	if (s_page == PG_BUTTONS) {
-		title("Buttons");
+		title(label(&SETTINGS[2]));      // Control Options
 		controls_menu_draw_pc();
 		return;
 	}
@@ -768,22 +810,28 @@ static void draw_pc(void)
 		scenetest_draw(s_draw);
 		return;
 	}
-	title(TABS[s_tab]);
-	int first = s_sel >= PC_ROWS ? s_sel - PC_ROWS + 1 : 0;
-	for (int i = first; i < s_n && i < first + PC_ROWS; i++) {
+	optmenu_title(TITLE[s_page].msg, TITLE[s_page].name);
+	const u32 full_new = 0xfefe7effu, soft_new = 0xa8a854ffu;
+	for (int i = s_first; i < s_n && i < s_first + PC_ROWS; i++) {
 		const Setting* st = s_rows[i];
 		bool on = i == s_sel;
-		int y = 79 + 31 * (i - first);
+		int y = 79 + 31 * (i - s_first);
 		u32 c = dimmed(st) ? dark : on ? full : soft;
+		if (st->kind == K_PAGE) {
+			if (on)
+				font_text(FONT_BIG, 258, y + 2, label(st), FONT_CENTER, shade, shade);
+			font_text(FONT_BIG, 256, y, label(st), FONT_CENTER, c, c);
+			continue;
+		}
 		if (on)
 			font_text(FONT_BIG, LABEL_X + 2, y + 2, label(st), FONT_RIGHT, shade, shade);
 		font_text(FONT_BIG, LABEL_X, y, label(st), FONT_RIGHT, c, c);
-		if (st->kind == K_PAGE)
-			continue;
 		if (st->kind == K_BAR) {
 			blocks(VALUE_X, y + 4, get(st), st->hi, on);
 			continue;
 		}
+		if (!dimmed(st) && get(st) != get_in(before(), st))
+			c = on ? full_new : soft_new;
 		char val[48];
 		const char* vs = value_name(st, get(st), val, sizeof val);
 		if (on)
@@ -794,13 +842,14 @@ static void draw_pc(void)
 			violet(VALUE_X + font_width(FONT_BIG, vs) + 6, y + 15, 1);
 		}
 	}
+	if (s_first > 0)
+		optmenu_tip(51, 186, -1);
+	if (s_first + PC_ROWS < s_n)
+		optmenu_tip(51, 301, 1);
 	if (s_sel < s_n) {
 		const Setting* st = s_rows[s_sel];
 		char buf[200];
-		const char* t = expand(st->what, buf, sizeof buf);
-		int f = font_width(FONT_BIG, t) * 0.625f > 280.0f ? FONT_SMALL : FONT_BIG;
-		font_text(f, 70 + 2, 452 + 2, t, FONT_LEFT, shade, shade);
-		font_text(f, 70, 452, t, FONT_LEFT, full, full);
+		optmenu_help(st->help ? msg(st->help, "") : expand(st->what, buf, sizeof buf));
 	}
 }
 

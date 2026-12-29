@@ -4,12 +4,9 @@
 #include <stdio.h>
 
 // The PC's options screens (0x469ad0 runs them, 0x461600 / 0x464eb0 draw them, the texts are
-// data/etc/message/option_msg_?.mes, pack/events/option.msg), regrouped (port/UI.md,
-// "Options"): the PC's settings, its value names and defaults, the Enhanced Edition's and the port's
-// own, in six tabs (Controls, Game, Display, Sound, System, Debug; L and R switch them), with the
-// PC's Brightness Level screen and the port's Buttons page the only screens a row opens. The PC's
-// pages (Game, Advanced and Control Options) and the Vibration row, which has nothing to set on the
-// Vita, are gone; the regrouping is the port's (STATUS.md section 3).
+// data/etc/message/option_msg_?.mes, pack/events/option.msg): Options, with Game Options, Advanced Options,
+// Control Options (controls.c) and Brightness Level behind its rows, and the port's own settings on a page of
+// their own, Vita Options (port/UI.md, "Options").
 //
 // Values change at once; leaving with changes asks "Change the settings?" as the PC
 // does, and No puts the old values back. See PROGRAMS.md "Options".
@@ -59,12 +56,12 @@ typedef struct {
 	u8 setup;            // the first run's choices were made (setup.c)
 	u8 ctl_seen;         // the first run's Controls page was shown (setup.c; once more for players
 	                     // from before the 2026-10-31 layout)
-	// Debug tab (the port's): what debug.txt's debughud, perflog and shadowdebug turn on, from the menu,
+	// Debug page (the port's): what debug.txt's debughud, perflog and shadowdebug turn on, from the menu,
 	// and the Vita's periodic diagnostics in vita_log.txt (off: nothing written to the card in play)
 	u8 dbg_hud, dbg_perflog, dbg_shadows, dbg_log;
-	u8 dbg_watch;        // Debug tab Freeze Watchdog: 1 on (perf.c)
-	u8 dbg_guard;        // Debug tab Sound Buffer Guard: 1 on (snd.c)
-	u8 dbg_cone;         // Debug tab Shadow Cone: 80 % .. 110 % of the cone in steps of 5 (3: 95 %)
+	u8 dbg_watch;        // Debug page Freeze Watchdog: 1 on (perf.c)
+	u8 dbg_guard;        // Debug page Sound Buffer Guard: 1 on (snd.c)
+	u8 dbg_cone;         // Debug page Shadow Cone: 80 % .. 110 % of the cone in steps of 5 (3: 95 %)
 	u8 dbg_maptest, dbg_fogtest;   // the map and fog test views; not saved
 	u8 dbg_burst;                  // On keeps 16 frames three seconds later (gfx_burst), then goes Off
 	// the Performance page (gfx.h GfxTune), all 0 as the game is; Compare is not saved
@@ -76,7 +73,7 @@ typedef struct {
 	void (*apply)(const Options* o);   // after every change (and after No puts the old ones back)
 	void (*save)(const Options* o);    // when the settings are kept
 	bool cleared;                      // a game has been cleared: Bullet Adjust shows (0x1dbeb85)
-	bool title;                        // opened from the title: the Debug tab's Cutscenes shows (scenetest.h)
+	bool title;                        // opened from the title: the Debug page's Cutscenes shows (scenetest.h)
 } OptHost;
 
 void opt_defaults(Options* o);
@@ -92,6 +89,9 @@ bool optmenu_brightness(void);
 // Inside a frame, after the scene: the panels through draw (main.c's 2D
 // service), the text through font.c (the caller flushes it).
 void optmenu_draw_top(MapDrawFn draw);
-void optmenu_panel(MapDrawFn draw, const char* title);   // the Vita: the options' panel and title, for other lists
+void optmenu_panel(MapDrawFn draw, const char* title);   // the options' panel and title (or NULL), for other lists
+void optmenu_title(int msg_id, const char* fallback);    // option.msg's title in spaced letters
+void optmenu_tip(float x, float y, int dir);             // the arrow that says a list goes on, -1 up, 1 down
+void optmenu_help(const char* text);                     // the line at the bottom
 // Noise Effect is the chosen row: the title draws the grain under the explainer, so it can be seen.
 bool optmenu_noise_focus(void);

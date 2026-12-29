@@ -12,7 +12,7 @@ PICA's drawing time, so the "gpu" column below is close to zero everywhere and s
 
 ## The Performance page (PS Vita)
 
-Options, Debug, Performance (`gfx.h` GfxTune, the port's own): ways to draw faster, each alone or together with the
+Vita Options, Debug, Performance (`gfx.h` GfxTune, the port's own): ways to draw faster, each alone or together with the
 others, live. All off is the game as it is.
 
 | Row | What it does | What it changes in the picture |

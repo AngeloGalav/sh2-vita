@@ -1,5 +1,6 @@
 // Button layouts and remapping (see controls.h and port/CONTROLS.md).
 #include "controls.h"
+#include "events.h"
 #include <string.h>
 #include "sfx.h"
 #include "font.h"
@@ -54,6 +55,14 @@ const char* controls_name(ControlsAction act)
 	                                               "Target left", "Target right", "Quick heal", "Pause",
 	                                               "Cancel" };
 	return act < ACT_COUNT ? names[act] : "";
+}
+
+// The action's name on the screen: the PC's own on its Control Options (0x467440 draws 134..151)
+static const char* label(ControlsAction act)
+{
+	static const u8 MSG[ACT_COUNT] = { 139, 136, 145, 146, 142, 141, 140, 0, 112, 113, 143, 134, 135, 144, 138, 137 };
+	const char* m = MSG[act] ? ev_option_message(MSG[act]) : NULL;
+	return m && *m ? m : controls_name(act);
 }
 
 u32 controls_keys(ControlsAction act)
@@ -239,7 +248,8 @@ void controls_menu_draw_pc(void)
 	const u32 full = 0xfefefeffu, soft = 0xa8a8a8ffu;
 	for (int i = 0; i < N_MENU_ACTS + 2; i++) {
 		char k[32] = "";
-		const char* name = i < N_MENU_ACTS ? controls_name(MENU_ACTS[i]) : i == N_MENU_ACTS ? "Defaults" : "Back";
+		const char* m = i < N_MENU_ACTS ? NULL : ev_option_message(i == N_MENU_ACTS ? 152 : 164);     // Reset, Back
+		const char* name = i < N_MENU_ACTS ? label(MENU_ACTS[i]) : m && *m ? m : i == N_MENU_ACTS ? "Reset" : "Back";
 		if (i < N_MENU_ACTS) {
 			if (C.capture && i == C.sel)
 				snprintf(k, sizeof k, "Press a button");

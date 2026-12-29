@@ -5,7 +5,7 @@ suites built on these are in [TESTING.md](TESTING.md).
 
 ## The cutscene list
 
-From the title: Options, Debug tab, Cutscenes. Every in-engine scene by chapter, 119 rows with the endings' and
+From the title: Vita Options, Debug, Cutscenes. Every in-engine scene by chapter, 119 rows with the endings' and
 either-or variants (`scenetest.c`). Cross plays the row, Square plays it without the movies of its sequence, L and R change the
 chapter. The scene's own program runs from the step that asks for it, with the flags, items and place a
 playthrough had there, so its filters, music and messages come too. START skips it, SELECT goes back to the list
@@ -40,7 +40,7 @@ it to play normally.
 | `results 1` / `itemget <id>` | open the results screen, after counting these item pickups |
 | `debughud 1` | start with the debug lines over the game |
 | `perfcompare 1` | start with the Performance page's Compare on (`PERFORMANCE.md`) |
-| (Options, Debug tab) | the same switches from the menu, no file needed: Debug HUD, Performance Log (`perflog`), Shadow Volumes (`shadowdebug 1`), Diagnostic Log (the Vita's statistics in `vita_log.txt`, off by default), Map Test and Fog Test, Frame Burst (writes the next frames shown as pictures), and Save Camera Trace (On writes the camera's last minute to `camtrace.txt` and goes back to Off). A switch is on when either the menu or `debug.txt` turns it on |
+| (Vita Options, Debug) | the same switches from the menu, no file needed: Debug HUD, Performance Log (`perflog`), Shadow Volumes (`shadowdebug 1`), Diagnostic Log (the Vita's statistics in `vita_log.txt`, off by default), Map Test and Fog Test, Frame Burst (writes the next frames shown as pictures), and Save Camera Trace (On writes the camera's last minute to `camtrace.txt` and goes back to Off). A switch is on when either the menu or `debug.txt` turns it on |
 | `viewer 1` | add the room viewer to the title's menu |
 | `logos 0` | skip the start-up screens |
 | `setup 0` / `setup 1` | never or always show the first run (`setup.c`). Without the key it shows once, while `options.txt` has no `setup 1`, unless `debug.txt` skips the logos or starts a test (`spawn`, `demo`, `movie`, `newgame`, `autotest`, `pt` lines). With `setup 1` in `options.txt` but no `ctlseen 1`, the Controls page shows alone, once |

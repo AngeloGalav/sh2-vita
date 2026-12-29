@@ -1322,7 +1322,7 @@ static int clip_tri(const ClipV* a, const ClipV* b, const ClipV* c, FogVtx* out,
 	return n;
 }
 
-// The console test of the fog (Options, Debug): each mode takes one part of the
+// The console test of the fog (Vita Options, Debug): each mode takes one part of the
 // particle drawing away, so the console shows which one makes the sprites flash.
 #define FOG_DEBUG_MODES 13
 static int s_test;
@@ -1333,7 +1333,7 @@ static const char* const TEST_NAME[FOG_DEBUG_MODES] = {
 };
 int fog_debug_mode(void) { return s_test; }
 const char* fog_debug_name(void) { return TEST_NAME[s_test]; }
-void fog_debug_set(int mode) { s_test = mode >= 0 && mode < FOG_DEBUG_MODES ? mode : 0; }   // the Debug tab
+void fog_debug_set(int mode) { s_test = mode >= 0 && mode < FOG_DEBUG_MODES ? mode : 0; }   // the Debug page
 static int cmp_depth(const void* a, const void* b)
 {
 	float da = ((const float*)a)[0], db = ((const float*)b)[0];

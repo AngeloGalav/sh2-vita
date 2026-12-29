@@ -3,7 +3,7 @@
 #include "map.h"
 #include "prog.h"
 
-// The cutscene test (the port's own; Options, Debug, Cutscenes, from the title): a list of the in-engine
+// The cutscene test (the port's own; Vita Options, Debug, Cutscenes, from the title): a list of the in-engine
 // scenes. Choosing one puts the game where its stage program asks for the scene, with the flags, the items
 // and the place a playthrough had there (scenetest_data.h, tools/scene_table.py), and the program goes on
 // from that step (main.c scene_test_play). Saves are not touched.

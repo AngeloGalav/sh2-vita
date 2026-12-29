@@ -90,6 +90,6 @@ real game folder:
 ## On a console
 
 `tools/console/vita.sh install` puts a build on the console and `pull` fetches the logs
-([vita/README.md](vita/README.md#on-the-console)). The Options' Debug tab has the test views: Debug HUD,
+([vita/README.md](vita/README.md#on-the-console)). The Options' Debug page has the test views: Debug HUD,
 Performance Log (`perf.txt`), Diagnostic Log (`vita_log.txt`), Shadow Volumes, Map Test, Fog Test, Frame
 Burst and Save Camera Trace. What waits for a console run is marked "Not run on a console" in STATUS.md.

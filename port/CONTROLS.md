@@ -2,7 +2,7 @@
 
 James is controlled the PC way. The Options' Control Type is the PC's: Rotational Style (the "3D"
 type: the left stick turns him and walks him forward or back) or Directional Style (the "2D" type,
-see below). The buttons are actions; every action can be rebound on the Buttons page of the Options'
+see below). The buttons are actions; every action can be rebound on Control Options of the Options'
 Controls tab (`controls.c`), and the bindings are kept in `controls.txt` next to `options.txt`. Where the
 notes below name the C-Stick, ZL and ZR they come from sh23ds: on the Vita the C-Stick is the right stick,
 and there is no ZL or ZR.
@@ -30,7 +30,7 @@ view ahead of James. The guard (0x533e60) is on the PC's run key with the weapon
 
 The right stick is the game's search camera, through James' head (`main.c`, `search_view`). Bindings
 saved in `controls.txt` win over these. The test views and logs are in
-the Options' Debug tab.
+the Options' Debug page.
 
 ## Default layouts
 
@@ -56,7 +56,7 @@ the Options' Debug tab.
 This layout is the port's own (2026-10-31), not the PC's keys. Before it, R aimed, the D-Pad walked
 James where no action sat on it, and the two layouts put Look, the next weapon and the quick turn
 on different buttons; players found neither the aim key nor that attacking needed it. Bindings
-saved on the Buttons page stay as they were, and a button a player bound to one action is taken off
+saved on Control Options stay as they were, and a button a player bound to one action is taken off
 any other action's new default (`controls_keys`). For a day the layout came with One Button, A
 alone attacking an enemy ahead before anything it could check; an enemy standing behind the
 flashlight in room 205 made the flashlight impossible to take, so it went: A attacks only while Aim
@@ -84,12 +84,12 @@ is the one way out of the game from the title. In menus (`main.c` `menu_keys`, o
 James is not steered: the title, pause, items, map and memos, save files, options, questions, puzzles,
 results) the Circle Pad counts by its stronger axis, past a dead zone, and a direction held on it or
 the D-Pad repeats after 0.4 s, ten times a second. A direction already held when a menu opens waits
-until it is let go, so pausing on the move does not move the menu; the Buttons page takes keys as
+until it is let go, so pausing on the move does not move the menu; Control Options takes keys as
 they are.
 
-## The Buttons page
+## Control Options
 
-Pause, Options, the Controls tab, then "Buttons". Up and down choose an action, A waits for the new button (START keeps the
+Pause, Options, then "Control Options". Up and down choose an action, A waits for the new button (START keeps the
 old one), Y puts that action back to its default and "Defaults" resets the whole layout. A button
 does one thing: binding it to an action takes it off the action that had it. The page edits the
 layout in use, so an Old 3DS player never sees ZL, ZR or the C-Stick offered.

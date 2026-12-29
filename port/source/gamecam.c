@@ -137,7 +137,7 @@ static bool s_on_boat;
 void gamecam_on_boat(bool on) { s_on_boat = on; }
 
 // A record of the last minute of what the camera was given and what it gave, written out on request
-// (Options, Debug, Save Camera Trace) so a run on a console can be played again on a PC.
+// (Vita Options, Debug, Save Camera Trace) so a run on a console can be played again on a PC.
 // Port's own, for testing.
 #define TRACE_N 1800
 typedef struct {

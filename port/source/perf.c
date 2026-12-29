@@ -387,7 +387,7 @@ void perf_crumb(const char* step)
 	C.n++;
 }
 
-static bool s_watch_on = true;   // Debug tab, Freeze Watchdog
+static bool s_watch_on = true;   // Debug page, Freeze Watchdog
 
 static void watchdog(void* arg)
 {
@@ -429,7 +429,7 @@ void perf_watchdog_enable(bool on)
 
 void perf_watchdog_start(void)
 {
-	// On by default (it was only with the performance log; the Debug tab's Freeze Watchdog turns it off):
+	// On by default (it was only with the performance log; the Debug page's Freeze Watchdog turns it off):
 	// breadcrumbs are a few stores a step, and the thread sleeps until the main loop has stood still
 	// 3 s, then writes stall.txt once. A player's freeze then names the step it stopped in (a report
 	// of random freezes that could not be reproduced, 2026-11-13).

@@ -419,13 +419,12 @@ texts from `option_msg_e.mes` by number (`ui.py` writes it as `pack/events/optio
 live in Playing_Info (0x1dbeb80, the PS2 beta's struct of the same name has the field names) and
 in the config block at 0xa35fa8; 0x4f6ae0 and 0x4f6c70 set the defaults and 0x469ad0 copies them to
 `options.ini` on the way out. `optmenu.c` ports the settings: START's pause menu has "Options" and
-the title an "Options" row (the PC's title has OPTIONS too). The PC's pages are regrouped into five
-tabs (port/UI.md, "Options"; the regrouping and the explainer are the
-port's own, STATUS.md section 3). Each setting below keeps the PC's name, values, field and default.
+the title an "Options" row (the PC's title has OPTIONS too). The pages are the PC's, plus the
+port's Vita Options (port/UI.md, "Options"). Each setting below keeps the PC's name, values, field and default.
 
 * The PC's first page: Control Type (Rotational Style = the port's tank controls, Directional
-  Style = camera-relative, the port's default; Controls tab), Language (0x4630c0 case 5: English,
-  French, German, Italian, Spanish, wrapping; System), Subtitles (Off / On, 0x1dbec07: no scene
+  Style = camera-relative, the port's default), Language (0x4630c0 case 5: English,
+  French, German, Italian, Spanish, wrapping), Subtitles (Off / On, 0x1dbec07: no scene
   subtitles on either screen when off; Sound), Speaker Config. (the PC lists DirectSound's speaker
   setups; here Mono, Stereo and Surround, the three NDSP output modes, `audio_set_output`), BGM Volume
   and SE Volume (0 to 15, 12 by default; the PC passes volume << 3 to its mixer, here the gain is
@@ -451,7 +450,7 @@ port's own, STATUS.md section 3). Each setting below keeps the PC's name, values
   Screen Position, High Res. Textures, Resolution, Advanced Filters, Lens Flare and Software 3D
   Sound are the PC's own. The port's display settings join them: Messages (bottom or top screen), 3D,
   and the Enhanced Edition's Flashlight and Cutscene View (PS2 looks, on by default as in the EE).
-* Control Options: where the PC sets up its keys, the port's Buttons page (`controls.c`, see
+* Control Options: where the PC sets up its keys, the port's own list (`controls.c`, see
   CONTROLS.md), on the Controls tab with the port's Camera (Original or Behind, `tpcam.c`), the
   Enhanced Edition's Camera Speed and Heavy Attack (one row for its hold-A stomp and its light and
   heavy swings, `holdstomp` and `swapattack`).
@@ -644,7 +643,7 @@ the title events in the table at 0x88ef38, the options pages in 0x469ad0) and wh
 | Map | game event 5, 0x49de50 | `map.c` |
 | Memos | game event 8, 0x49a740 | the memo list on the touch screen, the still and its text on the top screen |
 | Save and load screens | game event 9 0x453fc0 / 0x4537b0, menu event 0x11 | `savescreen.c` |
-| Options | game event 7, 0x469ad0 (0x461600, 0x464eb0, 0x466c30; key setup 0x467440) | `optmenu.c` (the key setup is the port's Buttons page) |
+| Options | game event 7, 0x469ad0 (0x461600, 0x464eb0, 0x466c30; key setup 0x467440) | `optmenu.c` (the key setup is the port's) |
 | Results | game events 10 / 11, 0x447650 | the results screen, clear data (`clearsave.c`) |
 | Game over | game event 0xd, 0x498780 | `gameover.c` |
 | Coming soon | game event 0xc, 0x496ac0 (comingsoon.tex) | the trial version's end, not in the full game |

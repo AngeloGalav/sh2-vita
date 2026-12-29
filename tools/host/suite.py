@@ -24,7 +24,7 @@ NG = 'pt newgame\npt idle 60\npt noenemies 0\n'
 SCENES = [
     ('title', '', '', 200, '60,190'),
     ('levels', '', '110-111:cross,150-151:cross', 260, '140,190'),
-    ('options', '', '100-101:down,120-121:cross,200-201:r,240-241:r,280-281:r', 330, '160,230,270,320'),
+    ('options', '', '100-101:down,120-121:cross,170-171:cross,220-221:circle,240-241:down,250-251:cross,290-291:circle,300-301:down,304-305:down,308-309:down,312-313:cross', 360, '160,210,280,350'),
     ('prologue', 'newgame 1\n', '60-62:start', 400, '200,300,390'),
     ('toilet', 'flag 32 1\nspawn er01 -19250 0 21250 90 2\n', '100-160:ls=0/1', 220, '40,90,150,200'),
     ('deck', 'flag 32 1\nspawn ob01 20848 0 -8369 90 2\n', '', 160, '60,150'),

@@ -64,7 +64,7 @@ installs it from there. `vita_log.txt` starts over at every launch, so run `pull
   PC's 512 x 448 (`gfx.h`).
 - Shaders are compiled through vitashark and handed to vitaGL as programs (`vglShaderGxpBinary`):
   vitaGL's own `glCompileShader` fails on every source with this SDK. `vita_log.txt` logs every failed
-  shader with the compiler's messages; with the Debug tab's Diagnostic Log, also every program built and
+  shader with the compiler's messages; with the Debug page's Diagnostic Log, also every program built and
   the time it took.
 - After a change to the shaders or to what is drawn, write the list again:
   `python3 tools/host/suite.py ... --programs port/source/vita/gfx_program_list.h`.

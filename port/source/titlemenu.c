@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#define MOVIE_ROWS 10
 enum { SC_MENU, SC_SCENARIO, SC_LEVELS, SC_MOVIES, SC_BOOT };
 
 // the menu's items by their place (0x496280 draws each at its own y, whether shown or not)
@@ -319,8 +320,8 @@ int titlemenu_update(u32 down, float dt, int* action, int* riddle, const char** 
 	if (s_screen == SC_MOVIES) {
 		if (s_sel < s_movie_first)
 			s_movie_first = s_sel;
-		if (s_sel >= s_movie_first + 8)
-			s_movie_first = s_sel - 7;
+		if (s_sel >= s_movie_first + MOVIE_ROWS)
+			s_movie_first = s_sel - MOVIE_ROWS + 1;
 	}
 	return result;
 }
@@ -392,13 +393,15 @@ static bool pictures(void)
 
 static void draw_vita(float bright)
 {
-	if (s_screen == SC_MOVIES && s_panel_draw) {
-		// the options' panel and rows (optmenu.c): the port's list, the PC's own screen not being ported
-		optmenu_panel(s_panel_draw, msg(210, "Movie Menu"));
-		int first = s_sel - 5 < 0 ? 0 : s_sel - 5;
-		if (first + 11 > s_movie_n)
-			first = s_movie_n - 11 < 0 ? 0 : s_movie_n - 11;
-		for (int i = first; i < s_movie_n && i < first + 11; i++) {
+	if (s_screen == SC_MOVIES) {
+		if (!s_panel_draw)
+			return;
+		// 0x466710: the title 0xd3, ten movies at a time that scroll when the choice leaves them, 0xd5 below and
+		// an arrow at the left where the list goes on
+		optmenu_panel(s_panel_draw, NULL);
+		optmenu_title(211, "Movie Menu");
+		int first = s_movie_first;
+		for (int i = first; i < s_movie_n && i < first + MOVIE_ROWS; i++) {
 			bool on = i == s_sel;
 			u32 c = on ? 0xfefefeffu : 0xa8a8a8ffu;
 			const char* m = msg(214 + s_movie_msg[i], MOVIE_FILE[s_movie_msg[i]]);
@@ -407,6 +410,11 @@ static void draw_vita(float bright)
 				font_text(FONT_BIG, 258, y + 2, m, FONT_CENTER, 0x000000c0u, 0x000000c0u);
 			font_text(FONT_BIG, 256, y, m, FONT_CENTER, c, c);
 		}
+		if (s_movie_n > MOVIE_ROWS && s_sel != 0)
+			optmenu_tip(51, 186, -1);
+		if (s_movie_n > MOVIE_ROWS && s_sel != s_movie_n - 1)
+			optmenu_tip(51, 301, 1);
+		optmenu_help(msg(213, "Choose a movie to view"));
 		return;
 	}
 	if (s_screen == SC_MENU) {
@@ -484,18 +492,6 @@ static void draw_vita(float bright)
 				item(384, 322 + TEXT_STEP * i, msg(248 + i, "?"), s_step == 1 && s_riddle_sel == i + 1, bright);
 		}
 		break;
-	case SC_MOVIES: {
-		// The port's: the PC's own Movie Menu screen is not ported yet. Its title and up to nine
-		// movies around the chosen one, in the menu's style.
-		item(256, 230, msg(210, "Movie Menu"), false, bright);
-		int first = s_sel - 4 < 0 ? 0 : s_sel - 4;
-		if (first + 9 > s_movie_n)
-			first = s_movie_n - 9 < 0 ? 0 : s_movie_n - 9;
-		for (int i = first; i < s_movie_n && i < first + 9; i++)
-			item(256, 262 + 22 * (i - first), msg(214 + s_movie_msg[i], MOVIE_FILE[s_movie_msg[i]]), i == s_sel,
-			     bright);
-		break;
-	}
 	}
 }
 
