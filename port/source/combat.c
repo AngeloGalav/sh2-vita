@@ -2627,8 +2627,8 @@ bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
 			if (f >= a->first && f <= a->last + 0.99f && s_spray > 0.0f) {
 				spray_hits(b, a, dt);
 				s_spray -= dt;
-				if (enemy_difficulty() > 1 && s_hp > 1.0f)
-					s_hp -= dt;
+				if (enemy_difficulty() > 1)
+					s_hp = fmaxf(s_hp - dt, 0.0f);   // 0x545260: normal and hard, down to 0
 			}
 		}
 		aim_turn(b, dt);
