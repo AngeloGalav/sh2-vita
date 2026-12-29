@@ -123,6 +123,9 @@ static const Npc k_npc[] = {
 	{ 50, -1, 0x109, 0, 505, 0, "mry", "mry", "mry_wait", 30.0f, { 56532.3242f, -15972.3398f, 57998.4766f }, 3.1415927f },          // 0x7b330c
 	{ 51, -1, 0x109, 0, 505, 0, "mry", "mry", "mry_wait", 30.0f, { 56532.3242f, -15972.3398f, 57998.4766f }, 3.1415927f },          // 0x8c97d4
 	{ 18, 0x31, 0x104, 0, 207, 0, "lau", "lau", "lau_hospital", 30.0f, { -140748.547f, -158.384f, -101210.492f }, 0.0f },           // 0x8dcf28
+	// 0x58aef0 (stage 24, room 0x53): the refrigerator, shut until Maria and James open it (219)
+	{ 24, 0x53, 0x40b, 0, 219, 0, "item", "b_rei", "b_rei_shut", 30.0f, { -20000.0f, -0.002f, -180000.0f }, 3.1415927f },
+	{ 24, 0x53, 0x40b, 219, 0, 0, "item", "b_rei", "b_rei_open", 30.0f, { -20000.0f, -0.002f, -180000.0f }, 3.1415927f },
 	{ 22, 0x30, 0x419, 209, 0, 0, "item", "b_d01", NULL, 30.0f, { -140000.0f, -487.5f, -21600.0f }, 0.0f },                         // 0x8da000
 };
 #define N_NPC ((int)(sizeof k_npc / sizeof k_npc[0]))
@@ -632,6 +635,16 @@ static void npc_draw(const Mat4* view)
 	}
 }
 
+// The stage's own mdl_list has the model too, and its room function gives it a motion (the refrigerator):
+// k_npc draws it then. A pack without the motion leaves the still one.
+static bool npc_stands_for(int kind)
+{
+	for (int i = 0; i < N_NPC; i++)
+		if (s_npc[i].loaded && k_npc[i].stage == s_stage && k_npc[i].kind == kind && k_npc[i].anim)
+			return true;
+	return false;
+}
+
 // Whether a place shows a model now (its flags, the cutscene), and its squared distance from x, z.
 static bool shown(const Place* p, float x, float z, float* d2)
 {
@@ -659,6 +672,8 @@ static bool shown(const Place* p, float x, float z, float* d2)
 		return false;                // its flag comes as the program ends
 	if (demo_has_kind(p->kind))
 		return false;                // the cutscene moves its own copy
+	if (npc_stands_for(p->kind))
+		return false;                // the same model, in the motion its room gives it
 	if (p->kind == 0x727 && demo_has_kind(0x405))
 		return false;                // 0x590090 EvProgNeedleInAnimal hides the room's stuffed animal, its scene has one
 	float dx = p->pos[0] - x, dz = p->pos[2] - z;

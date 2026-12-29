@@ -289,8 +289,9 @@ these are the eight faults that test found):
 | Nothing of the game shows between two scenes, or between a scene and the next room; the radio quiz, Angela's scream and Laura's piano start with the room in view, not black | falling into the well, everywhere scenes follow each other | `main.c`, `demo.c` |
 | Keys, plates, tools and papers lie flat where they were on their edge; the boat rolls about its own axis | every room with something to pick up, the lake | `stagemdl.c`, `boat.c` |
 | The music box plays: the table turns with the boxes and the key on it, the little doors and the crank move; with a wrong order the crank turns | hotel lobby | `stagemdl.c`, `prog_hotel.c` |
+| The refrigerator stands shut until Maria and James open it, and open afterwards | hospital, Nowhere side | `stagemdl.c`, `motion.py` (new `chr/item/b_rei_shut.s3a`, `b_rei_open.s3a`) |
 
-The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` are new,
+The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` are new,
 so a release needs a repack and has to say so.
 
 Next: the enemies not yet compared line by line with the PC (the Mandarin first), and `stageparts.c`'s traffic lights:

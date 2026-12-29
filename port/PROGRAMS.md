@@ -165,8 +165,8 @@ those within 14000 units of James whose flag_off is clear and whose flag_on is s
 model is loaded the first time one of its places comes that close (one a frame, at most 20 kept,
 the one unused longest dropped). The turn about z comes first and the one about x last (0x537130, 0x5545b0). A place whose kind a running
 cutscene has among its characters is left to the cutscene (`demo_has_kind`), so a door or a box
-the scene moves is not drawn twice. Models with an .anm of their own (the fridge, the meat hooks)
-are drawn in their bind pose, and the .kg1 files are not used.
+the scene moves is not drawn twice. Models with an .anm of their own (the meat hooks; not the fridge,
+0x58aef0, `motion.py`) are drawn in their bind pose, and the .kg1 files are not used.
 
 The music box (stage 40, kind 0x524) turns its parts while the right order plays (0x57b5c0 called
 with 15 seconds each frame of org_b), as a function of the time t:

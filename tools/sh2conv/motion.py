@@ -66,6 +66,9 @@ MOTIONS = [
     (0xffc, 0x6d50cc, 0xffa, 0xffc, 'chr/mry/mry.mdl', 'demo/mar_isho_a/mry.anm', 'mry', 'mry_wait_maria'),
     # Laura in the hospital's storeroom (stage 18 room 0x31, 0x590d10, list 0x8dceb0), 0x540ab0
     (0xb56, 0x6e696c, 0xb54, 0xb56, 'chr/lau/lau.mdl', 'demo/lau_damasu/lau.anm', 'lau', 'lau_hospital'),
+    # The hospital's refrigerator shut and open: 0x58aef0 (stage 24 room 0x53), 0x53b8a0
+    (0x282e, 0x6db230, 0x282a, 0x282e, 'chr/item/b_rei.mdl', 'demo/reizouko/b_rei.anm', 'item', 'b_rei_shut'),
+    (0x282f, 0x6db230, 0x282a, 0x282e, 'chr/item/b_rei.mdl', 'demo/reizouko/b_rei.anm', 'item', 'b_rei_open'),
 ]
 
 # (model, anm, output folder, output name): the whole .anm
