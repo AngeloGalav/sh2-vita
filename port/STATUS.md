@@ -597,14 +597,13 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   (216), stage 28 room 0x5d's ambience, stage 36's room code (365, model 0x41c), Laura's model in
   stage 14 (0x104, motion 0xb55, and 0x408), stage 32 room 0x72's timer and room 0x68's sound, the
   labyrinth lift's sounds (0x4655 / 0x4656) and its gate shake. None gates the critical path.
-- Enemies (`enemy.c`): creepers climbing from a wall onto the ceiling or slopes, the empties Eddie drops as he reloads (0x4f1200). Holds assume the PC ran them at 30 fps. An enemy
-  James strikes at from within 200 is kept in front of him (0x4a8ff0) only when it is Mary or a Flesh Lip.
+- Enemies (`enemy.c`): creepers climbing from a wall onto the ceiling or slopes, the empties Eddie drops
+  as he reloads (0x4f1200). Holds assume the PC ran them at 30 fps.
 - The Lying Figure's acid is bile green (`mist.c`); the PC's is the poison texture's tan through grey
   0x80 (0x4a3d00), a yellowish haze.
 - Stomping a body James killed, again and again until he walks 1000 units away (`enemy.c`
   `enemy_corpse_stompable`): the port's choice; the PC never offers a dead body (0x542a10).
-- Maria (`maria.c`): looking about and pointing at enemies, the one-step shuffle, friendly fire
-  (0x52d280), lying down in the resting rooms (type 1 stands), appear points in streamed town tiles,
+- Maria (`maria.c`): looking about and pointing at enemies, the one-step shuffle, lying down in the resting rooms (type 1 stands), appear points in streamed town tiles,
   being drawn behind the pause menu. In Born From a Wish, her hurt voice by damage state and her ground
   speeds from the PC's table.
 - Music (`bgm.c`): situation pages 2 and 3 (0x515690: James under 0.2 health, an enemy within 6000 units; 19

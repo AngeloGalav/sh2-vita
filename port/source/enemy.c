@@ -518,6 +518,37 @@ static void recover_endurance(Enemy* e, float dt)
 	e->endurance = v;
 }
 
+// 0x4a8ff0: while James strikes at an enemy that is within 200 of him, it is kept in front of him, for a second at
+// the most, so that his blows meet it. True while it is held there.
+static bool kept_before(Enemy* e, const EnPlayer* p, float dt)
+{
+	CombatLegs l;
+	combat_legs(&l);
+	int ticks = (int)(dt * 60.0f + 0.5f);
+	float d = hypotf(p->x - e->x, p->z - e->z);
+	if (!l.attacking || combat_target() != e || d > 200.0f) {
+		e->front_t = 0;
+		return false;
+	}
+	bool on = e->front_t > 0;
+	e->front_t += ticks;
+	if (!on) {
+		if (e->front_t >= 1)
+			e->front_d = d;
+		return false;
+	}
+	if (e->front_t > 60) {
+		e->front_t = -10;
+		return false;
+	}
+	e->front_d = fminf(e->front_d, d);
+	float dx = p->x + sinf(p->yaw) * e->front_d - e->x, dz = p->z + cosf(p->yaw) * e->front_d - e->z;
+	float len = hypotf(dx, dz), step = 500.0f * dt, k = len > step ? step / len : 1.0f;
+	e->x += dx * k, e->z += dz * k;
+	e->vx = e->vz = 0.0f;
+	return true;
+}
+
 // ---------------------------------------------------------------- en_scu parameter tables
 
 // 0x4c3ea0: walk anime speed. Light condition index DAT_01f7fa24: 0 lit place, 1/2 dark with the
@@ -3767,6 +3798,8 @@ static void tyu_update(Enemy* e, const EnPlayer* p, float dt)
 	case TYU_DAMAGE: tyu_damage(e, p, dt); break;
 	case TYU_DYING: tyu_dying(e); break;
 	}
+	if (e->mlv == TYU_WANDER || e->mlv == TYU_CHASE || e->mlv == TYU_TARGET || e->mlv == TYU_ATTACK || (e->mlv == TYU_DAMAGE && e->slv != 10))
+		kept_before(e, p, dt);
 	float adv = anim_step(e, dt);
 	move_exec(e, adv, dt);
 }
@@ -5929,37 +5962,6 @@ static bool bos_no_ammo(Enemy* e, float dt)
 	return true;
 }
 
-// 0x4a8ff0: while James strikes at an enemy that is within 200 of him, it is kept in front of him, for a second at
-// the most, so that his blows meet it. True while it is held there.
-static bool kept_before(Enemy* e, const EnPlayer* p, float dt)
-{
-	CombatLegs l;
-	combat_legs(&l);
-	int ticks = (int)(dt * 60.0f + 0.5f);
-	float d = hypotf(p->x - e->x, p->z - e->z);
-	if (!l.attacking || combat_target() != e || d > 200.0f) {
-		e->front_t = 0;
-		return false;
-	}
-	bool on = e->front_t > 0;
-	e->front_t += ticks;
-	if (!on) {
-		if (e->front_t >= 1)
-			e->front_d = d;
-		return false;
-	}
-	if (e->front_t > 60) {
-		e->front_t = -10;
-		return false;
-	}
-	e->front_d = fminf(e->front_d, d);
-	float dx = p->x + sinf(p->yaw) * e->front_d - e->x, dz = p->z + cosf(p->yaw) * e->front_d - e->z;
-	float len = hypotf(dx, dz), step = 500.0f * dt, k = len > step ? step / len : 1.0f;
-	e->x += dx * k, e->z += dz * k;
-	e->vx = e->vz = 0.0f;
-	return true;
-}
-
 // 0x4b44b0: she drops out of the way of James' heavy swings within 750, and of any attack on her within 200.
 static void bos_dodge(Enemy* e, const EnPlayer* p, float dt)
 {
@@ -6497,6 +6499,8 @@ static void arm_update(Enemy* e, const EnPlayer* p, float dt)
 		reset_damage(e);
 		break;
 	}
+	if (e->mlv != ARM_DYING)
+		kept_before(e, p, dt);
 	float adv = anim_step(e, dt);
 	move_exec(e, adv, dt);
 	// a growl every second while it moves about (0x4ac700, 12258..12261)
