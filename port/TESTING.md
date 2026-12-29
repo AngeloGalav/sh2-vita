@@ -38,7 +38,7 @@ suite can't tell a wrong picture from a right one.
 | --- | --- | --- |
 | `tests/playtest/pt.py chain` | the critical path by teleport (`c01`..`c10`), the six endings, Born From a Wish (`c11`) | about 1 minute |
 | `tests/playtest/pt.py walk` | the critical path on foot (`w01`..`w10`, James walks to every trigger), the endings, `w11` | about 10 minutes |
-| `tests/playtest/pt.py boss` | the boss fights with James' own weapons, from the chain's saves; the driver plays crudely and loses most of them | long |
+| `tests/playtest/pt.py boss` | the boss fights with James' own weapons, from the chain's saves; the driver plays crudely and can lose one | long |
 | `tests/playtest/pt.py c06_hospital` | single scripts | |
 
 Each chapter loads the save the one before made, so run a chain once before single chapters. `--level 2 3`

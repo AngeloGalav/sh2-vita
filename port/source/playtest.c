@@ -1460,20 +1460,20 @@ static void step(const PtState* st)
 			if (back_t > 0.0f) {
 				back_t -= s_dt;
 				float rd = remainderf(run_dir - st->yaw, 2.0f * (float)M_PI);
-				s_wpad[0] = fabsf(rd) > 0.3f ? (rd > 0 ? -1.0f : 1.0f) : -rd * 2.0f;
+				s_wpad[0] = fabsf(rd) > 0.3f ? (rd > 0 ? 1.0f : -1.0f) : rd * 2.0f;     // positive x raises the yaw
 				s_wpad[1] = fabsf(rd) < 0.9f ? 1.0f : 0.0f;
 				s_wheld = PAD_CIRCLE;               // run
 				if (nd > keep + 400.0f)
 					back_t = 0.0f;             // far enough: turn and shoot
 			} else if (!gun && nd > 600.0f) {
 				// the plank: walk up to it
-				s_wpad[0] = fabsf(diff) > 0.3f ? (diff > 0 ? -1.0f : 1.0f) : -diff * 2.0f;
+				s_wpad[0] = fabsf(diff) > 0.3f ? (diff > 0 ? 1.0f : -1.0f) : diff * 2.0f;
 				s_wpad[1] = fabsf(diff) < 0.6f ? 1.0f : 0.0f;
 			} else if ((equip_t -= s_dt) > 0.0f) {
 				// the weapon change first
 			} else if (fabsf(diff) > 1.2f && !strstr(combat_status(), "ready")) {
 				// facing away (after a run): turn first, the ready turn only reaches 100 degrees
-				s_wpad[0] = diff > 0 ? -1.0f : 1.0f;
+				s_wpad[0] = diff > 0 ? 1.0f : -1.0f;
 			} else {
 				s_wheld = PAD_R;               // ready: the game turns James to the nearest enemy
 				if (gun && nd < keep * 0.8f)
