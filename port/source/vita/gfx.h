@@ -46,6 +46,7 @@ void gfx_draw_indexed(const u16* indices, int count);   // triangles; the vertic
 // ---- matrices
 void gfx_projection(const Mat4* m);
 void gfx_modelview(const Mat4* m);
+void gfx_modelview_get(Mat4* m);              // the one set last
 void gfx_depth_offset(float d);                // towards the eye, in the depth's 0..1 (decals)
 #define GFX_BONES 28
 void gfx_bones(const float (*rows)[4], int n);    // n bones of three rows each

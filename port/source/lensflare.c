@@ -32,9 +32,8 @@
 //   0x511b80  the flashlight going off (0x50a4b0) clears the brightness and the glow's fade-in;
 //   0x511ba0  it coming on (0x50a1a0), or the room's spot (0x47cdc0), lets the flare run again
 //
-// The port's own: the seen test is a ray to the lamp through the rooms' drawn triangles (camray.h)
-// and, for the room's spot, a column round James (main.c), in scenes the other characters' joints
-// (demo_blocks_ray), not a read of the depth buffer. No flare for the mirror's copy of James' lamp (0x546280, the second light), and bit 0 of
+// The port's own: the seen test is a ray to the lamp through the triangles of the rooms (camray.h) and of
+// every model drawn (chr_ray_set) but James' own under his lamp, not a read of the depth buffer. No flare for the mirror's copy of James' lamp (0x546280, the second light), and bit 0 of
 // 0x1f7d3a4 (set by a scenario script, 0x49fab0), which clears it on the PC, is not read. The PC's
 // rates are per 30 fps frame; here they follow dt. The quads lie on the plane through the lamp
 // facing the camera, sized by the share of the screen's height the PC gives them, so in 3D they
@@ -128,6 +127,14 @@ static void eye_of(const Mat4* v, float e[3])
 	e[2] = -(v->r[0].z * v->r[0].w + v->r[1].z * v->r[1].w + v->r[2].z * v->r[2].w);
 }
 
+bool lensflare_lamp(float p[3])
+{
+	memcpy(p, F.pos, sizeof F.pos);
+	if (F.kind == LF_ROOM)               // 0x5119e0 shLensFlareSetLightSeed
+		p[1] += F.dir[1] * 50.0f - 3.0f, p[2] += F.dir[2] * 50.0f - 20.0f;
+	return F.kind != LF_NONE;
+}
+
 // One frame of 0x511db0 and 0x511bb0's test and fade.
 static void step(const Mat4* view, float scr_z, float dt)
 {
@@ -136,9 +143,8 @@ static void step(const Mat4* view, float scr_z, float dt)
 		F.lum = 0.0f, F.fade = 0.0f, F.seen_t = 0.0f;
 		return;
 	}
-	float p[3] = { F.pos[0], F.pos[1], F.pos[2] };
-	if (F.kind == LF_ROOM)               // 0x5119e0 shLensFlareSetLightSeed
-		p[1] += F.dir[1] * 50.0f - 3.0f, p[2] += F.dir[2] * 50.0f - 20.0f;
+	float p[3];
+	lensflare_lamp(p);
 	// 0x511d00 shLensFlareMakeScreenInfo: the port's view looks down -z, the PC's down +z
 	Vec4 vp = mat4_apply(view, vec4(p[0], p[1], p[2], 1.0f));
 	Vec4 vd = mat4_apply(view, vec4(F.dir[0], F.dir[1], F.dir[2], 0.0f));
@@ -165,7 +171,7 @@ static void step(const Mat4* view, float scr_z, float dt)
 	// 0x511bb0 kari_shLensFlareDraw, 0x511170 shLensFlareLightCenterIsVisible
 	float eye[3];
 	eye_of(view, eye);
-	if (F.facing && (!s_clear || s_clear(eye, p, F.kind == LF_ROOM)))
+	if (F.facing && (!s_clear || s_clear(eye, p)))
 		F.seen_t += dt;
 	else
 		F.seen_t = 0.0f;

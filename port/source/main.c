@@ -902,7 +902,7 @@ static void apply_warp(void)
 	}
 	s_async_arrival = false;
 	perf_crumb("door: room loaded");
-	if (s_opt.camera == 1) {             // the behind camera's rays find this room ready (camray.h)
+	if (s_opt.camera == 1 || s_opt.lens_flare) {   // the rays of the behind camera and the flare find it ready (camray.h)
 		camray_warm(&s_cur);
 		for (int i = 0; i < s_nnb; i++)
 			camray_warm(&s_nb[i]);
@@ -1871,6 +1871,13 @@ static void lighting_frame(const Mat4* view, bool player)
 	// the lens flare's lamp (lensflare.c): the room's spot, else James', a scene's James too (0x5383a0)
 	lensflare_light(!s_opt.lens_flare ? LF_NONE : room ? LF_ROOM : flash ? LF_JAMES : LF_NONE,
 	                s_chrflash.pos, s_chrflash.dir, 7.0f);
+	float lamp[3];
+	if (lensflare_lamp(lamp)) {
+		Vec4 vp = mat4_apply(view, vec4(lamp[0], lamp[1], lamp[2], 1.0f));
+		chr_ray_set(vp.c);
+	} else {
+		chr_ray_set(NULL);
+	}
 	if (player) {
 		u32 fog = (u32)s_env.fog_rgb[2] << 16 | (u32)s_env.fog_rgb[1] << 8 | (u32)s_env.fog_rgb[0];
 		// Enhanced Edition "LightingFix" (Patches/TreeLighting.cpp, RunTreeColor, zlib licence): the
@@ -2683,7 +2690,9 @@ static void draw_james(const Mat4* proj, const Mat4* view)
 	// casts under his own flashlight (kinds 1 to 3, 0x5aa4b0) are not ported (port/STATUS.md).
 	shadow_cast_james(&s_james, jat, s_yaw, s_chrflash.room ? s_chrflash.pos : NULL);
 	combat_set_parts(move_last()->state);
+	chr_ray_skip(!s_chrflash.room);        // his own lamp is on his chest
 	chr_draw(&s_james);
+	chr_ray_skip(false);
 	Mat4 reflect, mmv;
 	bool mirror = s_state == ST_GAME && s_cam.mode == CAM_PLAYER && demo_mirror(jat, &reflect);
 	if (mirror) {
@@ -3163,9 +3172,9 @@ static bool blood_floor(float x, float z, float y_ref, float* y)
 }
 
 // The lens flare's seen test (lensflare.h). The PC reads its depth buffer (0x511170); the port
-// casts a ray through the rooms' drawn triangles (camray.h) and, for a lamp that is not James' own,
-// past a column round him (his feet to 950 up, 120 round: a stand-in for his body in the depth).
-static bool flare_clear(const float a[3], const float b[3], bool james)
+// casts a ray through the rooms' drawn triangles (camray.h), and chr_draw has tried those of everything
+// else the frame drew: people, creatures, doors, props (chr_ray_set in lighting_frame).
+static bool flare_clear(const float a[3], const float b[3])
 {
 	if (!s_tp_live) {                    // the behind camera has set them this frame
 		const Room* rooms[1 + MAX_NB];
@@ -3175,22 +3184,7 @@ static bool flare_clear(const float a[3], const float b[3], bool james)
 			rooms[n++] = &s_nb[i];
 		camray_set(rooms, n);
 	}
-	if (camray_cast(a, b) < 1.0f)
-		return false;
-	if (demo_blocks_ray(a, b))
-		return false;
-	if (!james)
-		return true;
-	float dx = b[0] - a[0], dz = b[2] - a[2], fx = a[0] - s_px, fz = a[2] - s_pz, r = 120.0f;
-	float A = dx * dx + dz * dz, B = 2.0f * (fx * dx + fz * dz), C = fx * fx + fz * fz - r * r, D = B * B - 4.0f * A * C;
-	if (A < 1e-6f || D < 0.0f)
-		return true;
-	float t0 = (-B - sqrtf(D)) / (2.0f * A), t1 = (-B + sqrtf(D)) / (2.0f * A);
-	t0 = t0 < 0.0f ? 0.0f : t0, t1 = t1 > 1.0f ? 1.0f : t1;
-	if (t0 > t1)
-		return true;
-	float y0 = a[1] + (b[1] - a[1]) * t0, y1 = a[1] + (b[1] - a[1]) * t1;
-	return fmaxf(y0, y1) < s_py - 950.0f || fminf(y0, y1) > s_py;   // Y points down
+	return !chr_ray_blocked() && camray_ready() && camray_cast(a, b) >= 1.0f;
 }
 
 // font.c's glyphs: textured triangles tinted per vertex, or without a texture the vertex colours alone

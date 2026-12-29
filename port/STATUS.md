@@ -218,7 +218,7 @@ tree after the players' reports):
 - 2026-10-31, the lens flare (`lensflare.c`, kari_shLensFlareEffect_Draw 0x510040, shLensFlareExec
   0x511db0): round James' lamp and room 205's spot, with the PC's Lens Flare option (0xa36000, on);
   `effect/lensflare.t3x` from the packer's ui step. Port stand-ins: the lamp's visibility is a ray
-  through the rooms' triangles (camray) in place of the PC's depth readback (0x511170), no flare in
+  through the triangles of the rooms (camray) and of every model drawn (`chr_ray_set`) in place of the PC's depth readback (0x511170), no flare in
   cutscenes or for the mirror's James (0x546280), and its rates follow dt. On Soft it is drawn on the
   screen after the soft pass, with no depth test (drawn into the pass's scene texture it came out as a
   dark disc on a New 3DS). The map shadow models
@@ -277,6 +277,7 @@ these are the eight faults that test found):
 | --- | --- | --- |
 | One teddy bear, not two over each other | the needle scene, with Maria and without | `stagemdl.c` |
 | James has one flashlight, in his hand and lit | "Eddie and the body", Laura locking him in, Angela's hole (two), Maria lost | `demo.c` |
+| No halo of James' lamp through a door, a wall or a body; it still shows when the lamp is in view | "Eddie runs", any scene, in play | `chr.c`, `lensflare.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` are new,
 so a release needs a repack and has to say so.

@@ -1,4 +1,5 @@
 #include "chr.h"
+#include "camray.h"
 #include "sdio.h"
 #include <math.h>
 #include <stdio.h>
@@ -162,6 +163,47 @@ void chr_refine(void)
 	}
 }
 
+// Each bone's ball for chr_ray_set: round the middle of the box of the vertices that follow it, a little
+// larger for the faces the scenes move
+static void balls_make(Character* c, const u8* vertices)
+{
+	float (*lo)[3] = malloc(2 * CHR_MAX_BONES * sizeof *lo), (*hi)[3] = lo + CHR_MAX_BONES;
+	c->ball = malloc((c->n_bones ? c->n_bones : 1) * sizeof *c->ball);
+	if (!lo || !c->ball) {
+		free(lo), free(c->ball);
+		c->ball = NULL;                  // it hides no lamp
+		return;
+	}
+	for (int b = 0; b < CHR_MAX_BONES; b++)
+		for (int k = 0; k < 3; k++)
+			lo[b][k] = 1e30f, hi[b][k] = -1e30f;
+	for (u32 i = 0; i < c->n_draws; i++) {
+		const ChrDraw* w = &c->draws[i];
+		for (u32 n = 0; n < w->index_count; n++) {
+			const u8* v = vertices + w->indices[n] * CHR_VERTEX_SIZE;
+			float x[3];
+			memcpy(x, v, sizeof x);
+			for (int j = 0; j < 4; j++) {
+				u32 slot = v[20 + j] / 3;
+				if (!v[24 + j] || slot >= w->palette_count || w->palette[slot] >= c->n_bones)
+					continue;
+				int b = w->palette[slot];
+				for (int k = 0; k < 3; k++)
+					lo[b][k] = fminf(lo[b][k], x[k]), hi[b][k] = fmaxf(hi[b][k], x[k]);
+			}
+		}
+	}
+	for (u32 b = 0; b < c->n_bones; b++) {
+		float r2 = 0.0f;
+		for (int k = 0; k < 3; k++) {
+			c->ball[b][k] = (lo[b][k] + hi[b][k]) * 0.5f;
+			r2 += (hi[b][k] - lo[b][k]) * (hi[b][k] - lo[b][k]) * 0.25f;
+		}
+		c->ball[b][3] = lo[b][0] > hi[b][0] ? -1.0f : sqrtf(r2) * 1.1f + 5.0f;
+	}
+	free(lo);
+}
+
 static bool load(Character* c, const char* dir, const char* name, char* err, size_t errlen)
 {
 	memset(c, 0, sizeof *c);
@@ -238,7 +280,7 @@ static bool load(Character* c, const char* dir, const char* name, char* err, siz
 		if (draft)
 			draft_add(c, i, path);
 	}
-	free(d);
+	const u8* d_vertices = d + h->ofs_vertices;
 	snprintf(path, sizeof path, "%s/%s.kg1", dir, name);   // shadow model, optional (shadow.c)
 	long kg1_size = 0;
 	c->kg1 = read_file(path, &kg1_size);
@@ -249,6 +291,8 @@ static bool load(Character* c, const char* dir, const char* name, char* err, siz
 				c->skin[b].m[r][k] = (r == k) ? 1.0f : 0.0f;
 	memset(c->parts, 0xff, sizeof c->parts);
 	parts_from_layout(c, name);
+	balls_make(c, d_vertices);
+	free(d);
 	return true;
 }
 
@@ -295,6 +339,7 @@ void chr_free(Character* c)
 		if (c->tex_ok[i])
 			tex_free(&c->tex[i]);
 	free(c->kg1);
+	free(c->ball);
 	memset(c, 0, sizeof *c);
 }
 
@@ -561,8 +606,97 @@ void chr_draw_screen(Character* c, Texture* tex, u32 rgb)
 	s_screen = NULL;
 }
 
+// ---------------------------------------------------------------- the line to the lamp (chr.h chr_ray_set)
+
+static struct { bool on, skip, hit; float to[3]; } s_ray;
+
+void chr_ray_set(const float to[3])
+{
+	s_ray.on = to != NULL, s_ray.hit = false;
+	if (to)
+		memcpy(s_ray.to, to, sizeof s_ray.to);
+}
+
+void chr_ray_skip(bool on) { s_ray.skip = on; }
+bool chr_ray_blocked(void) { return s_ray.hit; }
+
+static void ray_test(const Character* c)
+{
+	// eye and lamp in the model's space: the modelview is a turn, a place and one scale
+	Mat4 m;
+	gfx_modelview_get(&m);
+	float s2 = m.r[0].x * m.r[0].x + m.r[1].x * m.r[1].x + m.r[2].x * m.r[2].x, o[3], d[3];
+	if (s2 < 1e-9f || !c->ball)
+		return;
+	for (int k = 0; k < 3; k++) {
+		o[k] = d[k] = 0.0f;
+		for (int i = 0; i < 3; i++)
+			o[k] -= m.r[i].c[k] * m.r[i].w / s2, d[k] += m.r[i].c[k] * s_ray.to[i] / s2;
+	}
+	float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+	if (dd < 1e-9f)
+		return;
+	bool near[CHR_MAX_BONES], any = false;
+	for (u32 b = 0; b < c->n_bones; b++) {
+		const float* q = c->ball[b];
+		near[b] = false;
+		if (q[3] < 0.0f)
+			continue;
+		float v[3], t = 0.0f, e = 0.0f;
+		for (int k = 0; k < 3; k++) {
+			const float* r = c->skin[b].m[k];
+			v[k] = r[0] * q[0] + r[1] * q[1] + r[2] * q[2] + r[3] - o[k];
+			t += v[k] * d[k] / dd;
+		}
+		t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+		for (int k = 0; k < 3; k++)
+			e += (v[k] - t * d[k]) * (v[k] - t * d[k]);
+		near[b] = e < q[3] * q[3];
+		any = any || near[b];
+	}
+	if (!any)
+		return;
+	for (u32 i = 0; i < c->n_draws; i++) {
+		const ChrDraw* w = &c->draws[i];
+		u32 pose = w->flags >> 8 & 0xff;
+		if ((w->flags & 2) || !(c->parts[pose >> 5] >> (pose & 31) & 1))
+			continue;
+		bool here = false;
+		for (u32 s = 0; s < w->palette_count; s++)
+			here = here || near[w->palette[s]];
+		for (u32 n = 0; here && n + 2 < w->index_count; n += 3) {
+			const u8* v[3];
+			bool close = false;
+			for (int j = 0; j < 3; j++) {
+				v[j] = (const u8*)c->vertices + w->indices[n + j] * CHR_VERTEX_SIZE;
+				for (int k = 0; k < 4; k++)
+					close = close || (v[j][24 + k] && near[w->palette[v[j][20 + k] / 3]]);
+			}
+			if (!close)
+				continue;
+			float p[3][3] = { { 0 } };
+			for (int j = 0; j < 3; j++) {
+				float x[3];
+				memcpy(x, v[j], sizeof x);
+				for (int k = 0; k < 4; k++) {
+					float g = v[j][24 + k] / 255.0f;
+					const Mtx34* b = &c->skin[w->palette[v[j][20 + k] / 3]];
+					for (int r = 0; g > 0.0f && r < 3; r++)
+						p[j][r] += g * (b->m[r][0] * x[0] + b->m[r][1] * x[1] + b->m[r][2] * x[2] + b->m[r][3]);
+				}
+			}
+			if (camray_tri(p[0], p[1], p[2], o, d, 1.0f) < 1.0f) {
+				s_ray.hit = true;
+				return;
+			}
+		}
+	}
+}
+
 void chr_draw(Character* c)
 {
+	if (s_ray.on && !s_ray.skip && !s_ray.hit)
+		ray_test(c);
 	gfx_program(GFX_SKIN);
 	gfx_vertices(c->vertices);
 	gfx_blend(GFX_OPAQUE);

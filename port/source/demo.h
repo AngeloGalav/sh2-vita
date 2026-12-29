@@ -45,8 +45,6 @@ void demo_set_reduce_fov(bool on);
 // The script's own lights at this frame, NULL when it has none on. Its parallel lights go into stage, over
 // the room's 1 and 2 (0x47b6c0).
 const SceneLights* demo_lights(StageLights* stage);
-// A character of the scene, not the James who carries the lamp, stands between a and b.
-bool demo_blocks_ray(const float a[3], const float b[3]);
 
 // Draws every visible character of the scene. The skinning program, projection and light
 // environment must be bound; uModelView / uBones are the skin shader's uniform locations.

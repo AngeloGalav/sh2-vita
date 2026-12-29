@@ -13,3 +13,7 @@ void camray_set(const Room* const* rooms, int n);
 void camray_warm(const Room* r);
 // The share of the way from a to b before the first opaque triangle: 1 when nothing is in between.
 float camray_cast(const float a[3], const float b[3]);
+// Every room set has its grid; until then a ray goes through the ones without.
+bool camray_ready(void);
+// Both faces of the triangle: t along o + t d where it meets it, or a value over tmax.
+float camray_tri(const float* p0, const float* p1, const float* p2, const float o[3], const float d[3], float tmax);

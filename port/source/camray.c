@@ -209,7 +209,7 @@ void camray_set(const Room* const* rooms, int n)
 }
 
 // Both faces of the triangle: t along o + t d where it meets it, or a value over tmax.
-static float tri_hit(const float* p0, const float* p1, const float* p2, const float o[3], const float d[3], float tmax)
+float camray_tri(const float* p0, const float* p1, const float* p2, const float o[3], const float d[3], float tmax)
 {
 	float e1[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] };
 	float e2[3] = { p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2] };
@@ -237,7 +237,7 @@ static float tri_ref(const Room* r, u32 ref, const float o[3], const float d[3],
 		return best;                     // a part the stage code has switched off
 	const u16* ix = b->indices + (ref & 0x3ffff) * 3;
 	camray_stat[2]++;
-	float h = tri_hit(vtx(r, b, ix[0]), vtx(r, b, ix[1]), vtx(r, b, ix[2]), o, d, best);
+	float h = camray_tri(vtx(r, b, ix[0]), vtx(r, b, ix[1]), vtx(r, b, ix[2]), o, d, best);
 	return h < best ? h : best;
 }
 
@@ -281,6 +281,17 @@ static float room_grid(const Room* r, const Grid* g, const float o[3], const flo
 		if (c[i] < 0 || c[i] >= (int)hi[i])
 			return best;
 	}
+}
+
+bool camray_ready(void)
+{
+	for (int k = 0; k < s_n; k++) {
+		const Room* r = s_rooms[k];
+		const Grid* g = r && r->vertices && r->n_batches ? find(r, false) : NULL;
+		if (g && g->state < G_READY)
+			return false;
+	}
+	return true;
 }
 
 float camray_cast(const float a[3], const float b[3])

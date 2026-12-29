@@ -47,6 +47,7 @@ typedef struct {
 	Mtx34 skin[CHR_MAX_BONES];   // current pose: world * inv_bind
 	void* kg1;                   // <name>.kg1 shadow model (shadow.c), NULL when there is none
 	u32 kg1_size;
+	float (*ball)[4];            // per bone: a ball round its vertices in the bind pose (chr_ray_set), r < 0 none
 	u32 parts[4];                // poses drawn, one bit each (draw flags bits 8..15); all at load
 } Character;
 
@@ -111,6 +112,14 @@ void chr_draw(Character* c);
 void chr_draw_screen(Character* c, Texture* tex, u32 rgb);
 // Drawn through a reflection the triangles turn the other way: culling follows (demo_mirror).
 void chr_set_mirrored(bool on);
+
+// Whether anything drawn by chr_draw stands before a point: `to`, in view space, set before the frame's
+// models are drawn (NULL: no test); each chr_draw then tries the opaque triangles it draws against the
+// line from the eye to it, unless chr_ray_skip is on. For the lens flare, whose lamp the PC tests against
+// its depth buffer (0x511170).
+void chr_ray_set(const float to[3]);
+void chr_ray_skip(bool on);
+bool chr_ray_blocked(void);
 
 // The parts a model swaps (0x50dfc0): pose 0 is always drawn, and of the rest only the three given,
 // such as James' right hand, left hand and the flashlight on his chest. A model nobody sets keeps

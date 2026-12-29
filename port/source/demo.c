@@ -1902,7 +1902,9 @@ void demo_draw(const Mat4* view)
 		}
 		if (p[1] < 40000.0f && !upside)
 			char_shadow(dc, &model, p);
+		chr_ray_skip((kind >= 0x100 && kind <= 0x103) || (kind == 0x418 && hand_lamp()));   // the lamp's own
 		chr_draw(dc->model);
+		chr_ray_skip(false);
 		Mat4 reflect;
 		if (mirror_kind(kind) && demo_mirror(p, &reflect)) {
 			Mat4 mirrored, mmv;
@@ -1916,42 +1918,6 @@ void demo_draw(const Mat4* view)
 		if (s_light_hook && k != 1.0f)
 			s_light_hook(1.0f);
 	}
-}
-
-// The port's own: the PC reads the depth buffer round the lamp (0x511170). Every joint counts as a ball.
-bool demo_blocks_ray(const float a[3], const float b[3])
-{
-	if (!S.active)
-		return false;
-	float at[3], yaw, d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
-	float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-	const Character* lamp = demo_lamp_james(at, &yaw);
-	for (int i = 0; i < S.n_chars; i++) {
-		const Character* c = S.chars[i].model;
-		if (!c || c == lamp || c->n_bones < 10)
-			continue;
-		float p[3];
-		char_place(i, blend(), p);
-		for (u32 j = 0; j < c->n_bones; j++) {
-			// the joint in the bind pose (inv_bind's origin), then posed, then turned by the scene's half circle
-			const Mtx34 *ib = &c->inv_bind[j], *sk = &c->skin[j];
-			float o[3], w[3];
-			for (int k = 0; k < 3; k++) {
-				float n = ib->m[0][k] * ib->m[0][k] + ib->m[1][k] * ib->m[1][k] + ib->m[2][k] * ib->m[2][k];
-				o[k] = n > 0.0f ? -(ib->m[0][k] * ib->m[0][3] + ib->m[1][k] * ib->m[1][3] + ib->m[2][k] * ib->m[2][3]) / n : 0.0f;
-			}
-			for (int k = 0; k < 3; k++)
-				w[k] = sk->m[k][0] * o[0] + sk->m[k][1] * o[1] + sk->m[k][2] * o[2] + sk->m[k][3];
-			float v[3] = { p[0] - w[0] - a[0], p[1] + w[1] - a[1], p[2] - w[2] - a[2] };
-			float t = dd > 0.0f ? (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd : 0.0f;
-			if (t <= 0.0f || t >= 1.0f)
-				continue;
-			float e[3] = { v[0] - t * d[0], v[1] - t * d[1], v[2] - t * d[2] };
-			if (e[0] * e[0] + e[1] * e[1] + e[2] * e[2] < 90.0f * 90.0f)
-				return true;
-		}
-	}
-	return false;
 }
 
 bool demo_has_kind(int kind)

@@ -409,6 +409,8 @@ void gfx_modelview(const Mat4* m)
 	G.g_view++;
 }
 
+void gfx_modelview_get(Mat4* m) { memcpy(m->r, G.view, sizeof G.view); }
+
 static float s_bones[GFX_BONES * 3][4];
 void gfx_bones(const float (*rows)[4], int n)
 {
