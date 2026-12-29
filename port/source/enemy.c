@@ -317,8 +317,7 @@ enum {
 // 8-frame crossfade from the pose shown (as James' clips, move.c), or mode 2, a cut: while the
 // enemy is younger than 10 anime steps (+0xb), or with the +0x10 bit 0x8000 set, which the Lying
 // Figure's crawl (0x4c4620, enSCUCtrlCrawl) and the mannequin's drop (0x4c1cd0, 0x4c20f0) set round
-// anime 0x1c, Pyramid Head's lift (0x4c00a0, anime 7) and Mary's grab (0x4b5190) set. The 0x4b9460 grab's
-// clips blend: not ported.
+// anime 0x1c, Pyramid Head's lift (0x4c00a0, anime 7), Mary's grab (0x4b5190) and the Flesh Lip's (0x4b9460) set.
 static void anim_set(Enemy* e, int a)
 {
 	// 0x4a9920 always starts the anime over; the port keeps one that is playing (callers ask again
@@ -987,7 +986,7 @@ static float edi_meat_ray(float x, float z, float tx, float tz)
 static float path_probe(const Enemy* e, float tx, float tz)
 {
 	s_hit_wall = -1;
-	float y = e->kind == EN_KIND_ARM ? e->y + 50.0f : e->y - 50.0f;
+	float y = e->kind == EN_KIND_ARM || e->kind == EN_KIND_IKE ? e->y + 50.0f : e->y - 50.0f;
 	bool boxed = box_clip(e->x, e->z, &tx, &tz, e->size);
 	float dx = tx - e->x, dz = tz - e->z, len = hypotf(dx, dz), best = 2.0f;
 	if (len < 1.0f)
@@ -1001,7 +1000,8 @@ static float path_probe(const Enemy* e, float tx, float tz)
 	for (int i = 0; i < ENEMY_MAX; i++) {
 		const Enemy* o = &s_en[i];
 		float r;
-		if (o == e || !push_column(o, &r, NULL) || y > o->y || y < o->y - o->tall)
+		float down = o->kind == EN_KIND_IKE ? o->tall : 0.0f;          // it hangs (+0x10 bit 0x40)
+		if (o == e || !push_column(o, &r, NULL) || y > o->y + down || y < o->y + down - o->tall)
 			continue;
 		float ox = e->x - o->x, oz = e->z - o->z, b = (ox * dx + oz * dz) / (len * len), q = (ox * ox + oz * oz - r * r) / (len * len);
 		float disc = b * b - q;
@@ -2054,6 +2054,7 @@ static bool push_column(const Enemy* e, float* r, int* weight)
 	switch (e->kind) {
 	case EN_KIND_SCU: case EN_KIND_MKN: case EN_KIND_NSE: w = 2; break;
 	case EN_KIND_EDI: w = 3; break;      // 0x4b0ed0
+	case EN_KIND_IKE: w = 3; break;      // 0x4b8700
 	case EN_KIND_RED:                  // 0x4bf2d0: 3; not while he holds James up (bit 8)
 		if (e->ctrl != 1 || combat_held())
 			return false;
@@ -5868,13 +5869,41 @@ static bool bos_no_ammo(Enemy* e, float dt)
 	return true;
 }
 
-// 0x4b44b0: she drops out of the way of James' heavy swings within 750, and of any attack on her within 200.
-static void bos_dodge(Enemy* e)
+// 0x4a8ff0: while James strikes at an enemy that is within 200 of him, it is kept in front of him, for a second at
+// the most, so that his blows meet it. True while it is held there.
+static bool kept_before(Enemy* e, const EnPlayer* p, float dt)
 {
 	CombatLegs l;
 	combat_legs(&l);
-	bool at_her = l.attacking && combat_target() == e && e->p_dist <= 200.0f;
-	if ((at_her || (combat_heavy_swing() && e->p_dist < 750.0f)) && e->y < -16950.0f)
+	int ticks = (int)(dt * 60.0f + 0.5f);
+	float d = hypotf(p->x - e->x, p->z - e->z);
+	if (!l.attacking || combat_target() != e || d > 200.0f) {
+		e->front_t = 0;
+		return false;
+	}
+	bool on = e->front_t > 0;
+	e->front_t += ticks;
+	if (!on) {
+		if (e->front_t >= 1)
+			e->front_d = d;
+		return false;
+	}
+	if (e->front_t > 60) {
+		e->front_t = -10;
+		return false;
+	}
+	e->front_d = fminf(e->front_d, d);
+	float dx = p->x + sinf(p->yaw) * e->front_d - e->x, dz = p->z + cosf(p->yaw) * e->front_d - e->z;
+	float len = hypotf(dx, dz), step = 500.0f * dt, k = len > step ? step / len : 1.0f;
+	e->x += dx * k, e->z += dz * k;
+	e->vx = e->vz = 0.0f;
+	return true;
+}
+
+// 0x4b44b0: she drops out of the way of James' heavy swings within 750, and of any attack on her within 200.
+static void bos_dodge(Enemy* e, const EnPlayer* p, float dt)
+{
+	if ((kept_before(e, p, dt) || (combat_heavy_swing() && e->p_dist < 750.0f)) && e->y < -16950.0f)
 		e->aux3 = 500.0f;
 }
 
@@ -5891,7 +5920,7 @@ static void bos_course(Enemy* e, const EnPlayer* p, float k)
 	e->aux[1] = wrap(dir_to(e->x, e->z, p->x + ox, p->z + oz) - e->path_angle) * k;
 }
 
-static void bos_cut(Enemy* e, int a)                           // under +0x10 bit 0x8000: no blend
+static void anim_cut_to(Enemy* e, int a)                       // under +0x10 bit 0x8000: no blend
 {
 	anim_set(e, a);
 	e->anim_cut = true;
@@ -5966,7 +5995,7 @@ static void bos_moths(Enemy* e, const EnPlayer* p, float dt)   // 2 0x4b4ec0
 		go_raw(e, BOS_APPROACH);
 		e->ival = 0;
 	}
-	bos_dodge(e);
+	bos_dodge(e, p, dt);
 }
 
 static void bos_dead(Enemy* e, float dt)                       // 5 0x4b4810
@@ -6036,13 +6065,13 @@ static void bos_grab(Enemy* e, const EnPlayer* p, float dt)    // 3 0x4b5190
 		e->rate = f >= 12.0f && f < 14.0f && !e->attack_hit ? 0.25f : 1.0f;
 		if (!e->anim_end)
 			return;
-		bos_cut(e, e->attack_hit ? 3 : 6);
+		anim_cut_to(e, e->attack_hit ? 3 : 6);
 		e->slv = e->attack_hit ? 2 : 4;
 		return;
 	}
 	case 2:
 		if (e->anim_end) {
-			bos_cut(e, 4);
+			anim_cut_to(e, 4);
 			e->slv = 3;
 		}
 		return;
@@ -6082,7 +6111,7 @@ static void bos_state(Enemy* e, const EnPlayer* p, float dt)
 			go_raw(e, BOS_GRAB);
 		else if (e->p_dist >= 1500.0f && bos_in_picture(e) && !s_moths.on)
 			go_raw(e, BOS_MOTHS);
-		bos_dodge(e);
+		bos_dodge(e, p, dt);
 		return;
 	case BOS_DISTANCE: {                                   // 1 0x4b4db0
 		if (bos_no_ammo(e, dt))
@@ -6102,7 +6131,7 @@ static void bos_state(Enemy* e, const EnPlayer* p, float dt)
 		e->aux[1] = wrap(dir_to(e->x, e->z, p->x - sinf(a) * 1500.0f, p->z - cosf(a) * 1500.0f) - e->path_angle) * 0.05f;
 		if (reduce_timer(e, (int)(dt * 60.0f + 0.5f)) < 1 || bos_can_attack(e, p))
 			go_raw(e, BOS_APPROACH);
-		bos_dodge(e);
+		bos_dodge(e, p, dt);
 		return;
 	}
 	case BOS_MOTHS: bos_moths(e, p, dt); return;
@@ -6127,7 +6156,7 @@ static void bos_state(Enemy* e, const EnPlayer* p, float dt)
 			e->attacking = false;
 			go_raw(e, BOS_APPROACH);
 		}
-		bos_dodge(e);
+		bos_dodge(e, p, dt);
 		return;
 	}
 }
@@ -7494,8 +7523,8 @@ static void edi_init(Enemy* e, int status)
 // ---------------------------------------------------------------- Flesh Lip (kind 0x203, chr/ike)
 //
 // PC en_ike code (EnLOCAL kind 7): control 0x4b9b70, automatic 0x4b9ae0, init 0x4b8700; states
-// 0 wait above 0x4b87e0, 1 drop 0x4b89b0, 2 wander 0x4b8ab0, 3 chase 0x4b8e00, 4 0x4b9190,
-// 5 0x4b92c0, 6 grab 0x4b9460, 7 kick 0x4b96a0, 8 lift 0x4b7ff0, 9 damage 0x4b97a0, 10 death
+// 0 wait above 0x4b87e0, 1 drop 0x4b89b0, 2 wander 0x4b8ab0, 3 chase 0x4b8e00, 4 face him
+// 0x4b9190, 5 swing 0x4b92c0, 6 grab 0x4b9460, 7 kick 0x4b96a0, 8 lift 0x4b7ff0, 9 damage 0x4b97a0, 10 death
 // 0x4b9960. EvProgLauraDeceive3rd (0x58b750, stage 22) hangs three of them in the room: two drop
 // to their working height (y -1640) at once, the third waits up at -3200 until the others are
 // dead (or three minutes) and comes down at the drop point farthest from James. They glide on
@@ -7540,11 +7569,11 @@ static int ike_others_alive(const Enemy* self)                 // 0x4b8100
 	return n;
 }
 
-static bool ike_other_grabbing(const Enemy* self)              // 0x4b8260
+static bool ike_other_attacking(const Enemy* self)             // 0x4b8260
 {
 	for (int i = 0; i < ENEMY_MAX; i++) {
 		const Enemy* o = &s_en[i];
-		if (o != self && o->used && o->kind == EN_KIND_IKE && o->mlv == IKE_GRAB)
+		if (o != self && o->used && o->kind == EN_KIND_IKE && (o->mlv == IKE_GRAB || o->mlv == IKE_KICK))
 			return true;
 	}
 	return false;
@@ -7561,9 +7590,391 @@ static int ike_flinch_anim(const Enemy* e)                     // 0x4b8360
 	}
 }
 
-static void ike_update(Enemy* e, const EnPlayer* p, float dt)
+// It glides one way and faces another: its heading (path_angle) is its facing plus `ival` quarter turns, so along
+// the rails or straight at James (+0xc4).
+static int quarter(float a) { return (int)floorf(a / (PI / 2.0f) + 0.5f) & 3; }
+
+static void path_set(Enemy* e, float a)                        // 0x4a6f80
+{
+	e->path_angle = e->mark_angle = wrap(a);
+	e->path_try = e->path_flip = 0;
+	e->path_wait = 0.0f;
+}
+
+static void ike_turn(Enemy* e, int q, int ticks)
+{
+	e->ival = q;
+	path_set(e, e->yaw + q * PI / 2.0f);
+	set_timer(e, ticks);
+}
+
+static void ike_glide(Enemy* e, float rate, float dt)
+{
+	float v = ike_speed(e);
+	approach_angle(&e->path_angle, e->mark_angle, rate * dt * 60.0f);
+	e->yaw = wrap(e->path_angle - e->ival * PI / 2.0f);
+	e->vx = sinf(e->path_angle) * v, e->vz = cosf(e->path_angle) * v;
+}
+
+static bool ike_near(const Enemy* self, const EnPlayer* p)     // 0x4b8200: another one within 500 of James
+{
+	for (int i = 0; i < ENEMY_MAX; i++) {
+		const Enemy* o = &s_en[i];
+		if (o != self && o->used && o->kind == EN_KIND_IKE && o->mlv != IKE_DEATH && o->mlv != IKE_DAMAGE &&
+		    hypotf(o->x - p->x, o->z - p->z) < 500.0f)
+			return true;
+	}
+	return false;
+}
+
+static const Enemy* ike_beside(const Enemy* self)              // 0x4b82a0: the nearest other one within 500
+{
+	const Enemy* best = NULL;
+	float bd = 500.0f;
+	for (int i = 0; i < ENEMY_MAX; i++) {
+		const Enemy* o = &s_en[i];
+		float d;
+		if (o != self && o->used && o->kind == EN_KIND_IKE && o->mlv != IKE_DEATH &&
+		    (d = hypotf(o->x - self->x, o->z - self->z)) < bd)
+			bd = d, best = o;
+	}
+	return best;
+}
+
+static bool ike_alone(const Enemy* self)                       // 0x4a6c50: no other enemy, or none within 1000
+{
+	bool any = false;
+	for (int i = 0; i < ENEMY_MAX; i++) {
+		const Enemy* o = &s_en[i];
+		if (o == self || !o->used || o->dead_flag)
+			continue;
+		any = true;
+		if (hypotf(hypotf(o->x - self->x, o->z - self->z), o->y - self->y) <= 1000.0f)
+			return false;
+	}
+	return any;
+}
+
+// One that died in its way, near (0x4b8e00: the chase stops short of it).
+static bool ike_body_ahead(const Enemy* e, const EnPlayer* p)
+{
+	float vx = p->x - e->x, vz = p->z - e->z, l2 = vx * vx + vz * vz;
+	for (int i = 0; i < ENEMY_MAX && l2 > 1.0f; i++) {
+		const Enemy* o = &s_en[i];
+		if (o == e || !o->used || o->kind != EN_KIND_IKE || o->hp > 0.0f)
+			continue;
+		float t = ((o->x - e->x) * vx + (o->z - e->z) * vz) / l2;
+		if (t > 0.0f && t < 1.0f && hypotf(e->x + vx * t - o->x, e->z + vz * t - o->z) < o->size)
+			return true;
+	}
+	return false;
+}
+
+// 0x4b84e0: 2 it has James (within 50: it hangs over him), 3 it kicks at him past what stands in its way (normal and
+// up, within 1000 and 10 degrees), 1 he is within 2500, 0 not. One of them grabs or kicks at a time.
+static int ike_can_attack(const Enemy* e, const EnPlayer* p)
+{
+	bool may = !p->maria && !combat_busy() && p->alive && !ike_other_attacking(e);
+	if (e->p_dist < 50.0f && may)
+		return 2;
+	if (e->p_dist > 2500.0f)
+		return 0;
+	if (s_diff > 1 && may && e->p_dist < 1000.0f && path_probe(e, p->x, p->z) > 0.0f &&
+	    fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 0.174533f)
+		return 3;
+	return 1;
+}
+
+// 0x4b8690: a creak every 60 ticks, 0x4850..0x4855, never the same twice running.
+static void ike_creak(Enemy* e, float dt)
+{
+	e->sound_wait -= dt * 60.0f;
+	if (e->sound_wait >= 1.0f)
+		return;
+	int n;
+	do n = (int)(rnd() * 5.99f); while (n == e->ival3);
+	e->sound_wait = 60.0f;
+	e->ival3 = n;
+	play_at(e, 18512 + n);
+}
+
+static void ike_wander(Enemy* e, const EnPlayer* p, float dt)  // 2 0x4b8ab0
+{
+	int ticks = (int)(dt * 60.0f + 0.5f);
+	if (e->slv == 0) {
+		anim_set(e, 1);
+		set_timer(e, 0);
+		e->slv = 1;
+	}
+	// alone in the middle of the room, now and then, it swings
+	if (rnd() < 0.003f * pc_frames(dt) && e->x > -140200.0f && e->x < -139800.0f && e->z > -20600.0f && e->z < -19400.0f &&
+	    ike_alone(e)) {
+		go_raw(e, IKE_SWING);
+		return;
+	}
+	const Enemy* o = ike_beside(e);
+	if (o)                                         // off, away from the other
+		ike_turn(e, quarter(wrap(dir_to(o->x, o->z, e->x, e->z) - e->yaw)), 15);
+	bool blocked = steer(e, e->x + sinf(e->path_angle) * 1000.0f, e->z + cosf(e->path_angle) * 1000.0f);
+	if (e->timer == 0) {
+		float a = wrap(e->mark_angle - e->path_angle);
+		if (blocked && fabsf(a) > PI / 4.0f)
+			ike_turn(e, (quarter(a) + e->ival) & 3, 15);
+	} else {
+		reduce_timer(e, ticks);
+	}
+	ike_glide(e, 0.0087266f, dt);
+	bool may = !p->maria && !combat_busy() && p->alive && !ike_other_attacking(e);    // 0x4b8480
+	if (e->p_dist < 50.0f && may)
+		go_raw(e, IKE_GRAB);
+	else if ((e->p_dist <= 1000.0f && !ike_near(e, p)) || (s_diff > 1 && ike_others_alive(e) == 0))
+		go_raw(e, IKE_CHASE);
+	kept_before(e, p, dt);
+	ike_creak(e, dt);
+}
+
+static void ike_chase(Enemy* e, const EnPlayer* p, float dt)   // 3 0x4b8e00
+{
+	float a = wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw);
+	if (e->slv == 0) {
+		anim_set(e, 1);
+		ike_turn(e, quarter(a), 0);
+		e->clock = 0.0f;
+		e->slv = 1;
+	}
+	if (e->timer == 0) {
+		if (fabsf(a) < 0.872665f) {
+			if (e->ival != 0)
+				ike_turn(e, 0, 30);
+		} else if (fabsf(wrap(a - e->ival * PI / 2.0f)) > PI / 4.0f) {
+			ike_turn(e, quarter(a), 30);
+		}
+	} else {
+		reduce_timer(e, (int)(dt * 60.0f + 0.5f));
+	}
+	steer(e, p->x, p->z);
+	if (e->p_dist < 2000.0f && ike_body_ahead(e, p)) {
+		go_raw(e, IKE_FACE);
+		return;
+	}
+	if (hypotf(e->p_dist, e->y - p->y) < 2500.0f && (e->clock += dt) > 5.0f - s_diff) {
+		go_raw(e, IKE_FACE);
+		return;
+	}
+	ike_glide(e, 0.0174533f, dt);
+	int c = ike_can_attack(e, p);
+	if (c == 3)
+		go_raw(e, IKE_KICK);
+	else if (c == 2)
+		go_raw(e, IKE_GRAB);
+	else if (!(c && !ike_near(e, p)) && !(s_diff > 1 && ike_others_alive(e) == 0))
+		go_raw(e, IKE_WANDER);
+	kept_before(e, p, dt);
+	ike_creak(e, dt);
+}
+
+static void ike_face(Enemy* e, const EnPlayer* p, float dt)    // 4 0x4b9190: stays 500 from James, then kicks
+{
+	if (e->slv == 0) {
+		anim_set(e, 1);
+		path_set(e, e->yaw);
+		set_timer(e, 180);
+		e->ival = 0;
+		e->slv = 1;
+	}
+	e->mark_angle = dir_to(e->x, e->z, p->x, p->z);
+	approach_angle(&e->path_angle, e->mark_angle, 0.0174533f * dt * 60.0f);
+	e->yaw = e->path_angle;
+	edi_move(e, e->p_dist - 500.0f);
+	int c = ike_can_attack(e, p);
+	if (c == 3)
+		go_raw(e, IKE_KICK);
+	else if (c == 2)
+		go_raw(e, IKE_GRAB);
+	else if (e->p_dist > 1000.0f)
+		go_raw(e, IKE_WANDER);
+	else if (reduce_timer(e, (int)(dt * 60.0f + 0.5f)) <= 0)
+		go_raw(e, IKE_KICK);
+	kept_before(e, p, dt);
+	ike_creak(e, dt);
+}
+
+static void ike_swing(Enemy* e, const EnPlayer* p, float dt)   // 5 0x4b92c0: 10 degrees, 40 back, 40 and 10 again
+{
+	if (e->slv == 0) {
+		anim_set(e, 1);
+		path_set(e, e->yaw);
+		e->ival = rnd() < 0.5f;
+		e->aux3 = 0.0f;
+		e->slv = 1;
+	}
+	int step = e->slv;
+	float t = e->aux3 += PI * dt, a;
+	if (step == 1 || step == 4) {
+		a = sinf(fminf(t, PI / 2.0f) * 2.0f) * 0.174533f;
+		if (t > PI / 2.0f) {
+			e->aux3 -= PI / 2.0f;
+			if (step == 4) {
+				go_raw(e, IKE_WANDER);
+				a = 0.0f;
+			} else {
+				e->slv = 2;
+				play_at(e, 18508 + (int)(rnd() * 3.99f));   // 0x484c
+			}
+		}
+	} else {
+		a = sinf(fminf(t, PI)) * 0.698132f;
+		if (t > PI) {
+			e->aux3 -= PI;
+			if (++e->slv == 3)
+				play_at(e, 18508 + (int)(rnd() * 3.99f));
+		}
+	}
+	e->aux2 = e->ival ^ !(step & 1) ? -a : a;
+	kept_before(e, p, dt);
+}
+
+static void ike_grab(Enemy* e, const EnPlayer* p, float dt)    // 6 0x4b9460
 {
 	static const float meter[5] = { 0.4f, 0.4f, 0.8f, 1.6f, 1.6f };
+	switch (e->slv) {
+	case 0:
+		kept_before(e, p, dt);
+		anim_set(e, 2);
+		set_size(e, 150.0f, 625.0f, true);
+		e->attacking = true;
+		new_blow(e);
+		e->slv = 1;
+		break;
+	case 1: {
+		kept_before(e, p, dt);
+		float f = frame_in(e);
+		// the legs close round him from above (the PC tests the limbs themselves): any side, 330 off at the most
+		if (f >= 28.0f && f <= 31.99f && swing_hit(e, p, 60, 7.0f, 200.0f, PI + 0.1f))
+			grab_james(e, meter[s_diff]);
+		if (e->anim_end) {
+			e->ival2 = 0;
+			anim_cut_to(e, e->attack_hit ? 3 : 6);
+			e->slv = e->attack_hit ? 2 : 4;
+		}
+		break;
+	}
+	case 2:
+		if (e->anim_end) {
+			anim_cut_to(e, 4);
+			set_timer(e, 120);
+			e->slv = 3;
+		}
+		break;
+	case 3:
+		// the hold killed him (DAT_01fbad17 3): it carries him off (state 8)
+		if (combat_dying()) {
+			e->aux[0] = p->x - e->x, e->aux[1] = p->y - e->y, e->aux[2] = p->z - e->z;
+			go_raw(e, IKE_LIFT);
+			break;
+		}
+		combat_hold_damage(0.2f, dt);          // attack 61
+		if (reduce_timer(e, (int)(dt * 60.0f + 0.5f)) <= 0) {
+			play_at(e, 18504 + (int)(rnd() * 1.99f));   // 0x4848: the gasp
+			set_timer(e, 120);
+		}
+		if (!combat_held()) {
+			anim_set(e, 5);
+			e->slv = 4;
+		}
+		break;
+	case 4:
+		if (e->anim_end) {
+			e->attacking = false;
+			set_size(e, 150.0f, 710.0f, true);
+			go_raw(e, IKE_WANDER);
+		}
+		break;
+	}
+	ike_creak(e, dt);
+}
+
+static void ike_damage(Enemy* e, const EnPlayer* p, float dt)  // 9 0x4b97a0
+{
+	if (e->slv == 0) {
+		e->aux2 = 0.0f;
+		if (e->last_atk == 0x11) {             // heavy swings wear off, and from the fifth on it stands them:
+			e->damage /= ++e->ival2;           // it backs off and kicks
+			if (e->ival2 > 4) {
+				if (e->ival2 > 7)
+					e->ival2 = 0;
+				reduce_hp(e);
+				if (!is_dead(e)) {
+					reset_damage(e);
+					go_raw(e, IKE_FACE);
+					return;
+				}
+			}
+		} else {
+			e->ival2 = 0;
+			if (e->last_atk == 0xe)
+				e->damage *= 2.0f;
+		}
+		reduce_hp(e);
+		if (sprayed(e)) {                      // the spray kills
+			e->hp = 0.0f;
+			go_raw(e, IKE_DEATH);
+			return;
+		}
+		anim_set(e, ike_flinch_anim(e));
+		set_hitback(e);
+		e->hb *= 0.5f;
+		set_size(e, 150.0f, 500.0f, true);
+		e->slv = 1;
+	}
+	if (check_damage(e)) {
+		reduce_hp(e);
+		set_hitback(e);
+		e->hb *= 0.5f;
+	}
+	if (e->anim_end) {
+		e->y = -1640.0f;
+		set_size(e, 150.0f, 710.0f, true);
+		go_raw(e, is_dead(e) ? IKE_DEATH : IKE_CHASE);
+	}
+	kept_before(e, p, dt);
+}
+
+static void ike_death(Enemy* e, float dt)                      // 10 0x4b9960
+{
+	reset_damage(e);
+	if (e->slv == 0) {
+		anim_set(e, 1);
+		e->dead_flag = true;
+		mark_killed(e);
+		path_set(e, e->yaw + e->ival * PI / 2.0f);
+		set_size(e, 150.0f, 100.0f, true);
+		e->slv = ike_others_alive(e) == 0 ? 2 : 1;
+		for (int i = 0; i < ENEMY_MAX; i++)
+			if (&s_en[i] != e && s_en[i].used && s_en[i].kind == EN_KIND_IKE && s_en[i].mlv == IKE_WAIT)
+				e->slv = 1;
+	}
+	if (e->slv < 3) {
+		// it glides on out of the middle of the room and hangs limp there
+		if (e->x < -140500.0f || e->x > -139300.0f || e->z < -20500.0f || e->z > -19300.0f) {
+			anim_set(e, 20);
+			e->slv += 2;
+			return;
+		}
+		float v = ike_speed(e);
+		e->vx = sinf(e->path_angle) * v, e->vz = cosf(e->path_angle) * v;
+	}
+	if (e->slv == 4 && e->anim_end) {
+		set_timer(e, 10);
+		e->slv = 6;
+	} else if (e->slv == 6 && reduce_timer(e, (int)(dt * 60.0f + 0.5f)) <= 0) {
+		ev_flag_set(210, true);
+		e->slv = 7;
+	}
+}
+
+static void ike_update(Enemy* e, const EnPlayer* p, float dt)
+{
 	int ticks = (int)(dt * 60.0f + 0.5f);
 	e->p_dist = hypotf(p->x - e->x, p->z - e->z);
 	e->vx = e->vz = 0.0f;
@@ -7571,102 +7982,65 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 		if (e->mlv == IKE_GRAB && combat_held()) reset_damage(e);   // no hits while it holds James
 		else {
 			e->attacking = false;
-			if (e->mlv == IKE_GRAB) combat_grab_james(0.0f);
 			go_raw(e, IKE_DAMAGE);
 		}
 	}
 	switch (e->mlv) {
-	case IKE_WAIT:
+	case IKE_WAIT:                                         // 0 0x4b87e0
 		reset_damage(e);
 		if (e->slv == 0) { set_timer(e, 0x2a30); e->slv = 1; }
-		if (ike_others_alive(e) == 0 || reduce_timer(e, ticks) <= 0) {
-			// comes down at the drop point farthest from James that nobody stands near
-			int best = 0;
-			float bd = -1.0f;
+		else if (ike_others_alive(e) == 0 || reduce_timer(e, ticks) <= 0) {
+			// comes down at the drop point farthest from James, of those before the first that has another
+			// one within 1000
+			int best = ike_others_alive(e);
+			float bd = 0.0f;
 			for (int k = 0; k < 7; k++) {
+				bool taken = false;
+				for (int i = 0; i < ENEMY_MAX; i++)
+					if (&s_en[i] != e && s_en[i].used && s_en[i].kind == EN_KIND_IKE &&
+					    hypotf(IKE_DROP[k][0] - s_en[i].x, IKE_DROP[k][1] - s_en[i].z) < 1000.0f)
+						taken = true;
+				if (taken)
+					break;
 				float d = hypotf(IKE_DROP[k][0] - p->x, IKE_DROP[k][1] - p->z);
 				if (d > bd) bd = d, best = k;
 			}
 			e->x = IKE_DROP[best][0], e->z = IKE_DROP[best][1], e->yaw = IKE_DROP[best][2];
-			e->path_angle = e->yaw;
+			e->y = -3000.0f;
 			go_raw(e, IKE_DROP_DOWN);
 		}
 		break;
-	case IKE_DROP_DOWN:
+	case IKE_DROP_DOWN:                                    // 1 0x4b89b0
 		reset_damage(e);
-		if (e->y >= -1640.0f) {
-			e->y = -1640.0f;
-			if (e->slv == 0) { set_timer(e, 60); e->slv = 1; }
+		if (e->slv == 0) {
+			if (e->y >= -1640.0f) { go_raw(e, IKE_WANDER); path_set(e, e->yaw); break; }
+			anim_set(e, 1);
+			e->slv = 1;
+		}
+		if (e->slv == 2) {
+			edi_move(e, ike_speed(e));
 			if (reduce_timer(e, ticks) <= 0) go_raw(e, IKE_WANDER);
+		} else if (e->y >= -1640.0f) {
+			e->y = -1640.0f;
+			set_timer(e, 60);
+			path_set(e, e->yaw);
+			e->slv = 2;
 		} else {
 			e->y += 250.0f * dt;
 		}
+		ike_creak(e, dt);
 		break;
-	case IKE_WANDER:
-	case IKE_CHASE: {
-		if (e->slv == 0) { anim_set(e, 1); e->path_angle = e->yaw; e->slv = 1; }
-		float tx = e->mlv == IKE_CHASE ? p->x : e->x + sinf(e->path_angle) * 1000.0f;
-		float tz = e->mlv == IKE_CHASE ? p->z : e->z + cosf(e->path_angle) * 1000.0f;
-		walk_to(e, tx, tz, e->mlv == IKE_CHASE ? 0.0174533f : 0.0087266f, dt);
-		edi_move(e, ike_speed(e));
-		// 0x4b84e0: touching James grabs, a clear line within 1000 and 10 degrees kicks (normal
-		// and up), beyond 2500 it loses him
-		float gap = e->p_dist - 130.0f - e->size * 0.8f;
-		bool busy = p->maria || combat_busy() || !p->alive;
-		if (gap < 50.0f && !busy && !ike_other_grabbing(e)) { go_raw(e, IKE_GRAB); break; }
-		float a = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw));
-		if (e->timer > 0) e->timer = e->timer > ticks ? e->timer - ticks : 0;
-		if (e->timer == 0 && e->p_dist < 1000.0f && s_diff > 1 && !busy && a < 0.1745f && line_of_sight(e, p)) {
-			go_raw(e, IKE_KICK);
-			break;
-		}
-		go_raw(e, e->p_dist > 2500.0f ? IKE_WANDER : IKE_CHASE);
-		e->slv = 1;
-		break;
-	}
-	case IKE_GRAB:
-		switch (e->slv) {
-		case 0:
-			anim_set(e, 2);
-			e->attacking = true;
-			new_blow(e);
-			e->slv = 1;
-			break;
-		case 1: {
-			float f = frame_in(e);
-			if (f >= 28.0f && f <= 31.99f && swing_hit(e, p, 60, 7.0f, 250.0f + 200.0f, 1.2f))
-				grab_james(e, meter[s_diff]);
-			if (!e->anim_end) break;
-			e->attacking = false;
-			if (e->attack_hit && combat_held()) { anim_set(e, 4); set_timer(e, 120); e->slv = 2; }
-			else { anim_set(e, 5); e->slv = 3; }
-			break;
-		}
-		case 2:
-			combat_hold_damage(0.2f, dt);
-			if (reduce_timer(e, ticks) <= 0) {
-				play_at(e, 18504 + (int)(rnd() * 1.99f));   // 0x4848: the gasp
-				set_timer(e, 120);
-			}
-			// the hold killed him (DAT_01fbad17 3): it carries him off (state 8)
-			if (combat_dying()) {
-				e->aux[0] = p->x - e->x, e->aux[1] = p->y - e->y, e->aux[2] = p->z - e->z;
-				go_raw(e, IKE_LIFT);
-				break;
-			}
-			if (!combat_held()) { anim_set(e, 5); e->slv = 3; }
-			break;
-		case 3:
-			if (e->anim_end) go_raw(e, IKE_CHASE);
-			break;
-		}
-		break;
+	case IKE_WANDER: ike_wander(e, p, dt); break;
+	case IKE_CHASE: ike_chase(e, p, dt); break;
+	case IKE_FACE: ike_face(e, p, dt); break;
+	case IKE_SWING: ike_swing(e, p, dt); break;
+	case IKE_GRAB: ike_grab(e, p, dt); break;
 	case IKE_LIFT:
 		// 0x4b7ff0: it turns square to the room (yaw 0 or pi, whichever is nearer, 0.5 degrees a
 		// tick), slides along the rail to z -21450 at 500 a second (through the wall, flag 8 from
 		// z -21300) and then rises at 500 until it
 		// is above y -4000, where the game is over; James' body hangs from it all the way. The PC
-		// also stops the other Flesh Lips attacking (byte 5 of every kind 7 cleared).
+		// also takes the weight of the other Flesh Lips (byte 5 of every kind 7 cleared).
 		reset_damage(e);
 		if (e->slv == 0) { e->mark_angle = fabsf(e->yaw) >= PI / 2.0f ? PI : 0.0f; e->slv = 1; }
 		approach_angle(&e->yaw, e->mark_angle, 0.0087266f * dt * 60.0f);
@@ -7679,9 +8053,10 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 		}
 		combat_carry_james(e->slv < 3, e->x + e->aux[0], e->y + e->aux[1], e->z + e->aux[2]);
 		break;
-	case IKE_KICK:
+	case IKE_KICK:                                         // 7 0x4b96a0
 		if (e->slv == 0) {
 			anim_set(e, 7);
+			set_size(e, 150.0f, 625.0f, true);
 			e->attacking = true;
 			new_blow(e);
 			e->slv = 1;
@@ -7691,64 +8066,34 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 			if (f >= 11.0f && f <= 14.99f) swing_hit(e, p, 62, 17.0f, 250.0f + 300.0f, 0.9f);
 		}
 		if (e->anim_end) {
-			// a breather of 1.5 s before the next kick (the port's; the PC's kick test also asks
-			// its wall probe 0x4aa800, which was not worked out)
 			e->attacking = false;
-			set_timer(e, 90);
-			go_raw(e, IKE_CHASE);
+			set_size(e, 150.0f, 710.0f, true);
+			e->ival2 = 0;
+			go_raw(e, IKE_WANDER);
 		}
+		kept_before(e, p, dt);
+		ike_creak(e, dt);
 		break;
-	case IKE_DAMAGE:
-		if (e->slv == 0) {
-			reduce_hp(e);
-			if (sprayed(e)) { e->hp = 0.0f; go_raw(e, IKE_DEATH); break; }   // 0x4b97a0: the spray kills
-			anim_set(e, ike_flinch_anim(e));
-			e->slv = 1;
-		}
-		if (check_damage(e)) reduce_hp(e);
-		if (!e->anim_end) break;
-		go_raw(e, is_dead(e) ? IKE_DEATH : IKE_CHASE);
-		break;
-	case IKE_DEATH:
-		reset_damage(e);
-		if (e->slv == 0) {
-			anim_set(e, 20);
-			e->dead_flag = true;
-			mark_killed(e);
-			e->slv = 1;
-		}
-		if (e->slv == 1 && e->anim_end) {
-			bool last = true;
-			for (int i = 0; i < ENEMY_MAX; i++)
-				if (&s_en[i] != e && s_en[i].used && s_en[i].kind == EN_KIND_IKE && s_en[i].mlv != IKE_DEATH)
-					last = false;
-			set_timer(e, 10);
-			e->slv = last ? 2 : 3;
-		}
-		if (e->slv == 2 && reduce_timer(e, ticks) <= 0) {
-			ev_flag_set(210, true);
-			e->slv = 3;
-		}
-		break;
+	case IKE_DAMAGE: ike_damage(e, p, dt); break;
+	case IKE_DEATH: ike_death(e, dt); break;
 	}
-	if (e->mlv != IKE_WAIT && e->mlv != IKE_DROP_DOWN) {
-		float adv = anim_step(e, dt);
-		// it glides along the ceiling rails: walls only, no floor to follow
-		float nx = e->x + e->vx * dt, nz = e->z + e->vz * dt;
-		(void)adv;
-		// the lift ignores the walls (the PC sets flag 8 past z -21300) to reach the rail's end
-		if (s_col && e->mlv != IKE_LIFT) col_push(s_col, &nx, &nz, 0.0f, 2000.0f, e->size);
-		e->x = nx, e->z = nz;
+	if (e->mlv == IKE_WAIT)
+		return;
+	anim_step(e, dt);
+	if (e->mlv == IKE_LIFT)                // the lift ignores the walls (the PC sets flag 8 past z -21300)
+		return;
+	// it glides along the ceiling rails: walls only, no floor to follow
+	float nx = e->x + e->vx * dt, nz = e->z + e->vz * dt;
+	if (e->hb != 0.0f) {                   // the push of a blow, as in move_exec
+		float left = e->hb * powf(0.5f, pc_frames(dt));
+		nx += e->hbx * (e->hb - left), nz += e->hbz * (e->hb - left);
+		e->hb = left < 1.0f ? 0.0f : left;
 	}
-	// a creak now and then (0x4b8690, 0x4850..0x4855 every second at the most)
-	e->sound_wait += dt * 60.0f;
-	if (e->sound_wait >= 60.0f && e->mlv != IKE_DEATH && e->mlv != IKE_WAIT) {
-		e->sound_wait = rnd() * -60.0f;
-		play_at(e, 18512 + (int)(rnd() * 5.99f));
-	}
+	if (s_col && e->mlv != IKE_DROP_DOWN) col_push(s_col, &nx, &nz, 0.0f, 2000.0f, e->size);
+	e->x = nx, e->z = nz;
 }
 
-// 0x4b8700: health {500, 2000, 3000, 5000} with the usual spread; the one hung above -2140 waits.
+// 0x4b8700: health {500, 2000, 3000, 5000}, no spread (0x4a5b50); the one hung above -2140 waits.
 static void ike_init(Enemy* e, int status)
 {
 	static const float hp[5] = { 500, 2000, 3000, 5000, 8000 };
@@ -8428,7 +8773,8 @@ void enemy_push_apart(float jx, float jz, float jy, float jyaw, float jr, float 
 		float ox = s_was_ok[i] ? s_was[i][0] : e->x, oz = s_was_ok[i] ? s_was[i][1] : e->z;
 		if (hypotf(e->x - ox, e->z - oz) > r)
 			ox = e->x, oz = e->z;
-		c[n++] = (PushCol){ ox, oz, e->x - ox, e->z - oz, e->y, e->y - e->tall, r, 0.0f, 0.0f, w, false, e };
+		float feet = e->y + (e->kind == EN_KIND_IKE ? e->tall : 0.0f);     // one that hangs reaches down
+		c[n++] = (PushCol){ ox, oz, e->x - ox, e->z - oz, feet, feet - e->tall, r, 0.0f, 0.0f, w, false, e };
 	}
 	for (int pass = 0; pass < 3 && n > 1; pass++) {
 		int met = 0;
@@ -8603,6 +8949,8 @@ void enemy_draw(const Mat4* view, float dt)
 			mat4_rotate_x(&model, (float)M_PI);      // on the ceiling, upside down
 		} else {
 			mat4_rotate_y(&model, e->yaw);
+			if (e->kind == EN_KIND_IKE)
+				mat4_rotate_x(&model, e->aux2);          // its swing
 		}
 		if (e->kind == EN_KIND_NEST) {
 			mat4_rotate_y(&model, e->path_angle);

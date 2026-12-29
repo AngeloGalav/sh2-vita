@@ -16,7 +16,7 @@ then pointers to the mdl, anm and kg1 file entries; the loader 0x493430 walks it
 | 0x200 | `chr/scu` | Lying Figure |
 | 0x201 | `chr/mkn` | Mannequin |
 | 0x202 | `chr/tyu` | creepers (the cockroaches) |
-| 0x203 | `chr/ike` | not identified yet |
+| 0x203 | `chr/ike` | Flesh Lip |
 | 0x204 | `chr/pap` | the Abstract Daddy |
 | 0x205 | `chr/edi` | Eddie |
 | 0x206 | `chr/bos` | not identified yet (a boss) |
@@ -679,11 +679,22 @@ ray 5000 long), his punch 59 (ap 15, frames 9..11, within 550).
 en_ike (EnLOCAL 7): control 0x4b9b70, automatic 0x4b9ae0, init 0x4b8700. EnIKEAnime 0x892ce0.
 EvProgLauraDeceive3rd hangs three in room S3: two drop to y -1640 at once, the third waits at -3200
 until the others are dead (or three minutes) and comes down at the drop point (0x892d38) farthest
-from James. They glide on the ceiling rails at {0.5, 0.8, 1.0, 1.2} x 500 x (0.8 + 0.002 x health %);
-touching James they grab him (attack 60: ap 7, frames 28..31) and hold him (61); within 1000 and 10
-degrees on normal and up they kick (62: ap 17, frames 11..14). Health {500, 2000, 3000, 5000}. When
-the last one has collapsed flag 210 runs EvProgHospitalBack1st. Their lift (state 8, which can end
-James' life when he is carried up past y -4000) is folded into the hold.
+from James. They glide on the ceiling rails at {0.5, 0.8, 1.0, 1.2} x 500 x (0.8 + 0.002 x health %),
+and need not face the way they go: the heading is the facing plus a number of quarter turns.
+Health {500, 2000, 3000, 5000}, no spread. When the last one has collapsed flag 210 runs
+EvProgHospitalBack1st.
+
+* Wander (2, 0x4b8ab0): straight on, a quarter turn at a wall or within 500 of another one; to the chase
+  within 1000 of James, or at once on normal and up when it is the only one left. Alone in the middle of
+  the room it swings now and then (5, 0x4b92c0).
+* Chase (3, 0x4b8e00) up to 2500 from him; while another one is within 500 of him it wanders off instead.
+  After 5 s less the difficulty near him it stays 500 off, facing him, for 3 s, and kicks (4, 0x4b9190).
+* Hanging over James (within 50) it grabs him (6, 0x4b9460: attack 60, ap 7, frames 28..31) and holds him (61).
+  On normal and up it kicks (7, 0x4b96a0: attack 62, ap 17, frames 11..14) within 1000 and 10 degrees when
+  something stands between them. Only one at a time grabs or kicks.
+* Blows (9, 0x4b97a0): the plank's and pipe's third hit counts x2 (0xe); the heavy one (0x11) loses a share
+  each time in a row, and from the fifth on it stands the blow and goes for the kick. The Hyper Spray kills.
+* Dead (10, 0x4b9960) it glides out of the middle of the room and hangs limp there.
 
 ### Mary (0x206, chr/bos)
 

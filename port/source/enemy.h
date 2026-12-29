@@ -58,7 +58,7 @@ enum { ARM_WANDER, ARM_TURN, ARM_DAMAGE, ARM_DYING };
 enum { EDI_APPROACH, EDI_BACK, EDI_COVER, EDI_PILLAR, EDI_PATROL, EDI_SHOOT, EDI_PUNCH, EDI_FLINCH, EDI_FLEE, EDI_DEATH };   // the PC's order (0x4b4100)
 
 // Flesh Lip (0x4b9ae0 order: 4 and 5 are folded into the others, 8 the lift into the grab).
-enum { IKE_WAIT, IKE_DROP_DOWN, IKE_WANDER, IKE_CHASE, IKE_GRAB = 6, IKE_KICK, IKE_LIFT, IKE_DAMAGE, IKE_DEATH };
+enum { IKE_WAIT, IKE_DROP_DOWN, IKE_WANDER, IKE_CHASE, IKE_FACE, IKE_SWING, IKE_GRAB, IKE_KICK, IKE_LIFT, IKE_DAMAGE, IKE_DEATH };
 
 // Creeper states (0x4b0370 table order).
 enum {
@@ -103,6 +103,8 @@ typedef struct Enemy {
 	int timer2;              // a second timer (the oni's stun)
 	float aux[4], aux2, aux3;   // per kind (Mary: the moths, her speed and climb)
 	float clock;             // seconds left of Pyramid Head's stairwell fight (EnLOCAL +0xac)
+	int front_t;             // ticks it has been kept in front of a striking James (0x4a8ff0), and how far off
+	float front_d;
 	u8 cnt, cnt_max;         // death throes (EnLOCAL +0xd4 / +0xd5)
 	// animation (EnSCUAnime index, frame in the .anm, playback rate 1.0 = table speed)
 	int anim;
