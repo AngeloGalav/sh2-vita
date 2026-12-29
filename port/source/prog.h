@@ -277,7 +277,7 @@ void prog_stat_kill(int attack_id);
 void prog_stat_boat(float dt, float speed);
 // The ending decision's counters fed by maria.c: James running into her, the damage enemies did her.
 void prog_score_bump(void);
-void prog_score_maria_hurt(float d);
+void prog_score_maria_hurt(float d, bool by_james);
 void prog_boat_get(float out[2]);
 void prog_boat_set(const float in[2]);
 typedef struct {

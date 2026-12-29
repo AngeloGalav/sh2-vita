@@ -1213,15 +1213,10 @@ screen counts shot and beaten kills apart, and the ending score counts both).
 
 * The PC frame rate is assumed to be 30 for the holds (the drain per check and the struggle meter in
   frame times); the escape takes about as many presses as the PC asks for at 30 frames a second.
-* The freezer's meat (0x4b1ef0) stands in Eddie's way, sight and shots, but does not swing and stops
-  nobody else.
-* The moths fly on fixed orbits round the swarm point instead of steering one by one (0x4ab780) and do
-  not leave by the room's three exits.
 * Creeper climbing works on the collision's vertical wall segments, so a creeper crosses inside and
   outside corners but cannot climb from a wall onto the ceiling or onto sloped faces (the S3L has no
   ceilings); the ceiling creeper keeps its height.
-* Maria: alert / discover (she looks at enemies and points), the one-step shuffle, James' friendly
-  fire (0.1 x in 0x52d280); type 1 (the resting rooms) shows her standing, since lll_mar.anm has no
+* Maria: alert / discover (she looks at enemies and points), the one-step shuffle; type 1 (the resting rooms) shows her standing, since lll_mar.anm has no
   lying pose; the appear point list only fits rooms the port loads whole (a spot in another piece of
   the town falls back to James' shoulder).
 * Maria is not drawn while the world is stopped (a program holding James, the pause menu), so the

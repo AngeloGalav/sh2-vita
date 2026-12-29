@@ -311,7 +311,7 @@ static bool s_hit_any, s_fired, s_reloaded;
 // 0x1d82478, read by stage code through 0x544fd0: the well wall at the bottom of the hole)
 static float s_wall_ap, s_wall_ap_next;
 static bool s_swing_wall;
-static bool s_hit[ENEMY_MAX + ENEMY_MEAT];   // the enemies, then the freezer's meat
+static bool s_hit[ENEMY_MAX + ENEMY_MEAT + 1];   // the enemies, the freezer's meat, Maria
 static bool s_combo_req;
 static bool s_hit_down;                 // the enemy the blow met was down (0x5350d0: no play back)
 static bool s_rb_light;                 // the rebound plays back a light or combo swing (presses count)
@@ -1704,6 +1704,15 @@ static void swing_hits(const CombatBody* b)
 			float sgn = s_side == 0 ? -0.5f : 0.5f;
 			enemy_meat_hit(i, s_atk->id, s_atk->sp, fx + rx * sgn, fz + rz * sgn);
 		}
+		float mx, my, mz, mr;
+		if (!s_hit[ENEMY_MAX + ENEMY_MEAT] && maria_column(&mx, &my, &mz, &mr) && seg_dist2d(s0, e, mx, mz) <= mr &&
+		    fmaxf(s0[1], e[1]) >= my - 800.0f && fminf(s0[1], e[1]) <= my - 50.0f) {
+			s_hit[ENEMY_MAX + ENEMY_MEAT] = s_hit_any = met = true;
+			s_hit_down = false;
+			sfx_play(md()->snd_hit, 0.8f, 0.0f);
+			float sgn = s_side == 0 ? -0.5f : 0.5f;
+			maria_struck(s_atk->id, s_atk->ap, fx + rx * sgn, fz + rz * sgn);
+		}
 		if (met)
 			break;
 	}
@@ -1900,7 +1909,10 @@ static void spray_hits(const CombatBody* b, const AttackInfo* a, float dt)
 		ray_enemy(o, d, 0.0f, lim, &e);
 		if (s_ray_meat >= 0 && !s_hit[ENEMY_MAX + s_ray_meat]) {
 			s_hit[ENEMY_MAX + s_ray_meat] = true;
-			enemy_meat_hit(s_ray_meat, a->id, a->sp * k, d[0], d[2]);
+			if (s_ray_meat == ENEMY_MEAT)
+				maria_struck(a->id, a->ap * k, d[0], d[2]);
+			else
+				enemy_meat_hit(s_ray_meat, a->id, a->sp * k, d[0], d[2]);
 		}
 		if (!e)
 			continue;
@@ -1916,7 +1928,8 @@ static void spray_hits(const CombatBody* b, const AttackInfo* a, float dt)
 
 // ---------------------------------------------------------------- guns
 
-// The freezer's meat is in the way like any body: *hit is NULL then and s_ray_meat its number.
+// The freezer's meat and Maria are in the way like any body: *hit is NULL then and s_ray_meat the piece's number,
+// ENEMY_MEAT for her.
 // First enemy hit column crossed by the segment o + d * t, t in [t0, t1] (d unit length); returns t.
 static float ray_enemy(const float o[3], const float d[3], float t0, float t1, Enemy** hit)
 {
@@ -1948,9 +1961,14 @@ static float ray_enemy(const float o[3], const float d[3], float t0, float t1, E
 		best = te;
 		*hit = e;
 	}
-	for (int i = 0; i < ENEMY_MEAT; i++) {
-		float cx, cz, r, top, bottom, h2 = d[0] * d[0] + d[2] * d[2];
-		if (!enemy_meat(i, &cx, &cz, &r, &top, &bottom) || h2 < 1e-6f)
+	for (int i = 0; i <= ENEMY_MEAT; i++) {        // the meat, then Maria (0x52d280)
+		float cx, cy, cz, r, top, bottom;
+		if (i < ENEMY_MEAT ? !enemy_meat(i, &cx, &cz, &r, &top, &bottom) : !maria_column(&cx, &cy, &cz, &r))
+			continue;
+		if (i == ENEMY_MEAT)
+			top = cy - 800.0f, bottom = cy - 50.0f;        // MariaSetHitColumn 0x52b330
+		float h2 = d[0] * d[0] + d[2] * d[2];
+		if (h2 < 1e-6f)
 			continue;
 		float t = ((cx - o[0]) * d[0] + (cz - o[2]) * d[2]) / h2;
 		float px = o[0] + d[0] * t - cx, pz = o[2] + d[2] * t - cz, m2 = px * px + pz * pz;
@@ -2017,6 +2035,8 @@ static void fire(const CombatBody* b)
 		ray_enemy(o, d, w->atk.min_range > 0.0f ? w->atk.min_range : 0.0f, wall, &e);
 		if (e)
 			enemy_damage(e, w->atk.id, w->atk.ap, w->atk.sp, d[0], d[2]);
+		else if (s_ray_meat == ENEMY_MEAT)
+			maria_struck(w->atk.id, w->atk.ap, d[0], d[2]);
 		else if (s_ray_meat >= 0)
 			enemy_meat_hit(s_ray_meat, w->atk.id, w->atk.sp, d[0], d[2]);
 		else if (wall < w->atk.max_range)

@@ -822,8 +822,8 @@ void prog_score_bump(void)
 		(*n)++;
 }
 
-// 0x539820 from Maria's damage code: enemies' blows (attack ids over 0x29) into 0x1dbebac.
-void prog_score_maria_hurt(float d) { s_damage[1] += d; }
+// 0x539820 from Maria's damage code: enemies' blows (attack ids over 0x29) into 0x1dbebac, James' into 0x1dbebb0.
+void prog_score_maria_hurt(float d, bool by_james) { s_damage[by_james ? 0 : 1] += d; }
 
 // The results screen after an ending (0x447650) and its rank (0x539bf0).
 void prog_results(ProgResults* r)

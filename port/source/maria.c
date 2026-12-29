@@ -529,24 +529,20 @@ void maria_update(const EnPlayer* p, float dt)
 	footsteps(f0);
 }
 
-bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
+// Damage from the direction (dx, dz): `id` James' attack, or -1 for an enemy's.
+static void hurt(int id, float ap, float dx, float dz)
 {
-	if (!M.here || M.sub >= SUB_DAMAGE || M.invuln > 0.0f)
-		return false;
-	float dx = M.x - x, dz = M.z - z;
-	if (sqrtf(dx * dx + dz * dz) > reach + M.radius || fabsf(wrap(atan2f(dx, dz) - yaw)) > arc)
-		return false;
 	M.hp -= ap;
-	prog_score_maria_hurt(ap);          // 0x539820 from 0x52d3b2: an enemy's blow (ids over 0x29)
+	prog_score_maria_hurt(ap, id >= 0);          // 0x539820 from 0x52d3b2
 	float pos[3] = { M.x, M.y, M.z };
 	M.speed = 0.0f;
-	if (M.hp <= 0.0f) {
+	if (M.hp <= 0.0f || id == 1 || id == 2 || id == 4 || id == 6 || (id >= 0x13 && id <= 0x16)) {
 		// 0x52c750 with the dead flag: the falling motion, then game over
 		M.hp = 0.0f;
 		M.sub = SUB_DYING;
 		set_anim(MA_FALL);
 		sfx_play_at(19041, 1.0f, pos);
-		return true;
+		return;
 	}
 	// MariaDamageMotionNo: front, back, left or right of her
 	float side = wrap(atan2f(-dx, -dz) - M.yaw);
@@ -554,7 +550,26 @@ bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
 	M.sub = SUB_DAMAGE;
 	set_anim(MA_HIT + a);
 	sfx_play_at(19040, 0.7f, pos);
+}
+
+bool maria_hit(float x, float z, float yaw, float reach, float arc, float ap)
+{
+	if (!M.here || M.sub >= SUB_DAMAGE || M.invuln > 0.0f)
+		return false;
+	float dx = M.x - x, dz = M.z - z;
+	if (sqrtf(dx * dx + dz * dz) > reach + M.radius || fabsf(wrap(atan2f(dx, dz) - yaw)) > arc)
+		return false;
+	hurt(-1, ap, dx, dz);
 	return true;
+}
+
+// A blow of James' (0x52d280): his kicks and stomps (31..41) do nothing to her, his other blows but the bullets
+// count for a tenth, and a bullet or a swing of the chainsaw or the great knife brings her down for good.
+void maria_struck(int id, float ap, float dx, float dz)
+{
+	if (!M.here || M.sub >= SUB_DAMAGE || (id >= 0x1f && id <= 0x29))
+		return;
+	hurt(id, id > 7 && id < 0x1f ? ap * 0.1f : ap, dx, dz);
 }
 
 bool maria_present(void) { return M.here || M.waiting; }

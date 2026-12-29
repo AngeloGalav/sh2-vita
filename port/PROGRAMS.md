@@ -225,7 +225,7 @@ counters the PC keeps in its flag block, so the port keeps them in the same plac
 | 0x1f7d9cc / 0x1f7d9d0: time near Maria (< 1000) / far from her (> 5000) | `prog_score_frame` with `maria_distance()` | Maria (> 600 / > 300 seconds) |
 | 0x1f7da7a: looking at Mary's photo or letter in the item list, up to 2 | `prog_score_examine` | Maria (one less above 1) |
 | 0x1f7da7b: James running into Maria, up to 100 | `prog_score_bump` (maria.c) | Maria (one less above 30, one more under 3) |
-| 0x1dbebb0: damage James' weapons did Maria (x 0.1 for the melee ids 8..0x1e) | `p_damage_stats()[0]`, stays 0: James' weapons cannot hit her in the port | Maria (one less above 0, another above half the limit) |
+| 0x1dbebb0: damage James' weapons did Maria (x 0.1 for the melee ids 8..0x1e) | `prog_score_maria_hurt` (maria.c `maria_struck`) | Maria (one less above 0, another above half the limit) |
 | 0x1dbebac: damage enemies did her (attack ids over 0x29) | `prog_score_maria_hurt` (maria.c `maria_hit`) | Maria (one more under 3 % of James' damage) |
 | 0x1dbeba8: damage James took, in health points | `prog_score_frame` | as above |
 
