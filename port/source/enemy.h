@@ -44,10 +44,11 @@ enum { NSE_WANDER, NSE_PRECAUTION, NSE_CHASE, NSE_ATTACK, NSE_DAMAGE, NSE_CONFUS
 // Pyramid Head states (0x4c0b00 table order).
 enum { RED_WANDER, RED_CHASE, RED_HUNT, RED_STAIRS, RED_ATTACK, RED_GRAB, RED_CONFUSE, RED_LEAVE, RED_STAND };
 
-// Abstract Daddy states (0x4b7df0 order; 6 Confuse is not ported).
+// Abstract Daddy states (0x4b7df0 order).
 enum { PAP_WANDER, PAP_STRAIGHT, PAP_CHASE, PAP_RUSH, PAP_ATTACK, PAP_DAMAGE, PAP_CONFUSE, PAP_DOWN, PAP_LAST, PAP_DYING };
 // The other Pyramid Head (0x4be550 has 12 states; the port keeps these).
-enum { ONI_WANDER, ONI_CHASE, ONI_THRUST, ONI_SWINGS, ONI_FLINCH, ONI_SUICIDE, ONI_BODY, ONI_FLANK, ONI_CORNER, ONI_STANDOFF };
+enum { ONI_WANDER, ONI_CHASE, ONI_THRUST, ONI_SWINGS, ONI_FLINCH, ONI_SUICIDE, ONI_BODY, ONI_FLANK, ONI_CORNER, ONI_STANDOFF,
+       ONI_CONFUSE };
 // Mary (0x4b5460 order).
 enum { BOS_APPROACH, BOS_DISTANCE, BOS_MOTHS, BOS_GRAB, BOS_SWIPE, BOS_DEAD };
 // The Mandarin (0x4acff0 order; 1 Turn, away from another one close by, is folded into Wander).
@@ -65,7 +66,7 @@ enum {
 	TYU_EVENT
 };
 
-typedef struct {
+typedef struct Enemy {
 	bool used;
 	EnKind kind;
 	u8 model;                // loaded model slot (chr folder)
@@ -111,9 +112,9 @@ typedef struct {
 	bool attacking;          // attack 42 / 43 window armed
 	bool attack_hit;         // already hit James during this attack
 	bool maria_hit;          // already hit Maria during this attack
-	bool dead_flag;
 	u32 struck;              // the enemies (their places in the list) this attack has hit already
 	struct Enemy* foe;       // the enemy one dazed by the Hyper Spray goes for (0x4a6c50)
+	bool dead_flag;
 	// the crossfade into a new anim (enAnimeSet 0x4a9920): seconds the enemy has played (the PC's
 	// +0xb count, no blend in its first 10 frames), a new anim waiting for enemy_draw to start the
 	// blend, whether that one cuts in instead, and whether its blend history is set up
@@ -167,6 +168,8 @@ bool enemy_is_down(const Enemy* e);      // lying on the floor (a downward swing
 // Hit cylinder of an enemy: centre x/z, radius, top y (smaller, Y down) and bottom y.
 void enemy_hit_cylinder(const Enemy* e, float* x, float* z, float* r, float* top, float* bottom);
 // A weapon hit: attack id (sh2_attack_list), damage, shock, direction the blow travels.
+// The Hyper Spray's strength, 0x1dbeb89 (prog_spray_level)
+void enemy_set_spray(int level);
 void enemy_damage(Enemy* e, int attack_id, float ap, float sp, float dir_x, float dir_z);
 // port-only, the port's choice (not the PC's, whose 0x542a10 never offers a dead body: enDyingExec
 // sets its +0x148 bit 2): a Lying Figure, mannequin or nurse that James killed can be stomped again

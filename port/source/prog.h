@@ -182,6 +182,11 @@ int prog_chapter(void);                // gChapterID: 0 James' game, 1 Born From
 // p_game_end records the ending; main.c loads and stores it in a file of its own so New Game+
 // (FlagInit's flags for the extra items and endings) carries over between games.
 void prog_clear_get(u8 out[3]);
+// The Hyper Spray's strength, -1 .. 2 (0x1dbeb89), kept with the clear data: prog_spray_rank takes it from
+// the rank of the game in the results (0x539dd0; Born From a Wish leaves it).
+int prog_spray_level(void);
+void prog_spray_set(int level);
+void prog_spray_rank(void);
 void prog_clear_set(const u8 in[3]);
 void prog_clear_merge(const u8 in[3]);   // a clear-data save loaded: its levels and endings added, the higher clear count
 void prog_last_ending_set(int ending);   // the results of a clear data save looked at again

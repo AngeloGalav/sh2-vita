@@ -438,7 +438,7 @@ start at 5501 (`nse_anim` 0x6ea240); the port's table:
 | 2 Chase | 0x4ba7e0 | walks at James, slower while turning |
 | 3 Attack | 0x4ba970 | swings (chance {0.1, 0.5, 0.7, 0.9}) or hesitates; the jab when James is close and to the side; turns while swinging on hard or with the overhead swing |
 | 4 Damage, 6 Down, 7 Dying | 0x4bac00, 0x4bae80, 0x4a96c0 | the shared en_common code (down time {600, 480, 360, 300} ticks, 0x4b9fa0) |
-| 5 Confuse | 0x4badc0 | only after the hyper spray (attack 8 / 9), which the port does not have yet |
+| 5 Confuse | 0x4badc0 | only after the hyper spray (attack 8 / 9): stands 600 ticks, 90 less a level |
 
 Senses (EnNSE table 0x892e18): sight 4000 / 4000 / 3000 / 1000 by light, 80 degrees to either side,
 hearing {500, 750, 1200, 1500}, result 3 when James is within 1500 and 5 degrees, 4 within 900 and 30
@@ -1038,9 +1038,10 @@ Each melee weapon's clips are its row of the PC tables (0x52fae0 / 0x531a00 with
 
 The swing sound and James' effort (11018 / 11019) play on the clip's frame from 0x549e20. A body
 on the floor gets a kick or stomp (with each weapon's kick type, 0x53b190) instead of a swing, as on
-the PC; the plank keeps its downswing there. The spray (attack kind 7) hurts nobody: it puts Lying
-Figures, Mannequins and nurses in their "confuse" state, where the nurse stands dazed (0x4badc0)
-and the others back off. Its mist (0x4a4c00) is drawn since batch C4.
+the PC; the plank keeps its downswing there. The spray (attack kind 7) does 1 of damage and works by its
+strength (`enemy_set_spray`, `spray 2` in `debug.txt`): -1 sends a Lying Figure crawling, 0 and 1 daze it, the
+Mannequin and the nurse, 2 kills. A dazed Mannequin (from 1, and at -1) and both Pyramid Heads (at -1) strike
+twice at the nearest other enemy. Pyramid Head, the Mandarin, the Flesh Lips and Mary do not feel 0 and 1. Its mist (0x4a4c00) is drawn since batch C4.
 
 In the emulator (`.enemytest/shots/ctl`, debug.txt `weapon <item>` equips, `god 1` keeps the
 enemies' blows off James):
@@ -1107,8 +1108,8 @@ only the texture's alpha, the PC's tint standing in for its brown RGB.
 
 The PC changes the spray's colour by the rank of the last clear (0x1dbeb89, set by 0x539dd0 from
 the 0..100 score of 0x539bf0): 20 or less 0xff400040, under 80 the grey above, under 100 0xff40c0c0,
-100 0xff40ff40. The port has no ranking yet, so it stays grey; `mist_set_color` takes the tier once
-it does.
+100 0xff40ff40. The rank of the results sets it (`prog_spray_rank`), and it is kept with the
+clear data.
 
 In the emulator:
 
@@ -1185,7 +1186,7 @@ screen counts shot and beaten kills apart, and the ending score counts both).
   not leave by the room's three exits.
 * Creeper climbing works on the collision's vertical wall segments, so a creeper crosses inside and
   outside corners but cannot climb from a wall onto the ceiling or onto sloped faces (the S3L has no
-  ceilings); the ceiling creeper keeps its height. The oni's hyper spray reaction.
+  ceilings); the ceiling creeper keeps its height.
 * Maria: alert / discover (she looks at enemies and points), the one-step shuffle, James' friendly
   fire (0.1 x in 0x52d280); type 1 (the resting rooms) shows her standing, since lll_mar.anm has no
   lying pose; the appear point list only fits rooms the port loads whole (a spot in another piece of

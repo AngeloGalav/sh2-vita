@@ -3395,21 +3395,25 @@ static bool screens_update(u32 down, u32 held, const Stick* cp, float dt)
 #define CLEAR_PATH PACK_DIR "/clear.dat"
 static void clear_load(void)
 {
-	u8 b[8];
+	u8 b[8] = { 0 };                 // the eighth, the spray's strength + 1, came later
 	FILE* f = sys_open(CLEAR_PATH, "rb");
-	if (f && fread(b, 1, 7, f) == 7 && !memcmp(b, "SHCL", 4))
+	size_t n = f ? fread(b, 1, 8, f) : 0;
+	if (n >= 7 && !memcmp(b, "SHCL", 4)) {
 		prog_clear_set(b + 4);
+		prog_spray_set(n == 8 ? b[7] - 1 : 0);
+	}
 	if (f)
 		fclose(f);
 }
 
 static void clear_save(void)
 {
-	u8 b[7] = { 'S', 'H', 'C', 'L' };
+	u8 b[8] = { 'S', 'H', 'C', 'L' };
 	prog_clear_get(b + 4);
+	b[7] = (u8)(prog_spray_level() + 1);
 	FILE* f = sys_open(CLEAR_PATH, "wb");
 	if (f) {
-		fwrite(b, 1, 7, f);
+		fwrite(b, 1, 8, f);
 		fclose(f);
 	}
 }
@@ -3882,6 +3886,8 @@ static int s_game_end = -1;
 static void host_game_end(int ending)
 {
 	s_game_end = ending;
+	if (ending > 0)
+		prog_spray_rank();
 	clear_save();                    // p_game_end recorded the ending in the clear data
 }
 
@@ -4002,7 +4008,6 @@ static bool continue_game(void)
 		// system's, so FlagInit gives the New Game+ items and endings, and the results of that game come
 		// back up (0x447650 with 0x1dbeb87 at 0xff); after them the title, with nothing to save again
 		prog_clear_merge(sv.clear);
-		clear_save();
 		prog_state_set(sv.prog);
 		if (sv.version >= 7)
 			prog_boat_set(sv.boat);
@@ -4010,6 +4015,8 @@ static bool continue_game(void)
 		// only when a single ending has ever been seen
 		int seen = sv.clear[1];
 		prog_last_ending_set(sv.stage ? (int)sv.stage : seen && !(seen & (seen - 1)) ? seen : 0);
+		prog_spray_rank();
+		clear_save();
 		s_title_hide = false;
 		s_results = s_results_again = true;
 		return true;

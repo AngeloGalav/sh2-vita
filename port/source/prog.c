@@ -6,6 +6,7 @@
 #include "demo.h"
 #include "enemy.h"
 #include "maria.h"
+#include "mist.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -250,6 +251,8 @@ void prog_debug_line(const char* line)
 		const u8 v[3] = { (u8)a, (u8)b, (u8)c };
 		prog_clear_set(v);
 	}
+	if (sscanf(line, "spray %d", &a) == 1)     // the Hyper Spray's strength, -1 .. 2
+		prog_spray_set(a);
 	float sec;
 	if (sscanf(line, "musicbox %f", &sec) == 1)    // the music box's parts as at this time of its tune
 		stagemdl_music_box(sec);
@@ -673,6 +676,22 @@ void p_game_end(int ending)
 
 void prog_clear_get(u8 out[3]) { out[0] = s_cleared, out[1] = s_endings, out[2] = s_clears; }
 void prog_clear_set(const u8 in[3]) { s_cleared = in[0], s_endings = in[1], s_clears = in[2]; }
+static int s_spray_level;
+int prog_spray_level(void) { return s_spray_level; }
+void prog_spray_set(int level)
+{
+	s_spray_level = level < -1 || level > 2 ? 0 : level;
+	enemy_set_spray(s_spray_level);
+	mist_set_color(s_spray_level);
+}
+void prog_spray_rank(void)
+{
+	if (s_chapter == 1)
+		return;
+	ProgResults r;
+	prog_results(&r);
+	prog_spray_set(r.rank < 21 ? -1 : r.rank < 80 ? 0 : r.rank < 100 ? 1 : 2);
+}
 void prog_last_ending_set(int ending) { s_last_ending = ending; }
 void prog_clear_merge(const u8 in[3])
 {
