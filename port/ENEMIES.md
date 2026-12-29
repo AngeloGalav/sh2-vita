@@ -650,14 +650,29 @@ EnONIAnime 0x892e58. Attacks 55 (kind 3, ap 30, reach 700, frames 17..23 of the 
 ### Eddie (0x205, chr/edi lll_edi)
 
 en_edi (EnLOCAL 9): control 0x4b41b0, automatic 0x4b4100, init 0x4b0ed0. EnEDIAnime 0x892bb8.
-Round one (status 0) has {100, 1800, 2500, 4000} health and ends when it is gone: he runs for the
-door at (100000, -99100) and flag 373 takes him away (program 2). Round two (status 6) has {1000, 4000,
-5000, 10000}; his death (anime 9) raises flag 374 after 90 ticks (program 4). Endurance {200, 300,
-350, 500}. He walks (1000) and runs (1400) by velocity, shoots (attack 58: kind 3, ap 24, a ray 5000
-long, six rounds and then a rest) when James is within 4000 and 30 degrees with a clear line, and
-punches (attack 59: ap 15, frames 9..11) within 550. In round two he backs off when James comes within
-1000. The cover and pillar runs of the PC (states 2 and 3, the points at 0x89294c and 0x8928c0) are
-left out.
+The port has its ten states (table 0x4b4100), one function each, since 2026-12-29:
+
+| State | PC | What he does |
+| --- | --- | --- |
+| 0 | 0x4b2170 | round one: walks up; shoots only while James holds a gun, punches from 1000 |
+| 1 | 0x4b1060 | round one: backs off from James for two seconds, then picks again |
+| 2 | 0x4b2270 | round two under 30 % health: 500 behind a piece of meat as James sees it, up to 600 ticks |
+| 3 | 0x4b2700 | runs along the walls till he passes one of six spots (0x8928c0), turns on James, aims {3 .. 7} s |
+| 4 | 0x4b2d90 | round two: patrols with a weave, up to 600 ticks |
+| 5 | 0x4b3010 | turns, aims, fires, keeps the gun up for another; reloads when it is empty |
+| 6 | 0x4b3660 | runs in (walks up to the great knife) and punches, {2, 3, 3, 5, 10} times before he shoots |
+| 7 | 0x4b1480 | flinches; the way on depends on James' weapon and on his own stamina |
+| 8 | 0x4b3d90 | round one over: runs for the door, strikes or shoots at James in the way; flag 373 |
+| 9 | 0x4b0590 | dead: the flinch at an eighth of its speed, flag 374 after 90 ticks |
+
+By difficulty (beginner first): health {100, 1800, 2500, 4000, 5000} and {1000, 4000, 5000, 10000, 12000},
+endurance {200, 300, 350, 500, 600} and what comes back of it a second {10, 50, 70, 100, 150}, stamina
+{7, 10, 15, 20, 30} (each hit takes one, each rest gives three), speeds, turns and the time he aims. Damage
+(0x4b07d0): x2 for the great knife and chainsaw's kind and whenever his guard is open, x5 for attack 0x17, x0.4
+for light hits on his raised gun from normal up, x0.5 as he runs in and punches. In round one a bullet from behind
+does not make him flinch on normal and up. In round two only his empty endurance or a heavy blow makes him flinch, the rest slow him to
+half; nothing knocks him back. He only fires from within the picture (0x4a6820). His shot is attack 58 (ap 24, a
+ray 5000 long), his punch 59 (ap 15, frames 9..11, within 550).
 
 ### Flesh Lips (0x203, chr/ike)
 
@@ -845,13 +860,6 @@ z 19800..24200).
   than the partner.
 * Corner (state 3, 0x4bd780): the corner James is in (x -17200 / -22800, z 25200 / 18800), and of its two
   walls the one away from the partner; it waits 1000 out along it and thrusts within 1250.
-
-### Eddie's cover
-
-Round two now takes cover (state 2, 0x4b2270, chooser 0x4b1640): eleven crates and carcasses in the
-freezer (0x89294c). The spot is 500 behind one as seen from James, at least 2000 from him, out of his
-sight and not among the last three; he runs there, waits up to 600 ticks facing James, shoots when he
-has him in view and moves on when James comes within 1500, or closes in to punch within 1000.
 
 ### Creeper nests
 
@@ -1180,9 +1188,9 @@ screen counts shot and beaten kills apart, and the ending score counts both).
 
 * The PC frame rate is assumed to be 30 for the holds (the drain per check and the struggle meter in
   frame times); the escape takes about as many presses as the PC asks for at 30 frames a second.
-* Eddie's choice of the deepest cover (0x4aa800; the port takes the nearest spot out of James' sight,
-  and in the freezer the carcasses are not in the collision, so he mostly runs the pillars instead);
-  the moths fly on fixed orbits round the swarm point instead of steering one by one (0x4ab780) and do
+* The freezer's meat (0x4b1ef0) stands in Eddie's way, sight and shots, but does not swing and stops
+  nobody else.
+* The moths fly on fixed orbits round the swarm point instead of steering one by one (0x4ab780) and do
   not leave by the room's three exits.
 * Creeper climbing works on the collision's vertical wall segments, so a creeper crosses inside and
   outside corners but cannot climb from a wall onto the ceiling or onto sloped faces (the S3L has no

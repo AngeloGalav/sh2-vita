@@ -659,6 +659,23 @@ static const float MKN_VIEW_ANGLE = 1.0471976f;
 static const float MKN_ATTACK_RANGE = 1100.0f;
 static const float MKN_ATTACK_ANGLE = 0.2617994f;
 
+// 0x448230: a point is in the picture (the last one drawn).
+static Mat4 s_scr_proj, s_scr_view;
+static bool s_scr_ok;
+static bool on_screen(float x, float y, float z)
+{
+	if (!s_scr_ok)
+		return true;
+	float v[4] = { x, y, z, 1.0f }, c[4];
+	for (int m = 0; m < 2; m++) {
+		const Vec4* r = m ? s_scr_proj.r : s_scr_view.r;
+		for (int i = 0; i < 4; i++)
+			c[i] = r[i].x * v[0] + r[i].y * v[1] + r[i].z * v[2] + r[i].w * v[3];
+		memcpy(v, c, sizeof v);
+	}
+	return c[3] > 0.0f && fabsf(c[0]) <= c[3] && fabsf(c[1]) <= c[3];
+}
+
 // ---------------------------------------------------------------- senses
 
 // 0x4a70c0: clear of the room's walls and (0x524cb0) of the other live enemies' columns.
@@ -940,6 +957,33 @@ static bool push_column(const Enemy* e, float* r, int* weight);
 static int s_hit_wall;                    // what the last probe met: the wall's index, or -1
 static float s_hit_x, s_hit_z;
 
+// The meat on its hooks in the freezer (0x89294c; the PC's EnLOCAL kind 12, 0x4b0e20: a column 200 wide, 2000
+// long). Its place in the list, plus 6, is the number Eddie remembers it by.
+#define EDI_MEAT 11
+static const float EDI_COVER_PT[EDI_MEAT][2] = {
+	{ 138900.0f, -97760.6f }, { 140200.0f, -97561.6f }, { 141500.0f, -96916.0f }, { 138900.0f, -98986.6f },
+	{ 141500.0f, -98202.3f }, { 138900.0f, -100236.0f }, { 140200.0f, -99800.4f }, { 141500.0f, -101270.5f },
+	{ 138900.0f, -102965.7f }, { 140200.0f, -102423.5f }, { 141500.0f, -102587.9f },
+};
+
+// How far along a line the first piece of meat stands in it, or -1.
+static float edi_meat_ray(float x, float z, float tx, float tz)
+{
+	float dx = tx - x, dz = tz - z, len = hypotf(dx, dz), best = -1.0f;
+	if (len < 1.0f)
+		return -1.0f;
+	for (int i = 0; i < EDI_MEAT; i++) {
+		float ox = EDI_COVER_PT[i][0] - x, oz = EDI_COVER_PT[i][1] - z, t = (ox * dx + oz * dz) / len;
+		float off2 = ox * ox + oz * oz - t * t, r2 = 200.0f * 200.0f;
+		if (off2 >= r2 || ox * ox + oz * oz < r2)
+			continue;
+		t -= sqrtf(r2 - off2);
+		if (t >= 0.0f && t <= len && (best < 0.0f || t < best))
+			best = t;
+	}
+	return best;
+}
+
 static float path_probe(const Enemy* e, float tx, float tz)
 {
 	s_hit_wall = -1;
@@ -963,6 +1007,11 @@ static float path_probe(const Enemy* e, float tx, float tz)
 		float disc = b * b - q;
 		if (q >= 0.0f && b < 0.0f && disc >= 0.0f && -b - sqrtf(disc) < best)
 			best = -b - sqrtf(disc), s_hit_wall = -1;
+	}
+	if (e->kind == EN_KIND_EDI) {
+		float m = edi_meat_ray(e->x, e->z, tx, tz);
+		if (m >= 0.0f && m / len < best)
+			best = m / len, s_hit_wall = -1;
 	}
 	return best <= 1.0f ? best * len : boxed ? len : -len;
 }
@@ -2004,6 +2053,7 @@ static bool push_column(const Enemy* e, float* r, int* weight)
 	int w;
 	switch (e->kind) {
 	case EN_KIND_SCU: case EN_KIND_MKN: case EN_KIND_NSE: w = 2; break;
+	case EN_KIND_EDI: w = 3; break;      // 0x4b0ed0
 	case EN_KIND_RED:                  // 0x4bf2d0: 3; not while he holds James up (bit 8)
 		if (e->ctrl != 1 || combat_held())
 			return false;
@@ -5721,6 +5771,7 @@ static void room_moths_quads(const Mat4* view)
 
 void enemy_moths_draw(const Mat4* proj, const Mat4* view)
 {
+	s_scr_proj = *proj, s_scr_view = *view, s_scr_ok = true;
 	if ((!s_moths.on && !s_rm.on) || !s_moth_ok || !s_moth_chr.tex_ok[0])
 		return;
 	s_moth_n = 0;
@@ -6338,371 +6389,934 @@ static void kind_init(Enemy* e, int status)
 
 // ---------------------------------------------------------------- Eddie (kind 0x205, chr/edi lll_edi)
 //
-// PC en_edi code (EnLOCAL kind 9): control 0x4b41b0, automatic 0x4b4100, init 0x4b0ed0, damage
-// 0x4b07d0; states 0 approach 0x4b2170, 1 walk about 0x4b1060, 2 to cover 0x4b2270, 3 round the
-// pillars 0x4b2700, 4 patrol 0x4b2d90, 5 shoot 0x4b3010, 6 close in and punch 0x4b3660, 7 flinch
-// 0x4b1480, 8 flee 0x4b3d90, 9 death 0x4b0590. The meat locker fight has two rounds: the first
-// (status 0, stage 37 program 1) ends when his health is gone and he runs for the door at
-// (100000, -99100), raising flag 373 (program 2 takes him away); the second (status 6, program 3)
-// ends with his death and flag 374 (program 4). He walks and runs by velocity (1000 / 1400 units
-// a second times {0.7, 0.8, 1.0, 1.2}), shoots (attack 58: kind 3, ap 24, a ray 5000 long) with
-// six rounds before he stops to reload, and punches (attack 59: ap 15, frames 9..11) when James is
-// within 550. The port folds the cover and pillar runs (2, 3) into closing in and backing off.
+// PC en_edi code (EnLOCAL kind 9): control 0x4b41b0, automatic 0x4b4100, init 0x4b0ed0, damage 0x4b07d0. Its ten
+// states, one function each: 0 approach 0x4b2170, 1 back off 0x4b1060, 2 behind the meat 0x4b2270, 3 round the
+// pillars 0x4b2700, 4 patrol 0x4b2d90, 5 shoot 0x4b3010, 6 run in and punch 0x4b3660, 7 flinch 0x4b1480, 8 flee
+// 0x4b3d90, 9 death 0x4b0590. The first round (status 0, stage 37 program 1) ends when his health is gone and he
+// runs for the door at (100000, -99100), raising flag 373 (program 2 takes him away); the second (status 6, program
+// 3) with his death and flag 374 (program 4). EnLOCAL here: +0xc0 speed_mul, +0xc4 rounds ival, +0xc5..7 ival3,
+// +0xc8 cnt, +0xc9 ival4, +0xca stamina ival2, +0xcc punches amb_n, +0xa8 aux[0..1], +0xb8 / +0xbc aux[2..3].
 // EnEDIAnime 0x892bb8 (edi_anim at 0x6dca20).
 static const ScuAnim EDI_ANIM[22] = {
 	{ 0, 9, 1, 384 },        // 0 5901 stands
 	{ 0, 9, 1, 384 },        // 1
 	{ 10, 33, 1, 2048 },     // 2 5902 walks
 	{ 34, 57, 1, 2048 },     // 3 5903 runs
-	{ 58, 77, 0, 2048 },     // 4 5904 side step left
-	{ 78, 97, 0, 2048 },     // 5 5905 side step right
+	{ 58, 77, 0, 2048 },     // 4 5904 quick turn left
+	{ 78, 97, 0, 2048 },     // 5 5905 quick turn right
 	{ 98, 121, 0, 2048 },    // 6 5906 raises the gun
 	{ 122, 163, 0, 2048 },   // 7 5907 fires
 	{ 164, 196, 0, 1536 },   // 8 5908 punches
-	{ 197, 256, 0, 2048 },   // 9 5909 falls dead
+	{ 197, 256, 0, 2048 },   // 9 5909 reloads
 	{ 257, 271, 0, 2048 },   // 10.. flinches by weapon and side (0x4b06c0)
 	{ 272, 286, 0, 2048 }, { 287, 301, 0, 2048 }, { 302, 316, 0, 2048 }, { 317, 331, 0, 2048 },
 	{ 332, 346, 0, 2048 }, { 347, 361, 0, 2048 }, { 362, 376, 0, 2048 }, { 377, 391, 0, 2048 },
 	{ 392, 406, 0, 2048 }, { 407, 421, 0, 2048 }, { 422, 436, 0, 2048 },
 };
 
-static float edi_speed(bool run)                               // 0x4b0bc0 / 0x4b0c20
+static const float EDI_PILLAR_PT[6][2] = {                     // 0x8928c0
+	{ 142500.0f, -103750.0f }, { 142500.0f, -96250.0f }, { 138250.0f, -103750.0f },
+	{ 138250.0f, -97500.0f }, { 139500.0f, -96250.0f }, { 142500.0f, -97000.0f },
+};
+static const float EDI_DOOR[2] = { 100000.0f, -99100.0f };     // 0x8928b0
+
+static float edi_probe_dir(const Enemy* e, float a, float len)
+{
+	return path_try(e, a, len);
+}
+
+static bool edi_clear(const Enemy* e, const EnPlayer* p)       // 0x4a9890
+{
+	return line_of_sight(e, p) && edi_meat_ray(e->x, e->z, p->x, p->z) < 0.0f;
+}
+
+// 0x4b0a40 / 0x4a6820: in round two he only shoots from within the picture: his feet or a point 850 above them.
+static bool edi_in_picture(const Enemy* e)
+{
+	return e->type == 0 || on_screen(e->x, e->y, e->z) || on_screen(e->x, e->y - 850.0f, e->z);
+}
+
+// 0x4b1810: 3 James within 550 and 30 degrees of `yaw` (punch), 2 within 4000 and 30 degrees (shoot), 1 within
+// 80 degrees, 0 not, or out of his sight or further than 5000.
+static int edi_sense(const Enemy* e, const EnPlayer* p, float yaw)
+{
+	if (!p->alive || !edi_clear(e, p) || e->p_dist > 5000.0f)
+		return 0;
+	float a = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - yaw));
+	if (e->p_dist < 550.0f && a < 0.5235988f) return 3;
+	if (e->p_dist < 4000.0f && a < 0.5235988f && edi_in_picture(e)) return 2;
+	return a <= 1.3962634f ? 1 : 0;
+}
+
+// 0x4a8f50: 1 James is attacking (0x1fbad07), 2 he holds a gun, 4 he faces away from Eddie's front.
+static bool edi_gun(void) { int g = combat_grip(); return g >= 1 && g <= 3; }          // 0x4a6230
+static int edi_james(const Enemy* e, const EnPlayer* p)
+{
+	CombatLegs l;
+	combat_legs(&l);
+	return (l.attacking ? 1 : 0) | (edi_gun() ? 2 : 0) | (fabsf(wrap(p->yaw + PI - e->yaw)) >= PI * 0.5f ? 4 : 0);
+}
+
+static float edi_speed(Enemy* e, bool run)                     // 0x4b0bc0 / 0x4b0c20: units a second, and the clip's rate
 {
 	static const float walk[5] = { 0.7f, 0.8f, 1.0f, 1.2f, 1.5f }, rn[5] = { 0.7f, 0.8f, 1.0f, 1.4f, 1.5f };
-	return run ? rn[s_diff] * 1400.0f : walk[s_diff] * 1000.0f;
+	e->rate = (run ? rn : walk)[s_diff] * e->speed_mul;
+	return e->rate * (run ? 1400.0f : 1000.0f);
 }
-
-static float edi_turn(void)                                    // 0x4b0d10
+static void edi_aim_rate(Enemy* e)                             // 0x4b0c80
+{
+	static const float t[5] = { 0.5f, 0.6f, 0.72f, 1.2f, 1.5f };
+	float r = t[s_diff];
+	if (combat_grip() == 2 && r < 1.0f)                    // the shotgun
+		r = 1.0f;
+	e->rate = e->type == 0 ? 1.0f : r * e->speed_mul;
+}
+#define EDI_TURN 0.05235988f
+static float edi_aim_turn(void)                                // 0x4b0d10
 {
 	static const float t[5] = { 0.5f, 0.6f, 0.85f, 1.2f, 1.5f };
-	return t[s_diff] * 0.05235988f;
+	return t[s_diff] * EDI_TURN;
+}
+static int edi_stamina(void) { static const s8 t[5] = { 7, 10, 15, 20, 30 }; return t[s_diff]; }   // 0x4b0d50
+static int edi_punches(void) { static const s8 t[5] = { 2, 3, 3, 5, 10 }; return t[s_diff]; }      // 0x4b0da0
+static void edi_rest(Enemy* e)                                 // 0x4b0df0
+{
+	e->ival2 += 3;
+	if (e->ival2 > edi_stamina())
+		e->ival2 = edi_stamina();
 }
 
-// 0x4b1810: 3 James within 550 and 30 degrees ahead (punch), 2 within 4000 and 30 degrees with a
-// clear line (shoot), 1 within 80 degrees, 0 not.
-static int edi_sense(const Enemy* e, const EnPlayer* p)
+static int edi_flinch_anim(Enemy* e)                           // 0x4b06c0
 {
-	if (!p->alive || !line_of_sight(e, p) || e->p_dist > 5000.0f)
-		return 0;
-	float a = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw));
-	if (e->p_dist < 550.0f && a < 0.5236f) return 3;
-	if (e->p_dist < 4000.0f && a < 0.5236f) return 2;
-	return a <= 1.3963f ? 1 : 0;
-}
-
-static int edi_flinch_anim(const Enemy* e)                     // 0x4b06c0
-{
-	int front = fabsf(blow_side(e)) <= 2.0944f;
+	int side = fabsf(blow_side(e)) <= 2.0943952f;          // 1: struck from behind
+	int k = side + (e->damage <= 120.0f && !is_dead(e) ? 2 : 0);
 	switch (e->last_atk) {
-	case 1: case 2: case 4: case 6: return 10 + front;
-	case 0xc: case 0xd: case 0xe: case 0xf: case 0x10: case 0x11: case 0x17: return 14 + front;
-	case 0x12: case 0x18: return 18 + front;
+	case 1: case 2: case 4: case 6: return 10 + k;
+	case 0xc: case 0xd: case 0xe: case 0xf: case 0x10: case 0x11: case 0x17: return 14 + k;
+	case 0x12: case 0x18: e->shock = e->hb = 0.0f; return 18 + k;
+	case 0x13: case 0x14: case 0x15: case 0x16: return 14 + side;
 	default: return 10;
 	}
 }
 
+// 0x4b07d0: takes the hit. True when it makes him flinch.
+static bool edi_damage(Enemy* e, const EnPlayer* p)
+{
+	int a = e->last_atk;
+	if (sprayed(e)) {
+		int lv = spray_level();
+		reduce_hp(e);
+		if (lv == 2 || (e->type == 0 && lv != 0)) {
+			e->hp = 0.0f;
+			return true;
+		}
+		if (lv != 0)
+			e->speed_mul = 0.1f;
+		return false;
+	}
+	e->ival2--;
+	if (e->status == 6)                                    // 0x4a8e70: his second round is not knocked back
+		e->shock = e->hb = 0.0f;
+	else
+		set_hitback(e);
+	if (a == 0x17)
+		e->damage *= 5.0f;
+	else if ((a >= 0x13 && a <= 0x16) || (e->attacking && !(a >= 1 && a <= 6)))
+		e->damage *= 2.0f;
+	if (s_diff == 0) {
+		reduce_hp(e);
+		return true;
+	}
+	bool light = a == 1 || a == 2 || a == 0xc || a == 0xd;
+	if ((e->anim == 6 || (e->anim == 1 && e->mlv == EDI_SHOOT)) && light && s_diff > 1) {
+		// with his gun up: less than half of it, and his endurance stays
+		float en = e->endurance;
+		e->damage *= 0.4f;
+		reduce_hp(e);
+		e->endurance = en;
+		return is_dead(e);
+	}
+	if (e->mlv == EDI_PUNCH && e->slv <= 3 && (light || a == 0xf || a == 0x12)) {
+		if (e->type == 1 && s_diff < 3)
+			e->speed_mul = 0.5f;
+		e->damage *= 0.5f;
+		reduce_hp(e);
+		return is_dead(e);
+	}
+	if (reduce_hp(e) > 0.0f && e->type != 0) {
+		if (e->anim == 9 || a == 0x11 || (a >= 0x13 && a <= 0x18))
+			return true;
+		e->speed_mul = 0.5f;
+		return false;
+	}
+	if (is_dead(e) || (a != 1 && a != 2))
+		return true;
+	// a bullet from behind him does not make him flinch on normal and up
+	if (fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) <= PI * 0.5f)
+		return true;
+	return s_diff < 2;
+}
+
+// +0xc5..+0xc7: the last three places he used; +0xc8 the next of them to go.
+static bool edi_recent(const Enemy* e, int id)
+{
+	for (int j = 0; j < 3; j++)
+		if (((e->ival3 >> (j * 8)) & 0xff) == id)
+			return true;
+	return false;
+}
+static void edi_remember(Enemy* e, int id)                     // 0x4b0670
+{
+	e->cnt = e->cnt >= 2 ? 0 : e->cnt + 1;
+	e->ival3 = (e->ival3 & ~(0xff << (e->cnt * 8))) | id << (e->cnt * 8);
+}
+static void edi_forget(Enemy* e) { e->ival3 = 0xffffff, e->cnt = 0; }
+
+// 0x4b1640: the nearest spot 500 behind a piece of meat, as James sees it, that he can go straight to, 2000 or
+// more from James and not behind one of the last three.
+static bool edi_pick_cover(Enemy* e, const EnPlayer* p)
+{
+	int best = -1;
+	float bd = 1e30f, bx = 0.0f, bz = 0.0f;
+	for (int k = 0; k < EDI_MEAT; k++) {
+		if (edi_recent(e, k + 6))
+			continue;
+		float a = dir_to(p->x, p->z, EDI_COVER_PT[k][0], EDI_COVER_PT[k][1]);
+		float x = EDI_COVER_PT[k][0] + sinf(a) * 500.0f, z = EDI_COVER_PT[k][1] + cosf(a) * 500.0f;
+		float d = path_probe(e, x, z);
+		if (d < 0.0f && hypotf(x - p->x, z - p->z) >= 2000.0f && -d < bd)
+			bd = -d, best = k + 6, bx = x, bz = z;
+	}
+	if (best < 0)
+		return false;
+	e->aux[0] = bx, e->aux[1] = bz;
+	edi_remember(e, best);
+	return true;
+}
+
+static void edi_go(Enemy* e, int mlv) { e->mlv = mlv, e->slv = 0; }
+static void edi_size(Enemy* e, bool wide) { set_size(e, wide ? 250.0f : 200.0f, 850.0f, false); }  // 0x4a5f10
+static void edi_path_start(Enemy* e)                           // 0x4a6f80
+{
+	e->path_angle = e->mark_angle = e->yaw;
+	e->path_try = e->path_flip = 0;
+	e->path_wait = 0.0f;
+}
 static void edi_move(Enemy* e, float speed)
 {
 	e->vx = sinf(e->yaw) * speed;
 	e->vz = cosf(e->yaw) * speed;
 }
-
-// Round two's cover (state 2, 0x4b2270 with the chooser 0x4b1640), taken after a shot once his
-// health is under 30 % (0x4b3010): eleven crates and carcasses in the freezer (0x89294c, ids 6..16). The spot is 500 behind one of them as seen from James, at least
-// 2000 from him and out of his sight, and not one of the last three he used (+0xc5..0xc7). He runs
-// there, waits up to 600 ticks facing James, shoots when he has him in view, and moves on when James
-// comes within 1500 (or closes in to punch within 1000). The PC prefers the spot whose cover is
-// deepest (0x4aa800); the port takes the nearest valid one.
-//
-// With no cover to be had (0x4b1640 returns -1) he runs round the pillars instead (state 3,
-// 0x4b2700): to one of the six at 0x8928c0 that he has not used lately (the port picks the nearest
-// such), where he waits {3, 4, 5, 6} seconds by difficulty facing James, shooting when he has him
-// in view and leaning out sideways (anime 4 / 5, towards James' side past 50 degrees) up to three
-// times when he does not. On beginner and easy he goes back to looking for cover at once. James
-// within 1000 makes him close in to punch.
-static const float EDI_COVER_PT[11][2] = {
-	{ 138900.0f, -97760.6f }, { 140200.0f, -97561.6f }, { 141500.0f, -96916.0f }, { 138900.0f, -98986.6f },
-	{ 141500.0f, -98202.3f }, { 138900.0f, -100236.0f }, { 140200.0f, -99800.4f }, { 141500.0f, -101270.5f },
-	{ 138900.0f, -102965.7f }, { 140200.0f, -102423.5f }, { 141500.0f, -102587.9f },
-};
-
-static const float EDI_PILLAR_PT[6][2] = {
-	{ 142500.0f, -103750.0f }, { 142500.0f, -96250.0f }, { 138250.0f, -103750.0f },
-	{ 138250.0f, -97500.0f }, { 139500.0f, -96250.0f }, { 142500.0f, -97000.0f },
-};
-
-static void edi_pick_pillar(Enemy* e)
+static void edi_turn_path(Enemy* e, float dt)                  // 0x4a6d60 with 0x3d567750
 {
-	int best = -1;
-	float bd = 1e30f;
-	for (int k = 0; k < 6; k++) {
-		bool recent = false;
-		for (int j = 0; j < 3; j++)
-			if (((e->ival4 >> (j * 8)) & 0xff) == k + 1) recent = true;
-		float d = hypotf(EDI_PILLAR_PT[k][0] - e->x, EDI_PILLAR_PT[k][1] - e->z);
-		if (!recent && d < bd) bd = d, best = k;
+	approach_angle(&e->path_angle, e->mark_angle, EDI_TURN * dt * 60.0f);
+	e->yaw = e->path_angle;
+}
+static void edi_quick_turn(Enemy* e, bool left)                // anime 4 and 5: 0x4b1930 turns him 240 degrees a second
+{
+	anim_set(e, left ? 4 : 5);
+}
+static void edi_fire(Enemy* e, const EnPlayer* p)              // 0x4a5fe0, anime 7
+{
+	anim_set(e, 7);
+	new_blow(e);
+	play_at(e, 11048);
+	// the ray (0x544870, attack 58): James or Maria if it reaches them; walls and meat stop it
+	if (p->alive && e->p_dist < 5000.0f && edi_clear(e, p) &&
+	    fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 0.12f) {
+		if (p->maria) maria_hit(e->x, e->z, e->yaw, 5000.0f, 0.12f, 24.0f);
+		else hit_james(p, 58, 24.0f, e);
 	}
-	if (best < 0) best = 0;
-	e->aux[0] = EDI_PILLAR_PT[best][0], e->aux[1] = EDI_PILLAR_PT[best][1];
-	e->ival4 = ((e->ival4 << 8) | (best + 1)) & 0xffffff;
+	e->ival--;
+}
+static void edi_swing(Enemy* e, const EnPlayer* p)             // attack 59, frames 9..11
+{
+	float f = frame_in(e);
+	if (e->anim == 8 && f >= 9.0f && f <= 11.99f)
+		swing_hit(e, p, 59, 15.0f, 550.0f, 0.8f);
 }
 
-static bool edi_pick_cover(Enemy* e, const EnPlayer* p)
+static void edi_approach(Enemy* e, const EnPlayer* p, float dt)          // 0 0x4b2170
 {
-	int best = -1;
-	float bd = 1e30f, bx = 0.0f, bz = 0.0f;
-	for (int k = 0; k < 11; k++) {
-		bool recent = false;
-		for (int j = 0; j < 3; j++)
-			if (((e->ival3 >> (j * 8)) & 0xff) == k + 1) recent = true;
-		if (recent) continue;
-		float px = EDI_COVER_PT[k][0], pz = EDI_COVER_PT[k][1];
-		float dx = px - p->x, dz = pz - p->z, d = hypotf(dx, dz);
-		if (d < 1.0f) continue;
-		float sx = px + dx / d * 500.0f, sz = pz + dz / d * 500.0f;
-		if (hypotf(sx - p->x, sz - p->z) < 2000.0f) continue;
-		if (s_col) {
-			float cx = sx, cz = sz;
-			col_clamp_ray(s_col, p->x, p->z, &cx, &cz, p->y - 500.0f);
-			if (hypotf(cx - sx, cz - sz) < 40.0f) continue;     // James would see him there
+	if (check_damage(e) && edi_damage(e, p)) { edi_go(e, EDI_FLINCH); return; }
+	int s = edi_sense(e, p, e->path_angle), j = edi_james(e, p);
+	if (s == 2 && (!(j & 1) || (j & 3) == 3) && edi_gun()) { edi_go(e, EDI_SHOOT); return; }
+	if (e->p_dist < 1000.0f) { edi_go(e, EDI_PUNCH); return; }
+	if (e->slv == 0) {
+		edi_path_start(e);
+		anim_set(e, 2);
+		e->slv = 1;
+	}
+	face(e, p->x, p->z, EDI_TURN, dt);
+	edi_move(e, edi_speed(e, false));
+}
+
+static void edi_back_off(Enemy* e, const EnPlayer* p, float dt, int ticks)      // 1 0x4b1060
+{
+	float to = dir_to(e->x, e->z, p->x, p->z);
+	if (check_damage(e)) {
+		if (edi_damage(e, p)) { edi_go(e, EDI_FLINCH); return; }
+		if ((e->p_dist > 750.0f && s_diff > 2) || fabsf(wrap(to - e->yaw)) > PI * 0.5f) { edi_go(e, EDI_SHOOT); return; }
+	}
+	if (e->slv == 0) {
+		anim_set(e, 2);
+		edi_path_start(e);
+		set_timer(e, 120);
+		e->slv = 1;
+	} else if (e->slv == 2) {
+		if (!e->anim_end)
+			return;
+		if (edi_probe_dir(e, e->yaw, 500.0f) >= 0.0f) { edi_go(e, EDI_APPROACH); return; }
+		anim_set(e, 2);
+		edi_path_start(e);
+		e->slv = 1;
+		return;
+	}
+	reduce_timer(e, ticks);
+	bool half = e->endurance <= e->endurance_max * 0.5f;
+	if (steer(e, e->x - sinf(to) * 1000.0f, e->z - cosf(to) * 1000.0f) && e->timer < 1) {
+		if (e->p_dist <= 600.0f) {
+			if (combat_grip() != 8) { edi_go(e, EDI_PUNCH); return; }
+		} else {
+			if (!edi_gun() && e->p_dist <= 1500.0f) { edi_go(e, EDI_APPROACH); return; }
+			if (fabsf(wrap(to - e->yaw)) < 1.3962634f) { edi_go(e, EDI_SHOOT); return; }
+			if (half) { edi_go(e, EDI_PUNCH); return; }
+			e->path_dist = 0.0f;
 		}
-		float de = hypotf(sx - e->x, sz - e->z);
-		if (de < bd) bd = de, best = k, bx = sx, bz = sz;
 	}
-	if (best < 0) return false;
-	e->aux[0] = bx, e->aux[1] = bz;
-	e->ival3 = ((e->ival3 << 8) | (best + 1)) & 0xffffff;
-	return true;
+	if (e->path_dist >= 500.0f || half) {
+		edi_turn_path(e, dt);
+		edi_move(e, edi_speed(e, false));
+		return;
+	}
+	float r = edi_probe_dir(e, e->yaw - PI * 0.5f, 400.0f), l = edi_probe_dir(e, e->yaw + PI * 0.5f, 400.0f);
+	edi_quick_turn(e, !(r >= 0.0f ? l >= 0.0f && l <= r : r <= l));
+	e->slv = 2;
 }
 
-static void edi_update(Enemy* e, const EnPlayer* p, float dt)
+static void edi_cover(Enemy* e, const EnPlayer* p, float dt, int ticks)         // 2 0x4b2270
 {
-	static const s8 stamina[5] = { 7, 15, 30, 30, 30 };    // 0x4b0d50: shots between rests
-	e->p_dist = hypotf(p->x - e->x, p->z - e->z);
-	int ticks = (int)(dt * 60.0f + 0.5f);
-	e->vx = e->vz = 0.0f;
-	if ((e->mlv < EDI_FLINCH || e->mlv >= EDI_COVER) && check_damage(e)) {
-		// 0x4b07d0: a spent endurance makes him flinch; the health running out ends the round
-		e->attacking = false;
-		float en = reduce_hp(e);
-		if (is_dead(e) || en <= 0.0f) { go_raw(e, EDI_FLINCH); }
+	if (check_damage(e) && edi_damage(e, p)) { edi_go(e, EDI_FLINCH); return; }
+	switch (e->slv) {
+	case 0:
+		anim_set(e, 3);
+		if (!edi_pick_cover(e, p)) { edi_go(e, EDI_PILLAR); return; }
+		set_timer(e, 60);
+		e->slv = 1;
+		// fall through
+	case 1: {
+		if (e->p_dist < 1000.0f) { edi_go(e, EDI_PUNCH); return; }
+		if (hypotf(e->aux[0] - e->x, e->aux[1] - e->z) < 150.0f) { e->slv = 3; return; }
+		steer(e, e->aux[0], e->aux[1]);
+		float d = wrap(e->mark_angle - e->yaw);
+		if (reduce_timer(e, ticks) < 1 && fabsf(d) > 0.87266463f) {
+			edi_quick_turn(e, d > 0.0f);
+			e->attacking = true;
+			e->slv = 2;
+			return;
+		}
+		edi_turn_path(e, dt);
+		edi_move(e, edi_speed(e, true));
+		return;
 	}
-	float f0 = e->frame;
-	switch (e->mlv) {
-	case EDI_CHASE: {
-		int s = edi_sense(e, p);
-		bool far = e->p_dist > 2500.0f;
-		if (e->slv == 0 || (far && e->anim != 3) || (!far && e->anim != 2)) {
-			anim_set(e, far ? 3 : 2);
-			e->path_angle = e->yaw;
+	case 2:
+		e->rate = e->speed_mul;
+		if (e->anim_end) {
+			e->attacking = false;
+			anim_set(e, 3);
+			edi_path_start(e);
+			set_timer(e, 60);
 			e->slv = 1;
 		}
-		walk_to(e, p->x, p->z, edi_turn(), dt);
-		// round two keeps his distance: he backs off when James comes within 1000
-		float speed = edi_speed(far);
-		if (e->type == 1 && e->p_dist < 1000.0f && s != 3) speed = -speed * 0.6f;
-		edi_move(e, speed);
-		if (e->timer > 0) e->timer = e->timer > ticks ? e->timer - ticks : 0;
-		if (s == 3 && e->timer == 0) { go_raw(e, EDI_PUNCH); break; }
-		if (s == 2 && e->timer == 0 && (e->p_dist > 1000.0f || e->type == 0)) { go_raw(e, EDI_SHOOT); break; }
-		break;
+		return;
+	case 4:
+		e->rate = e->speed_mul;
+		if (!e->anim_end)
+			return;
+		// fall through
+	case 3:
+		if (e->slv == 3)
+			edi_rest(e);
+		if (e->ival > 0) {
+			anim_set(e, 1);
+			set_timer(e, 600);
+			e->slv = 5;
+		} else {
+			anim_set(e, 9);
+			e->slv = 4;
+		}
+		return;
 	}
-	case EDI_PILLAR: {
-		int s = edi_sense(e, p);
-		if (e->p_dist < 1000.0f) { go_raw(e, EDI_CHASE); break; }     // closes in to punch
-		if (e->slv == 0) { anim_set(e, 3); e->path_angle = e->yaw; e->slv = 1; }
-		if (e->slv == 1) {
-			walk_to(e, e->aux[0], e->aux[1], edi_turn() * 2.0f, dt);
-			edi_move(e, edi_speed(true));
-			if (hypotf(e->aux[0] - e->x, e->aux[1] - e->z) < 150.0f) {
-				anim_set(e, 0);
-				e->aux[2] = (float)(s_diff + 3);
-				e->aux[3] = 0.0f;
-				e->amb_n = 0;
-				e->slv = s_diff < 2 ? 4 : 2;
-			}
-		} else if (e->slv == 2 || e->slv == 3) {
-			// waiting at the pillar; slv 3 while a lean out plays
-			if (e->slv == 3) {
-				// anime 4 steps to his left, 5 to his right
-				float side = (e->anim == 4 ? -1.0f : 1.0f) * edi_speed(false) * 0.6f;
-				e->vx = cosf(e->yaw) * side, e->vz = -sinf(e->yaw) * side;
-				if (e->anim_end) { anim_set(e, 0); e->slv = 2; }
+	// behind it, up to ten seconds
+	e->rate = e->speed_mul;
+	float to = dir_to(e->x, e->z, p->x, p->z);
+	if (s_diff > 2 && combat_grip() == 3 && fabsf(wrap(to - p->yaw)) > 2.6179938f) { edi_go(e, EDI_PUNCH); return; }
+	bool move = reduce_timer(e, ticks) < 1;
+	int none = EDI_PATROL;
+	if (!move) {
+		switch (edi_sense(e, p, e->yaw)) {
+		case 0:
+			if (e->p_dist < 1500.0f) {
+				move = true, none = EDI_PILLAR;
 				break;
 			}
-			face(e, p->x, p->z, edi_turn(), dt);
-			e->aux[2] -= dt;
-			e->aux[3] += dt;
-			if (e->timer > 0) e->timer = e->timer > ticks ? e->timer - ticks : 0;
-			if (s == 2 && e->timer == 0) { go_raw(e, EDI_SHOOT); break; }
-			if (!line_of_sight(e, p) && e->amb_n < 3 && e->aux[3] > 1.0f) {
-				float a = wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw);
-				if (fabsf(a) > 0.8727f) {
-					anim_set(e, a > 0.0f ? 4 : 5);
-					e->amb_n++;
-					e->aux[3] = 0.0f;
-					e->slv = 3;
-					break;
+			if ((edi_james(e, p) & 3) == 3 && path_probe(e, p->x, p->z) < 0.0f) { e->slv = 0; return; }
+			{
+				int k = ((e->ival3 >> (e->cnt * 8)) & 0xff) - 6;
+				if (k >= 0 && k < EDI_MEAT) {
+					float cx = EDI_COVER_PT[k][0], cz = EDI_COVER_PT[k][1];
+					if (fabsf(wrap(dir_to(cx, cz, e->x, e->z) - dir_to(cx, cz, p->x, p->z))) < 2.0943952f)
+						e->slv = 0;     // James has come round it
 				}
 			}
-			if (e->aux[2] <= 0.0f) e->slv = 4;
-		} else {
-			// done here: cover if there is some, else the next pillar
-			if (edi_pick_cover(e, p)) go_raw(e, EDI_COVER);
-			else { edi_pick_pillar(e); e->slv = 0; }
+			return;
+		case 1: face(e, p->x, p->z, EDI_TURN, dt); return;
+		case 2: edi_go(e, EDI_SHOOT); return;
+		case 3: edi_go(e, EDI_PUNCH); return;
 		}
-		break;
 	}
-	case EDI_COVER: {
-		int s = edi_sense(e, p);
-		if (e->p_dist < 1000.0f) { go_raw(e, EDI_CHASE); break; }     // closes in to punch
-		if (e->slv == 0) { anim_set(e, 3); e->path_angle = e->yaw; e->slv = 1; }
-		if (e->slv == 1) {
-			walk_to(e, e->aux[0], e->aux[1], edi_turn() * 2.0f, dt);
-			edi_move(e, edi_speed(true));
-			if (hypotf(e->aux[0] - e->x, e->aux[1] - e->z) < 150.0f) {
-				anim_set(e, 0);
-				e->aux[2] = 10.0f;      // 600 ticks
-				e->slv = 2;
-			}
-		} else {
-			face(e, p->x, p->z, edi_turn(), dt);
-			e->aux[2] -= dt;
-			if (s == 2 && e->timer == 0) { go_raw(e, EDI_SHOOT); break; }
-			if (e->timer > 0) e->timer = e->timer > ticks ? e->timer - ticks : 0;
-			if (e->aux[2] <= 0.0f || e->p_dist < 1500.0f) {
-				if (edi_pick_cover(e, p)) { anim_set(e, 3); e->slv = 1; }
-				else { edi_pick_pillar(e); go_raw(e, EDI_PILLAR); }
-			}
-		}
-		break;
-	}
-	case EDI_SHOOT:
-		face(e, p->x, p->z, edi_turn(), dt);
-		if (e->slv == 0) { anim_set(e, 6); e->slv = 1; }
-		else if (e->slv == 1 && e->anim_end) {
-			anim_set(e, 7);
-			e->attacking = true;
-			new_blow(e);
-			play_at(e, 11048);          // the shot
-			// the ray (0x544870): James or Maria if it reaches them, walls stop it
-			if (p->alive && line_of_sight(e, p) && e->p_dist < 5000.0f &&
-			    fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 0.12f) {
-				if (p->maria) maria_hit(e->x, e->z, e->yaw, 5000.0f, 0.12f, 24.0f);
-				else hit_james(p, 58, 24.0f, e);
-			}
-			e->ival--;
-			e->slv = 2;
-		} else if (e->slv == 2 && e->anim_end) {
-			e->attacking = false;
-			if (e->ival <= 0) {          // out of rounds: a breather while he reloads
-				e->ival = 6;
-				set_timer(e, stamina[s_diff] * 20);
-			} else {
-				set_timer(e, 30);
-			}
-			// 0x4b3010 case 3: in round two, once his health is under 30 % he goes for cover
-			// (state 2) after a shot, or round the pillars when there is none; above it he keeps
-			// coming (state 4)
-			if (e->type == 1 && hp_rate(e) < 30.0f && e->p_dist > 1000.0f) {
-				if (edi_pick_cover(e, p)) go_raw(e, EDI_COVER);
-				else { edi_pick_pillar(e); go_raw(e, EDI_PILLAR); }
-			} else {
-				go_raw(e, EDI_CHASE);
-			}
-		}
-		break;
-	case EDI_PUNCH:
-		if (e->slv == 2) {             // side-stepping away
-			edi_move(e, -edi_speed(false));
-			if (e->anim_end) { set_timer(e, 120); go_raw(e, EDI_CHASE); }
-			break;
-		}
-		face(e, p->x, p->z, edi_turn(), dt);
-		if (e->slv == 0) {
-			anim_set(e, 8);
-			e->attacking = true;
-			new_blow(e);
-			e->slv = 1;
-		}
-		{
-			float f = frame_in(e);
-			if (f >= 9.0f && f <= 11.99f) swing_hit(e, p, 59, 15.0f, 250.0f + 300.0f, 0.8f);
-		}
-		if (e->anim_end) {
-			// 0x4b3660: a couple of punches ({2, 10} by difficulty, 0x4b0da0), then he side-steps
-			// away and keeps his distance for a while
-			e->attacking = false;
-			e->amb_n++;
-			if (e->amb_n >= (s_diff < 2 ? 2 : 3)) {
-				e->amb_n = 0;
-				anim_set(e, rnd() < 0.5f ? 4 : 5);
-				e->slv = 2;
-			} else {
-				go_raw(e, EDI_CHASE);
-			}
-		}
-		break;
-	case EDI_FLINCH:
-		if (e->slv == 0) {
-			anim_set(e, edi_flinch_anim(e));
-			if (e->endurance <= 0.0f) e->endurance = e->endurance_max;
-			e->slv = 1;
-		}
-		if (check_damage(e)) reduce_hp(e);
-		if (!e->anim_end) break;
-		if (is_dead(e)) {
-			if (e->type == 0) go_raw(e, EDI_FLEE);
-			else {
-				float pos[3] = { e->x, e->y, e->z };
-				sfx_play_at(18207, 1.0f, pos);   // 0x471f
-				anim_set(e, 9);
-				go_raw(e, EDI_DEATH);
-			}
-		} else {
-			go_raw(e, EDI_CHASE);
-		}
-		break;
-	case EDI_FLEE:
-		// 0x4b3d90: runs for the door; within 500 of it, facing it, flag 373 ends round one
-		reset_damage(e);
-		if (e->slv == 0) { anim_set(e, 3); e->path_angle = e->yaw; e->slv = 1; }
-		walk_to(e, 100000.0f, -99100.0f, edi_turn(), dt);
-		edi_move(e, 1400.0f);
-		if (hypotf(100000.0f - e->x, -99100.0f - e->z) < 500.0f) ev_flag_set(373, true);
-		break;
-	case EDI_DEATH:
-		reset_damage(e);
-		if (e->slv == 0) { set_timer(e, 90); e->rate = 0.25f; e->dead_flag = true; e->slv = 1; }
-		if (reduce_timer(e, ticks) <= 0) ev_flag_set(374, true);
-		break;
-	}
-	if (e->rate == 0.0f) e->rate = 1.0f;
-	float adv = anim_step(e, dt);
-	move_exec(e, adv, dt);
-	if (e->anim == 2 || e->anim == 3) {
-		// footsteps 0x4718 on frames 7 and 19 of the walk, 3 and 15 of the run
-		const ScuAnim* t = &EDI_ANIM[e->anim];
-		float a = f0 - t->start, b = e->frame - t->start, s1 = e->anim == 2 ? 7.0f : 3.0f;
-		if (b < a) b += 24.0f;
-		if ((a < s1 && b >= s1) || (a < s1 + 12.0f && b >= s1 + 12.0f)) play_at(e, 18200);
+	if (move) {
+		if (!edi_pick_cover(e, p)) { edi_go(e, none); return; }
+		anim_set(e, 3);
+		set_timer(e, 60);
+		e->slv = 1;
 	}
 }
 
-// 0x4b0ed0: round one {100, 1800, 2500, 4000} health, round two {1000, 4000, 5000, 10000};
-// endurance {200, 300, 350, 500}; no spread.
+static void edi_pillars(Enemy* e, const EnPlayer* p, float dt, int ticks)       // 3 0x4b2700
+{
+	if (check_damage(e) && edi_damage(e, p)) { edi_size(e, false); edi_go(e, EDI_FLINCH); return; }
+	float d = wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw);
+	switch (e->slv) {
+	case 1:
+		e->rate = e->speed_mul;
+		if (!e->anim_end)
+			return;
+		e->attacking = false;
+		// fall through
+	case 0:
+		if (e->slv == 0 && fabsf(d) < PI * 0.5f) {             // round, away from James
+			edi_quick_turn(e, d < 0.0f);
+			e->attacking = true;
+			e->slv = 1;
+			return;
+		}
+		anim_set(e, 3);
+		edi_path_start(e);
+		set_timer(e, 60);
+		e->slv = 2;
+		return;
+	case 2: {
+		for (int k = 0; k < 6; k++)
+			if (hypotf(EDI_PILLAR_PT[k][0] - e->x, EDI_PILLAR_PT[k][1] - e->z) < 150.0f) {
+				if (edi_recent(e, k))
+					break;
+				edi_remember(e, k);
+				edi_rest(e);
+				if (e->ival <= 0)
+					anim_set(e, 9);
+				e->slv = e->ival <= 0 ? 3 : 4;
+				return;
+			}
+		if (steer(e, e->x + sinf(e->yaw) * 1000.0f, e->z + cosf(e->yaw) * 1000.0f)) {
+			e->timer += ticks;
+			if (e->timer > 10 && e->path_dist < 500.0f) {
+				edi_quick_turn(e, fabsf(wrap(e->yaw)) >= PI * 0.5f);
+				e->slv = 1;
+				return;
+			}
+			e->path_wait = 0.0f;
+		}
+		if (e->p_dist >= 1000.0f)
+			set_timer(e, 60);
+		else if (reduce_timer(e, ticks) < 1) { edi_go(e, EDI_PUNCH); return; }
+		edi_turn_path(e, dt);
+		edi_move(e, edi_speed(e, true));
+		if (edi_sense(e, p, e->yaw) > 1)
+			edi_go(e, EDI_PUNCH);
+		return;
+	}
+	case 3:
+		e->rate = e->speed_mul;
+		if (e->anim_end)
+			e->slv = 4;
+		return;
+	case 4:
+		if (s_diff < 2) { edi_go(e, EDI_COVER); return; }
+		edi_quick_turn(e, d > 0.0f);
+		e->rate = e->speed_mul;
+		e->ival4 = 0;
+		e->slv = 5;
+		return;
+	case 5:
+		e->rate = e->speed_mul;
+		if (!e->anim_end)
+			return;
+		if ((edi_james(e, p) & 7) == 3) { e->slv = 0; return; }        // James aims at him
+		if (++e->ival4 < 3 && fabsf(d) > 0.87266463f) {
+			edi_quick_turn(e, d > 0.0f);
+			return;
+		}
+		anim_set(e, 6);
+		edi_size(e, true);
+		edi_path_start(e);
+		set_timer(e, (s_diff + 3) * 60);
+		e->slv = 6;
+		return;
+	}
+	edi_aim_rate(e);
+	int s = edi_sense(e, p, e->yaw);
+	if (s == 3) { edi_size(e, false); edi_go(e, EDI_PUNCH); return; }
+	if (reduce_timer(e, ticks) > 0 && e->p_dist >= 1500.0f) {
+		if (e->anim_end && (s > 1 || (edi_james(e, p) & 3) == 3)) { edi_go(e, EDI_SHOOT); return; }
+		face(e, p->x, p->z, edi_aim_turn(), dt);
+		return;
+	}
+	e->ival2 = edi_stamina();
+	edi_size(e, false);
+	edi_go(e, s > 0 ? EDI_PUNCH : EDI_PATROL);
+}
+
+static void edi_patrol(Enemy* e, const EnPlayer* p, float dt, int ticks)        // 4 0x4b2d90
+{
+	if (check_damage(e)) {
+		if (edi_damage(e, p)) { edi_go(e, EDI_FLINCH); return; }
+		if (e->p_dist > 750.0f && s_diff > 1 &&
+		    fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) > PI * 0.5f) { edi_go(e, EDI_SHOOT); return; }
+	}
+	if (e->slv == 0) {
+		anim_set(e, 2);
+		edi_path_start(e);
+		set_timer(e, 600);
+		edi_forget(e);
+		e->aux[2] = e->aux[3] = e->aux3 = 0.0f;
+		e->amb_n = 0;
+		e->slv = 1;
+	}
+	int s = edi_sense(e, p, e->yaw);
+	if (s == 3 || (s == 1 && e->amb_n < edi_punches())) { edi_go(e, EDI_PUNCH); return; }
+	if (s == 2 || chance(0.001f, dt)) { edi_go(e, EDI_SHOOT); return; }
+	if (e->p_dist < 1500.0f && e->timer < 450) { edi_go(e, EDI_PUNCH); return; }
+	// straight on with a weave (+0xb8, its speed +0xbc), round what stands in the way
+	float a = e->yaw + e->aux[2];
+	if (steer(e, e->x + sinf(a) * 1000.0f, e->z + cosf(a) * 1000.0f)) {
+		e->path_wait = 0.0f;
+		e->aux[2] = e->aux[3] = 0.0f;
+	} else {
+		for (e->aux3 += pc_frames(dt); e->aux3 >= 1.0f; e->aux3 -= 1.0f) {
+			e->aux[3] = (rnd_signed(-0.017453292f, 0.02f) + e->aux[3] - e->aux[2] * 0.001f) * 0.9f;
+			e->aux[2] += e->aux[3];
+		}
+	}
+	edi_turn_path(e, dt);
+	edi_move(e, 1000.0f);
+	if (reduce_timer(e, ticks) < 1)
+		edi_go(e, EDI_PUNCH);
+}
+
+static void edi_shoot(Enemy* e, const EnPlayer* p, float dt, int ticks)         // 5 0x4b3010
+{
+	if (check_damage(e) && edi_damage(e, p)) { edi_size(e, false); edi_go(e, EDI_FLINCH); return; }
+	float d = wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw);
+	int s;
+	switch (e->slv) {
+	case 0:
+		if (e->ival <= 0) { anim_set(e, 9); e->slv = 5; return; }      // reloads
+		if (!edi_in_picture(e)) { anim_set(e, 1); set_timer(e, 150); e->slv = 6; return; }
+		if (fabsf(d) > PI * 0.5f && e->type == 1 && e->amb_n < edi_punches()) { edi_go(e, EDI_PATROL); return; }
+		e->slv = 1;
+		// fall through
+	case 1:
+		if (fabsf(d) > PI * 0.5f) { edi_quick_turn(e, d > 0.0f); e->slv = 7; return; }
+		edi_rest(e);
+		anim_set(e, 6);
+		edi_size(e, true);
+		edi_path_start(e);
+		e->attacking = true;
+		e->slv = 2;
+		return;
+	case 2:
+		edi_aim_rate(e);
+		if (e->hp == e->hp_max && s_diff < 3)
+			e->rate /= 3.0f;                       // slow to it while he is unhurt
+		face(e, p->x, p->z, edi_aim_turn(), dt);
+		s = edi_sense(e, p, e->yaw);
+		if (s != 2 && e->type != 0 && !edi_clear(e, p)) {
+			e->attacking = false;
+			edi_size(e, false);
+			edi_go(e, e->amb_n > 2 ? EDI_PATROL : EDI_PUNCH);
+			return;
+		}
+		if (e->anim_end) {
+			edi_size(e, false);
+			edi_fire(e, p);
+			e->amb_n = 0;
+			e->slv = 3;
+		}
+		return;
+	case 3:
+		e->rate = e->speed_mul;
+		if (!e->anim_end)
+			return;
+		edi_rest(e);
+		e->attacking = false;
+		if (e->type == 0) { edi_go(e, EDI_APPROACH); return; }
+		if (e->ival2 > 0 && e->ival > 0 && edi_in_picture(e) && edi_sense(e, p, e->yaw) > 1 && !(edi_james(e, p) & 1)) {
+			anim_set(e, 6);
+			edi_size(e, true);
+			e->attacking = true;
+			set_timer(e, 300);
+			e->slv = 4;
+			return;
+		}
+		edi_go(e, hp_rate(e) >= 30.0f ? EDI_PATROL : EDI_COVER);
+		return;
+	case 4:                                                // the gun stays up
+		edi_aim_rate(e);
+		face(e, p->x, p->z, edi_aim_turn(), dt);
+		reduce_timer(e, ticks);
+		s = edi_sense(e, p, e->yaw);
+		if (e->anim_end) {
+			if (e->timer < 1 || edi_gun() || s == 3) {
+				edi_size(e, false);
+				if (!edi_in_picture(e)) { edi_go(e, EDI_PUNCH); return; }
+				edi_fire(e, p);
+				e->amb_n = 0;
+				e->slv = 3;
+			}
+		} else if (s == 0 || s == 3) {
+			edi_size(e, false);
+			e->attacking = false;
+			edi_go(e, s == 3 ? EDI_PUNCH : hp_rate(e) >= 30.0f ? EDI_PATROL : EDI_COVER);
+		}
+		return;
+	case 5: case 7:
+		e->rate = e->speed_mul;
+		if (e->anim_end)
+			e->slv = 1;
+		return;
+	}
+	// out of the picture: he waits for the camera to find him
+	face(e, p->x, p->z, EDI_TURN, dt);
+	s = edi_sense(e, p, e->yaw);
+	if (s == 3) { edi_go(e, EDI_PUNCH); return; }
+	if (s != 2) {
+		if (!edi_in_picture(e)) {
+			if (reduce_timer(e, ticks) < 1)
+				e->slv = 1;
+			return;
+		}
+		if (e->type != 0) { edi_go(e, EDI_PATROL); return; }
+	}
+	e->slv = 1;
+}
+
+static void edi_punch(Enemy* e, const EnPlayer* p, float dt, int ticks)         // 6 0x4b3660
+{
+	if (check_damage(e)) {
+		if (edi_damage(e, p)) { edi_size(e, false); edi_go(e, EDI_FLINCH); return; }
+		if (e->slv != 3 && e->slv != 4 && e->p_dist > 750.0f && edi_gun()) { edi_size(e, false); edi_go(e, EDI_SHOOT); return; }
+	}
+	float d = wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw);
+	switch (e->slv) {
+	case 0:
+		if (e->amb_n >= edi_punches()) { edi_go(e, EDI_SHOOT); return; }
+		if (edi_sense(e, p, e->yaw) == 3) {
+			anim_set(e, 8);
+			new_blow(e);
+			e->slv = 3;
+			return;
+		}
+		edi_path_start(e);
+		set_timer(e, 300);
+		// he runs in, but walks up to the great knife
+		e->slv = combat_grip() == 8 ? 2 : 1;
+		anim_set(e, e->slv == 1 ? 3 : 2);
+		return;
+	case 1: case 2:
+		if (edi_sense(e, p, e->yaw) == 3) {
+			if (combat_grip() == 8 && s_diff * 0.2f < rnd()) { edi_go(e, EDI_BACK); return; }
+			anim_set(e, 8);
+			edi_size(e, true);
+			new_blow(e);
+			e->attacking = true;
+			e->slv = 3;
+		} else {
+			steer(e, p->x, p->z);
+			edi_turn_path(e, dt);
+			edi_move(e, edi_speed(e, e->slv == 1));
+		}
+		if (reduce_timer(e, ticks) < 1) { edi_go(e, e->type == 0 ? EDI_BACK : EDI_SHOOT); return; }
+		if (fabsf(d) > PI * 0.5f && e->timer < 180)
+			edi_go(e, EDI_SHOOT);
+		return;
+	case 3:
+		e->rate = e->speed_mul;
+		face(e, p->x, p->z, EDI_TURN, dt);
+		edi_swing(e, p);
+		if (!e->anim_end)
+			return;
+		edi_size(e, false);
+		e->amb_n++;
+		edi_rest(e);
+		e->attacking = false;
+		if (e->ival <= 0) {
+			anim_set(e, 9);
+			e->attacking = true;
+			e->slv = 4;
+		} else if (e->type == 0) {
+			edi_go(e, EDI_BACK);
+		} else if (e->ival2 > 0) {
+			e->slv = 5;
+		} else {
+			edi_go(e, EDI_PILLAR);
+		}
+		return;
+	case 4:
+		e->rate = e->speed_mul;
+		if (!e->anim_end)
+			return;
+		e->attacking = false;
+		if (e->type == 0) { edi_go(e, EDI_BACK); return; }
+		if (e->ival2 < 1) { edi_go(e, EDI_PILLAR); return; }
+		e->slv = 5;
+		if (edi_sense(e, p, e->yaw) > 1)
+			edi_go(e, EDI_SHOOT);
+		return;
+	case 5: {                                              // away to the freer side
+		float l = edi_probe_dir(e, e->yaw + 0.87266463f, 1000.0f), r = edi_probe_dir(e, e->yaw - 0.87266463f, 1000.0f);
+		edi_quick_turn(e, l < 0.0f && r < 0.0f ? d < 0.0f : l < 0.0f ? true : r < 0.0f ? false : l >= r);
+		e->rate = e->speed_mul;
+		e->attacking = true;
+		e->slv = 6;
+		return;
+	}
+	case 6:
+		e->rate = e->speed_mul;
+		if (e->anim_end) {
+			e->attacking = false;
+			edi_path_start(e);
+			anim_set(e, 3);
+			set_timer(e, 300);
+			e->slv = 7;
+		}
+		return;
+	}
+	steer(e, e->x + sinf(e->yaw) * 1000.0f, e->z + cosf(e->yaw) * 1000.0f);
+	edi_turn_path(e, dt);
+	edi_move(e, edi_speed(e, true));
+	if (hp_rate(e) >= 30.0f)
+		edi_go(e, EDI_SHOOT);
+	else if (e->p_dist > 1500.0f)
+		edi_go(e, EDI_COVER);
+	else if (reduce_timer(e, ticks) < 1)
+		edi_go(e, EDI_PILLAR);
+}
+
+static void edi_flinch(Enemy* e)                                               // 7 0x4b1480
+{
+	if (e->slv == 0) {
+		if (e->type == 0 && sprayed(e) && spray_level() != 0) { edi_go(e, EDI_FLEE); return; }
+		anim_set(e, edi_flinch_anim(e));
+		if (e->endurance <= 0.0f)
+			e->endurance = e->endurance_max;
+		e->attacking = false;
+		e->speed_mul = 1.0f;
+		e->slv = 1;
+		return;
+	}
+	if (check_damage(e))
+		reduce_hp(e);
+	if (e->type == 1 && is_dead(e)) {
+		play_at(e, 18207);                             // 0x471f
+		edi_go(e, EDI_DEATH);
+		return;
+	}
+	if (!e->anim_end)
+		return;
+	int g = combat_grip();
+	if (e->type == 0) {
+		if (is_dead(e)) edi_go(e, EDI_FLEE);
+		else if ((g == 5 || g == 2) && s_diff > 1) edi_go(e, EDI_SHOOT);
+		else if ((g == 6 || g == 1) && s_diff > 1) edi_go(e, EDI_PUNCH);
+		else edi_go(e, EDI_BACK);
+	} else if (e->ival2 < 1) {
+		edi_go(e, EDI_COVER);
+	} else {
+		edi_go(e, e->p_dist < 1500.0f && !(g == 6 && s_diff > 1) ? EDI_PUNCH : EDI_SHOOT);
+	}
+}
+
+static void edi_flee(Enemy* e, const EnPlayer* p, float dt, int ticks)          // 8 0x4b3d90
+{
+	reset_damage(e);
+	switch (e->slv) {
+	case 0:
+		anim_set(e, 3);
+		edi_path_start(e);
+		set_timer(e, 60);
+		e->slv = 1;
+		return;
+	case 1: {
+		bool strike = reduce_timer(e, ticks) < 1 && edi_sense(e, p, e->yaw) == 3;
+		e->mark_angle = dir_to(e->x, e->z, EDI_DOOR[0], EDI_DOOR[1]);
+		if (!strike && hypotf(EDI_DOOR[0] - p->x, EDI_DOOR[1] - p->z) < 350.0f)      // James stands in the door
+			strike = e->p_dist < 550.0f && s_diff > 1;
+		else if (!strike && hypotf(EDI_DOOR[0] - e->x, EDI_DOOR[1] - e->z) < 500.0f &&
+		         fabsf(wrap(e->mark_angle - e->yaw)) < PI * 0.5f)
+			ev_flag_set(373, true);
+		if (strike) {
+			anim_set(e, 8);
+			new_blow(e);
+			e->slv = 2;
+			return;
+		}
+		edi_turn_path(e, dt);
+		edi_move(e, 1400.0f);
+		return;
+	}
+	case 2:
+		e->rate = e->speed_mul;
+		face(e, p->x, p->z, EDI_TURN, dt);
+		edi_swing(e, p);
+		if (!e->anim_end)
+			return;
+		switch (edi_sense(e, p, e->yaw)) {
+		case 3: e->slv = 0; return;
+		case 2:
+			anim_set(e, e->ival <= 0 ? 9 : 6);
+			e->slv = e->ival <= 0 ? 3 : 4;
+			return;
+		}
+		break;
+	case 4:
+		edi_aim_rate(e);
+		face(e, p->x, p->z, edi_aim_turn(), dt);
+		if (e->anim_end) {
+			set_timer(e, 60);
+			e->slv = 5;
+		}
+		return;
+	case 5:
+		if (path_probe(e, EDI_DOOR[0], EDI_DOOR[1]) < 0.0f)
+			break;
+		if (reduce_timer(e, ticks) < 1) {
+			edi_fire(e, p);
+			e->slv = 6;
+		}
+		return;
+	case 3: case 6:
+		if (e->slv == 6)
+			e->rate = e->speed_mul;
+		if (!e->anim_end)
+			return;
+		break;
+	}
+	anim_set(e, 3);
+	e->slv = 1;
+}
+
+static void edi_death(Enemy* e, int ticks)                                     // 9 0x4b0590
+{
+	reset_damage(e);
+	if (e->slv == 0) {
+		e->rate = 0.125f;                              // the flinch goes on at an eighth
+		set_timer(e, 90);
+		e->dead_flag = true;
+		e->slv = 1;
+	}
+	if (reduce_timer(e, ticks) <= 0)
+		ev_flag_set(374, true);
+}
+
+// 0x4b1930: what goes with the frames of his motions: steps, the quick turns, the rounds he puts in, and how far
+// a blow throws him (local z, units a second: from .. to of the strong part, before it and up to `last` the other).
+static void edi_frames(Enemy* e, int was_anim, float was, float dt)
+{
+	static const struct { s8 from, to, last; float in, out; } SHOVE[12] = {
+		{ 3, 6, 3, -2250, -1000 }, { 3, 6, 9, 1750, 1250 }, { 0, -1, 7, 0, -750 }, { 0, -1, 7, 0, 750 },
+		{ 3, 6, 3, -4000, -1250 }, { 2, 5, 9, 2250, 1000 }, { 0, -1, 7, 0, -1250 }, { 0, -1, 7, 0, 1250 },
+		{ 2, 6, 9, -2250, -1000 }, { 3, 6, 11, 2250, 1250 }, { 0, -1, 7, 0, -1250 }, { 0, -1, 7, 0, 750 },
+	};
+	if (e->anim != was_anim || e->anim_end)
+		return;
+	float f = frame_in(e);
+	was -= EDI_ANIM[e->anim].start;
+#define PASSED(n) (was < (n) ? f >= (n) || f < was : f < was && f >= (n))
+	if (e->anim == 2 || e->anim == 3) {
+		float a = e->anim == 2 ? 7.0f : 8.0f, b = e->anim == 2 ? 19.0f : 20.0f;
+		if (PASSED(a) || PASSED(b))
+			play_at(e, 18200);                     // 0x4718
+	} else if (e->anim == 4 || e->anim == 5) {
+		if (f >= 7.0f)
+			e->yaw = wrap(e->yaw + (e->anim == 4 ? 4.1887902f : -4.1887902f) * dt);
+		if (f >= 16.0f) {                          // by his feet (0x4a7970), measured from lll_edi.anm
+			float side = (e->anim == 4 ? -7.5f : 5.5f) * (20.0f - f) * 30.0f * e->rate;
+			e->vx = cosf(e->yaw) * side, e->vz = -sinf(e->yaw) * side;
+		}
+	} else if (e->anim == 9) {
+		for (int n = 21; n <= 51; n += 6)
+			if (PASSED(n) && e->ival < 6) {
+				float pos[3] = { e->x, e->y, e->z };
+				e->ival++;
+				sfx_play_at(18202, 0.5f, pos);     // 0x471a
+			}
+	} else if (e->anim >= 10 && e->anim < 22) {
+		int k = e->anim - 10;
+		float v = f >= SHOVE[k].from && f <= SHOVE[k].to ? SHOVE[k].in : f <= SHOVE[k].last ? SHOVE[k].out : 0.0f;
+		edi_move(e, v * e->rate);
+	}
+#undef PASSED
+}
+
+static void edi_update(Enemy* e, const EnPlayer* p, float dt)                  // 0x4b4100
+{
+	static const float back[5] = { 10, 50, 70, 100, 150 };    // 0x4b0b30: endurance a second
+	int ticks = ticks60(dt), was = e->mlv, was_anim = e->anim;
+	float f0 = e->frame;
+	e->p_dist = hypotf(p->x - e->x, p->z - e->z);
+	e->vx = e->vz = 0.0f;
+	switch (e->mlv) {
+	case EDI_APPROACH: edi_approach(e, p, dt); break;
+	case EDI_BACK: edi_back_off(e, p, dt, ticks); break;
+	case EDI_COVER: edi_cover(e, p, dt, ticks); break;
+	case EDI_PILLAR: edi_pillars(e, p, dt, ticks); break;
+	case EDI_PATROL: edi_patrol(e, p, dt, ticks); break;
+	case EDI_SHOOT: edi_shoot(e, p, dt, ticks); break;
+	case EDI_PUNCH: edi_punch(e, p, dt, ticks); break;
+	case EDI_FLINCH: edi_flinch(e); break;
+	case EDI_FLEE: edi_flee(e, p, dt, ticks); break;
+	case EDI_DEATH: edi_death(e, ticks); break;
+	}
+	if (was != EDI_FLINCH && was != EDI_DEATH && e->mlv != EDI_FLINCH) {
+		float en = e->endurance + back[s_diff] * dt;
+		en = en > e->endurance_max ? e->endurance_max : en;
+		e->endurance = en > e->hp ? e->hp : en;
+	}
+	e->speed_mul += dt * 0.5f;                             // +0xc0, from what a hit left of it
+	if (e->speed_mul > 1.0f)
+		e->speed_mul = 1.0f;
+	float adv = anim_step(e, dt);
+	edi_frames(e, was_anim, f0, dt);
+	move_exec(e, adv, dt);
+}
+
+// 0x4b0ed0: health and endurance by round and difficulty, no spread.
 static void edi_init(Enemy* e, int status)
 {
 	static const float hp0[5] = { 100, 1800, 2500, 4000, 5000 }, hp6[5] = { 1000, 4000, 5000, 10000, 12000 };
 	static const float en[5] = { 200, 300, 350, 500, 600 };
 	e->ctrl = 1;
-	e->path_angle = e->mark_angle = e->yaw;
 	set_size(e, 200.0f, 850.0f, true);
 	e->type = status == 6 ? 1 : 0;
 	e->hp = e->hp_max = (e->type ? hp6 : hp0)[s_diff];
 	e->endurance = e->endurance_max = en[s_diff];
-	e->ival = 6;                        // rounds in the gun (+0xc4)
-	e->mlv = EDI_CHASE;
+	e->ival = e->type ? 6 : 5;                             // rounds in the gun (+0xc4)
+	e->ival2 = edi_stamina();
+	edi_forget(e);
+	e->speed_mul = 1.0f;
+	edi_path_start(e);
+	edi_go(e, e->type ? EDI_PATROL : EDI_APPROACH);
 	anim_set(e, 1);
 }
 

@@ -55,7 +55,7 @@ enum { BOS_APPROACH, BOS_DISTANCE, BOS_MOTHS, BOS_GRAB, BOS_SWIPE, BOS_DEAD };
 enum { ARM_WANDER, ARM_TURN, ARM_DAMAGE, ARM_DYING };
 
 // Eddie (the port's own grouping of 0x4b4100's ten states).
-enum { EDI_CHASE, EDI_SHOOT, EDI_PUNCH, EDI_FLINCH, EDI_FLEE, EDI_DEATH, EDI_COVER, EDI_PILLAR };
+enum { EDI_APPROACH, EDI_BACK, EDI_COVER, EDI_PILLAR, EDI_PATROL, EDI_SHOOT, EDI_PUNCH, EDI_FLINCH, EDI_FLEE, EDI_DEATH };   // the PC's order (0x4b4100)
 
 // Flesh Lip (0x4b9ae0 order: 4 and 5 are folded into the others, 8 the lift into the grab).
 enum { IKE_WAIT, IKE_DROP_DOWN, IKE_WANDER, IKE_CHASE, IKE_GRAB = 6, IKE_KICK, IKE_LIFT, IKE_DAMAGE, IKE_DEATH };

@@ -296,6 +296,7 @@ these are the eight faults that test found):
 | The prison's two unseen creepers: steps and mutters from behind the bars of two cells, never seen; they can be shot | the prison's cells (`ps25`, `ps29`) | `enemy.c` |
 | The Hyper Spray by the rank of the last cleared game (0x539dd0): crawling Lying Figures up to 20 points, dazed ones below 100, death from 100; dazed Mannequins and Pyramid Heads strike the nearest enemy | the spray, New Game+ | `enemy.c`, `prog.c` |
 | Enemies' blows hurt the other enemies they meet | two or more enemies close together | `enemy.c` |
+| Eddie fights as on the PC: all ten states, cover behind the meat, reloads, difficulty in everything he does | both fights with Eddie | `enemy.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` are new,
 so a release needs a repack and has to say so.
@@ -596,8 +597,8 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   (216), stage 28 room 0x5d's ambience, stage 36's room code (365, model 0x41c), Laura's model in
   stage 14 (0x104, motion 0xb55, and 0x408), stage 32 room 0x72's timer and room 0x68's sound, the
   labyrinth lift's sounds (0x4655 / 0x4656) and its gate shake. None gates the critical path.
-- Enemies (`enemy.c`): creepers climbing from a wall onto the ceiling or slopes, Eddie's deepest cover (0x4aa800; the freezer's
-  carcasses are not in the collision), Mary's moths steering one by one and leaving by the exits
+- Enemies (`enemy.c`): creepers climbing from a wall onto the ceiling or slopes, the freezer's meat
+  swinging and in James' way (0x4b1ef0), the empties Eddie drops as he reloads (0x4f1200), Mary's moths steering one by one and leaving by the exits
   (0x4ab780). Holds assume the PC ran them at 30 fps. Two anime cuts set with bit 0x8000 (0x4b5190,
   0x4b9460) blend instead.
 - The Lying Figure's acid is bile green (`mist.c`); the PC's is the poison texture's tan through grey
