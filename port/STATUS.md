@@ -281,6 +281,7 @@ these are the eight faults that test found):
 | The creepers and nests sit where the PC has them: both side walls, near wall and floor | the room before the prison, after the battery | `enemy.c` |
 | The keypad's right and wrong sounds, the flashlight's still its own | the room before the prison | `sfx.c` |
 | The ladders' and shafts' sounds stop as the new room shows | ladders, holes | `sfx.c` |
+| The water has the PC's dark colour and is no longer see-through | labyrinth, Strange Area, flooded hotel, last boss | `water_in.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` are new,
 so a release needs a repack and has to say so.
@@ -647,7 +648,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   the light override 0x945938 (0x47af80) is not read. Classes 22 and 23 (the boat mask, 0x4e0640 /
   0x4e02b0) and the emitters 54 and 55 are not ported.
 - Water inside (`water_in.c`): Effect2 classes 27 and 29 to 41, with the waves of James' steps, the texture
-  and the lamp's reflection, and the Enhanced Edition's colours (HotelWater.cpp). The flooded elevator waits
+  and the lamp's reflection, in the PC's colours (the Enhanced Edition's, HotelWater.cpp, are see-through). The flooded elevator waits
   for it (flag 502). Options, System, Water Effects: Original or Simple (the still surface, in the labyrinth
   only; also what a pack without `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` shows there, so
   repack). Not ported: class 2's splashes at the feet (0x4c7780), class 28 (0x4e7480, no room posts it), the
