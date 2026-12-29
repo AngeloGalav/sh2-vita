@@ -34,6 +34,7 @@
 #include "blood.h"
 #include "boat.h"
 #include "mist.h"
+#include "shells.h"
 #include "roomfx.h"
 #include "lensflare.h"
 #include "water.h"
@@ -660,6 +661,7 @@ static void load_current(void)
 		enemy_room_enter(ev_stage(), s_have_col ? &s_col : NULL);
 		blood_clear();
 		mist_clear();
+		shells_clear();
 		roomfx_room_loaded();     // 0x401480 -> 0x4c71b0: the room's effects start again
 		water_reset();            // and the room's water (water.c)
 		water_in_reset();
@@ -2052,6 +2054,17 @@ static bool search_view(u32 held, u32 down)
 	return s_look_on = on && !(prog_running() && prog_player_locked());
 }
 
+// The spent cartridges (shells.c), and their copies where the room has a mirror (0x4f0e50: rooms 1 and 0x24).
+static void draw_shells(const Mat4* proj, const Mat4* view)
+{
+	ShellLight l = { .lamp = s_chrflash.on && !s_chrflash.room, .cos = cosf(s_chrflash.cone), .range = s_chrflash.end };
+	for (int i = 0; i < 3; i++)
+		l.pos[i] = s_chrflash.pos[i], l.dir[i] = s_chrflash.dir[i], l.ambient[i] = s_env.amb[i];
+	float at[3] = { s_px, s_py, s_pz };
+	Mat4 reflect;
+	shells_draw(proj, view, demo_mirror(at, &reflect) ? &reflect : NULL, scene_fog(), &l);
+}
+
 // The outdoor water (water.c): the PC's Effect2 water classes run while the frame is drawn
 // (HH_Effect_Object_Manager), with the PC room id, James' place and the flags they test. The PC
 // draws them with D3D fog off and fades them itself; water_draw binds its own fog table.
@@ -2147,6 +2160,7 @@ static void blood_frame(float dt)
 	}
 	blood_update(dt);
 	mist_update(dt);
+	shells_update(s_have_col ? &s_col : NULL, dt);
 }
 
 // James over a drop. 0x52eb40 looks for the floor from 250 above his feet to 1500 below; with it more
@@ -5241,6 +5255,8 @@ static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 		perf_part("r_map", tr);
 		tr = sys_time();
 		gfx_lights(NULL);
+		if (s_cam.mode == CAM_PLAYER)
+			draw_shells(proj, mv);
 		perf_gpu_mark("decals");
 		shadow_draw(proj, mv);
 		perf_gpu_mark("shadow");

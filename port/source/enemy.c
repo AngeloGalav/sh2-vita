@@ -28,6 +28,7 @@
 #include "perf.h"
 #include "mist.h"
 #include "roomfx.h"
+#include "shells.h"
 #include "stagemdl.h"
 
 #define PI 3.14159265f
@@ -4402,6 +4403,16 @@ static void bone_point(const Enemy* e, int bone, const float p[3], float out[3])
 	out[0] = e->x + co * m[0] + s * m[2], out[1] = e->y + m[1], out[2] = e->z + co * m[2] - s * m[0];
 }
 
+// Where a bone is in the room, by the pose the enemy has now (0x4a7370).
+static void bone_origin(const Enemy* e, int bone, float out[3])
+{
+	const Mtx34* v = &s_mdl[e->model].chr.inv_bind[bone];
+	float p[3];
+	for (int i = 0; i < 3; i++)
+		p[i] = -(v->m[0][i] * v->m[0][3] + v->m[1][i] * v->m[1][3] + v->m[2][i] * v->m[2][3]);
+	bone_point(e, bone, p, out);
+}
+
 // ---------------------------------------------------------------- Abstract Daddy (kind 0x204, chr/pap)
 //
 // PC en_pap code (EnLOCAL kind 8): control 0x4b7e90, automatic 0x4b7df0, init 0x4b6390; states
@@ -7518,6 +7529,12 @@ static void edi_frames(Enemy* e, int was_anim, float was, float dt)
 			e->vx = cosf(e->yaw) * side, e->vz = -sinf(e->yaw) * side;
 		}
 	} else if (e->anim == 9) {
+		if (PASSED(8)) {                           // 0x4b0ab0: the empties fall from his hand (bone 31)
+			float at[3], c = cosf(e->yaw), s = sinf(e->yaw);
+			bone_origin(e, 31, at);
+			at[0] += s * 60.0f, at[1] -= 40.0f, at[2] += c * 60.0f;
+			shells_eddie(at);
+		}
 		for (int n = 21; n <= 51; n += 6)
 			if (PASSED(n) && e->ival < 6) {
 				float pos[3] = { e->x, e->y, e->z };

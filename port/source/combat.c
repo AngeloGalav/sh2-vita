@@ -39,6 +39,7 @@
 #include "events.h"
 #include "boat.h"
 #include "maria.h"
+#include "shells.h"
 #include "mist.h"
 #include "move.h"
 #include "prog.h"
@@ -306,7 +307,7 @@ static bool s_spray_again;              // the spray button stayed down: 509 fol
 static float s_body_yaw;                 // his facing, for the damage motion (0x534700)
 static float s_body_pos[3];             // James' feet this frame, for positional sounds
 static bool s_run_held;                 // run held this frame (the pipe's swing on hard)
-static bool s_hit_any, s_fired, s_reloaded;
+static bool s_hit_any, s_fired, s_reloaded, s_ejected;
 // 0x544d43: the ap of James' attack that struck the room instead of a character this frame (PC
 // 0x1d82478, read by stage code through 0x544fd0: the well wall at the bottom of the hole)
 static float s_wall_ap, s_wall_ap_next;
@@ -1985,6 +1986,36 @@ static float ray_enemy(const float o[3], const float d[3], float t0, float t1, E
 	return best;
 }
 
+// 0x549c80: the cartridge leaves the gun in its motion: the handgun's on frame 1 of the shot (207), the shotgun's on
+// frame 22 (the pump), the rifle's four on frame 5 of the reload (304), the revolver's ten on frame 1 of its own.
+static void eject(const CombatBody* b, bool reload)
+{
+	static const struct { u8 weapon, reload, frame, n; } T[] = {
+		{ W_HANDGUN, 0, 1, 1 }, { W_SHOTGUN, 0, 22, 1 }, { W_RIFLE, 1, 5, 4 }, { W_COLT, 1, 1, 10 } };
+	const JAnim* a = reload ? &wdef()->reload : &wdef()->shot;
+	if (s_ejected || !s_wmodel_ok || s_wmodel.n_bones < 2)
+		return;
+	for (u32 i = 0; i < sizeof T / sizeof T[0]; i++) {
+		if (T[i].weapon != s_weapon || T[i].reload != reload || s_frame - a->start < T[i].frame)
+			continue;
+		s_ejected = true;
+		// 0x545c80: the grip is the gun's bone 0, the muzzle its bone 1, and it points along that one's X
+		const Mtx34* m = &s_wmodel.inv_bind[1];
+		float in[3], grip[3], muzzle[3], aim[3];
+		pose_james();
+		bind_pos(&s_wmodel, 0, in);
+		to_world(b, in, grip);
+		to_world(b, s_muzzle, muzzle);
+		for (int k = 0; k < 3; k++)
+			in[k] = s_muzzle[k] + 500.0f * m->m[0][k];
+		to_world(b, in, aim);
+		for (int k = 0; k < 3; k++)
+			aim[k] = (aim[k] - muzzle[k]) / 500.0f;
+		for (int k = 0; k < T[i].n; k++)
+			shells_eject(wdef()->grip, grip, muzzle, aim);
+	}
+}
+
 static void fire(const CombatBody* b)
 {
 	const WeaponDef* w = wdef();
@@ -2308,12 +2339,12 @@ static void gun_attack(const CombatBody* b, bool press)
 		s_attack_seq = true;
 	if (loaded() > 0) {
 		s_mode = M_SHOT;
-		s_fired = false;
+		s_fired = s_ejected = false;
 		s_shot_queued = false;
 		play(&w->shot);
 	} else if (spare() > 0) {
 		s_mode = M_RELOAD;
-		s_reloaded = false;
+		s_reloaded = s_ejected = false;
 		play(&w->reload);
 	} else if (press) {
 		sfx_play(w->snd_empty, 1.0f, 0.0f);
@@ -2497,6 +2528,7 @@ bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
 			play(&J_STAND);
 		break;
 	case M_SHOT:
+		eject(b, false);
 		if (!s_fired && s_frame - w->shot.start >= w->atk.first) {
 			s_fired = true;
 			fire(b);
@@ -2521,6 +2553,7 @@ bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
 		}
 		break;
 	case M_RELOAD:
+		eject(b, true);
 		if (!s_reloaded && s_frame - w->reload.start >= w->reload_frame) {
 			s_reloaded = true;
 			int n = w->clip - loaded();
