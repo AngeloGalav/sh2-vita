@@ -123,6 +123,8 @@ void combat_event_stop(void);
 void combat_put_down(void);             // an event takes hold of him with his weapon up: it comes down
 bool combat_busy(void);                  // no enemy starts an attack on him (0x542e00)
 const Enemy* combat_stomp_enemy(void);   // the one he is kicking or stomping (0x542de0)
+bool combat_heavy_swing(void);           // a heavy or finishing swing of the plank, pipe, chainsaw or great knife (0x4a62a0)
+bool combat_spraying(void);              // the Hyper Spray is going (0x4a62f0)
 bool combat_has_ammo(void);              // any owned gun with rounds in it or spare (0x4a6340)
 void combat_hold_damage(float ap, float dt);
 // A Flesh Lip lifting James' body (its hold killed him): he hangs at (x, y, z) and the game over

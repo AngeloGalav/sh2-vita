@@ -692,9 +692,9 @@ en_bos (EnLOCAL 11): control 0x4b5540, automatic 0x4b5460, init 0x4b46f0. EnBOSA
 spread. She hovers about 1500 above the floor (y -17500), springs up and down, dips when James swings
 at her within 750 (0x4b44b0), turns to him at a degree a tick and flies at {300, 400, 500, 1500} units a
 second toward a point 550 in front of him. Attacks: a swipe (0x43, ap 20, frames 7..9) within 600, a
-lunging grab (0x41, ap 10, frames 11..14) from 400..700 when James has turned half away, then she
-chokes him (0x42, 0.2 a tick) until he struggles free; and the moths, which the port keeps as an
-invisible swarm point that settles on James (0x44) and holds him (0x45, 0.05 a tick). The handgun
+lunging grab (0x41, ap 10, frames 11..14) from 400..700 when James has turned half away (its clips cut
+instead of blending, 0x4b5190), then she
+chokes him (0x42, 0.2 a tick) until he struggles free; and the moths (0x44 to catch him, then 0x45, 0.05 a tick), below. The handgun
 never makes her flinch; the plank's and pipe's third hit counts x5. With no ammunition left the fight
 ends on its own after 30 s (300 on hard, 0x4b42b0). At 0 health flag 506 runs EvProgMaryFall; the
 lying Mary (status 13) needs one more hit, which heals James and raises flag 508 two seconds later.
@@ -831,13 +831,20 @@ without the multiplier and could call `ev_item_get_amount` instead.
 
 ### Mary's moths
 
-They are drawn now. Mary releases 33 (0x4b4ec0 case 0), each a camera-facing quad 100 units across
+Mary releases them from 1500 away or more, when she is in the picture (0x4b4c10): as many as the PC's 32
+places for enemies leave (31, 0x4b4ec0 case 0), each a camera-facing quad 100 units across
 with the effect texture 0x12 (0x4a5270), which is file id 0x52f3, `data/pic/effect/fly1.tbn2`: a 64 x 64 DXT1 sheet of four
 wing beats, picked by the moth's frame byte (u = (frame & 1) / 2, v = (frame / 2) / 2, 0x4a46f0). The
 frame runs at 0x400 a tick over a 0x2580 cycle (0x4ac070). `tools/sh2conv/moths.py` builds `pack/chr/moth/moth.s3c`: four unit quads on four bones, one per frame, so
 enemy.c draws a moth by giving its frame's bone the billboard matrix and collapsing the other three.
-The swarm keeps the PC's states: chest height (y -16800) while it hunts, on James while it holds him,
-and up and away (2.5 s) once it lets go or Mary is hit out of the state.
+Each moth steers for itself (0x4ab780, `moth_fly`, shared with room 202's). One leads (`moths_step`):
+
+* It hunts James at chest height (0x4aba30), faster by the second and by difficulty, for 5 s (6.7 on hard).
+  A quarter of a second in all within 250 of him and it has him; the Hyper Spray at that range drives it off.
+* It stays on him while he is held (0x4abc00), then leaves by the one of three exits furthest from it
+  (0x4abcb0), where all of them are taken away. A blow that kills Mary sends them off too.
+* The others follow it, or go for James once it is on him (0x4abe30). Mary flies on at James meanwhile and can
+  grab or swipe him once the moths have let go.
 
 ### The Flesh Lips' lift
 

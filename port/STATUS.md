@@ -598,9 +598,8 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   stage 14 (0x104, motion 0xb55, and 0x408), stage 32 room 0x72's timer and room 0x68's sound, the
   labyrinth lift's sounds (0x4655 / 0x4656) and its gate shake. None gates the critical path.
 - Enemies (`enemy.c`): creepers climbing from a wall onto the ceiling or slopes, the freezer's meat
-  swinging and in James' way (0x4b1ef0), the empties Eddie drops as he reloads (0x4f1200), Mary's moths steering one by one and leaving by the exits
-  (0x4ab780). Holds assume the PC ran them at 30 fps. Two anime cuts set with bit 0x8000 (0x4b5190,
-  0x4b9460) blend instead.
+  swinging and in James' way (0x4b1ef0), the empties Eddie drops as he reloads (0x4f1200). Holds assume the PC ran them at 30 fps.
+  The Flesh Lip's grab (0x4b9460) blends its clips where the PC cuts (bit 0x8000).
 - The Lying Figure's acid is bile green (`mist.c`); the PC's is the poison texture's tan through grey
   0x80 (0x4a3d00), a yellowish haze.
 - Stomping a body James killed, again and again until he walks 1000 units away (`enemy.c`

@@ -2757,6 +2757,12 @@ bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
 	return true;
 }
 
+bool combat_heavy_swing(void)
+{
+	int g = combat_grip(), id = s_atk ? s_atk->id : 0;
+	return s_ok && s_mode == M_SWING && g >= 5 && g <= 8 && (id == 0xe || id == 0x11 || (id >= 0x13 && id <= 0x18));
+}
+bool combat_spraying(void) { return s_ok && s_mode == M_SPRAY; }
 int combat_grip(void) { return s_ok ? WEAPONS[s_weapon].grip : 0; }
 
 bool combat_james_free(void) { return !s_ok || s_mode == M_FREE; }
