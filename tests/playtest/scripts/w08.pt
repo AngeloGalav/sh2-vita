@@ -40,6 +40,8 @@ pt attack 8
 pt idle
 pt expect flag 267 1
 pt until flag 268 1 30
+# the wall gives way at the blow: his weapon comes down first
+pt wait 1.5
 pt ev 8
 pt ev 11
 pt ev 13

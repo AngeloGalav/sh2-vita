@@ -1152,14 +1152,15 @@ static bool james_clear_to(float x, float z)
 	return hypotf(ex - s_px, ez - s_pz) >= d - 1.0f;
 }
 
-static void events_update(u32 down)
+static void events_update(u32 down, bool free_hands)
 {
 	if (s_warp_pending || s_autotest)
 		return;
-	EvPlayer p = { s_px, s_py, s_pz, s_yaw, (down & PAD_CROSS) != 0, s_use_item, james_can_see(), chrlight_lit, james_clear_to };
+	EvPlayer p = { s_px, s_py, s_pz, s_yaw, (down & PAD_CROSS) != 0, free_hands ? s_use_item : 0, james_can_see(), chrlight_lit, james_clear_to };
 	EvAction a;
-	int used = s_use_item;
-	s_use_item = 0;
+	int used = p.use_item;
+	if (free_hands)
+		s_use_item = 0;                 // an item used with the weapon up waits for it to come down
 	if (!ev_update(&p, &a)) {
 		if (used && combat_equip_item(used)) {
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
@@ -1173,6 +1174,8 @@ static void events_update(u32 down)
 		return;
 	}
 	s_last_event = a.event;
+	if (a.kind == EV_WARP || a.kind == EV_MESSAGE || a.kind == EV_SAVE)
+		combat_put_down();              // 0x48e220, 0x48c040 and 0x48c1c0 hold him too
 	float feet[3] = { s_px, s_py, s_pz };
 	if (a.kind == EV_WARP) {
 		s_warp = a;
@@ -5759,6 +5762,8 @@ int main(void)
 					combat_event_tick(dt);
 					prog_set_stick(cp.dx / 154.0f, cp.dy / 154.0f);
 					prog_update(down, held, dt);
+					if (prog_running())
+						combat_put_down();       // one that starts and ends in a frame leaves it up
 					if (s_game_end >= 0 && !prog_running()) {
 						bool results = s_game_end > 0;      // backing out of Born From a Wish has none
 						s_game_end = -1;
@@ -5804,8 +5809,10 @@ int main(void)
 						s_vel[0] = s_vel[1] = 0.0f;
 					else if (!busy || combat_legs(&lg))
 						player_update(&cp, free_held, dt);
-					if (!busy && !falling)
-						events_update(gdown);
+					// EventMain (0x48ecb0) looks at the events in every frame he is alive (0x1fbad17), with the
+					// weapon up and in a swing too; only what Action starts wants his hands free (0x53ac40)
+					if (!falling && !combat_dying())
+						events_update(busy ? 0 : gdown, !busy);
 				}
 				if (!prog_running() || !prog_player_locked()) {
 					CombatBody body = { &s_px, &s_py, &s_pz, &s_yaw };

@@ -1021,8 +1021,33 @@ void combat_event_stop(void)
 	play(&J_STAND);
 }
 
+// An event has James (0x538610 with 1): 0x54a950 stops the chainsaw and takes him out of his attack, and with
+// no keys read the weapon comes down.
+void combat_put_down(void)
+{
+	if (!s_ok || s_mode == M_FREE || s_mode == M_LOWER || s_mode >= M_FALL)
+		return;
+	sfx_stop(11044);                        // 0x2b24, 0x2b25, 0x2b27
+	sfx_stop(11045);
+	sfx_stop(11047);
+	bool up = s_mode != M_STOMP && !is_bare();
+	s_target = NULL;
+	s_charge = s_free_charge = -1.0f;
+	s_attack_seq = s_combo_req = s_ready_press = false;
+	s_mode = up ? M_LOWER : M_FREE;
+	play(!up ? &J_STAND : is_melee() ? &md()->lower[s_side] : &wdef()->lower);
+}
+
 void combat_event_tick(float dt)
 {
+	if (s_mode == M_LOWER) {
+		step(dt);
+		if (s_end) {
+			s_mode = M_FREE;
+			play(&J_STAND);
+		}
+		return;
+	}
 	if (!combat_event_playing() || s_event_held)
 		return;
 	step(dt);
