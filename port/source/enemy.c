@@ -28,6 +28,7 @@
 #include "perf.h"
 #include "mist.h"
 #include "roomfx.h"
+#include "stagemdl.h"
 
 #define PI 3.14159265f
 #define MAX_LIST 512
@@ -965,6 +966,63 @@ static const float EDI_COVER_PT[EDI_MEAT][2] = {
 	{ 138900.0f, -102965.7f }, { 140200.0f, -102423.5f }, { 141500.0f, -102587.9f },
 };
 
+// Each hangs by its hook, 2000 up, and swings when it is hit (0x4b1ef0): how far its foot is from the hook, in x
+// and z, and how far it moves a step.
+static struct { float x, z, vx, vz; } s_meat[EDI_MEAT];
+static float s_meat_t;
+
+static bool meat_here(void) { return s_stage == 37; }
+static void meat_at(int i, float* x, float* z)          // its column stands under 0.8 of the swing (0x4a91f0)
+{
+	*x = EDI_COVER_PT[i][0] + s_meat[i].x * 0.8f, *z = EDI_COVER_PT[i][1] + s_meat[i].z * 0.8f;
+}
+
+static void meat_update(float dt)
+{
+	if (!meat_here()) {
+		memset(s_meat, 0, sizeof s_meat);
+		return;
+	}
+	const float k = 1.0f / 30.0f;
+	for (s_meat_t += dt; s_meat_t >= k; s_meat_t -= k)
+		for (int i = 0; i < EDI_MEAT; i++) {
+			s_meat[i].vx = (s_meat[i].vx - 2.0f * k * s_meat[i].x) * (1.0f - 3.0f * k);
+			s_meat[i].vz = (s_meat[i].vz - 2.0f * k * s_meat[i].z) * (1.0f - 3.0f * k);
+			s_meat[i].x += s_meat[i].vx, s_meat[i].z += s_meat[i].vz;
+		}
+	// what hangs within 300 of the camera is not drawn; the last frame's view gives the camera's place
+	float eye[2] = { 1e9f, 1e9f };
+	if (s_scr_ok) {
+		const Vec4* r = s_scr_view.r;
+		eye[0] = -(r[0].x * r[0].w + r[1].x * r[1].w + r[2].x * r[2].w);
+		eye[1] = -(r[0].z * r[0].w + r[1].z * r[1].w + r[2].z * r[2].w);
+	}
+	for (int i = 0; i < EDI_MEAT; i++)
+		stagemdl_sway(0x421, i, atan2f(s_meat[i].z, 2000.0f), -atan2f(s_meat[i].x, 2000.0f),
+		              hypotf(EDI_COVER_PT[i][0] - eye[0], EDI_COVER_PT[i][1] - eye[1]) < 300.0f);
+}
+
+bool enemy_meat(int i, float* x, float* z, float* r, float* top, float* bottom)
+{
+	if (i < 0 || i >= EDI_MEAT || !meat_here())
+		return false;
+	meat_at(i, x, z);
+	*r = 200.0f, *top = -2000.0f, *bottom = 0.0f;
+	return true;
+}
+
+void enemy_meat_hit(int i, int atk, float shock, float dx, float dz)
+{
+	float x, z, r, top, bottom, l = hypotf(dx, dz);
+	if (!enemy_meat(i, &x, &z, &r, &top, &bottom) || l < 1e-4f)
+		return;
+	s_meat[i].vx += dx / l * shock, s_meat[i].vz += dz / l * shock;
+	if (atk != 8 && atk != 9) {                    // 0x543210
+		float pos[3] = { x, -900.0f, z };
+		sfx_play_at(18208, 1.0f, pos);
+	}
+}
+
 // How far along a line the first piece of meat stands in it, or -1.
 static float edi_meat_ray(float x, float z, float tx, float tz)
 {
@@ -972,7 +1030,9 @@ static float edi_meat_ray(float x, float z, float tx, float tz)
 	if (len < 1.0f)
 		return -1.0f;
 	for (int i = 0; i < EDI_MEAT; i++) {
-		float ox = EDI_COVER_PT[i][0] - x, oz = EDI_COVER_PT[i][1] - z, t = (ox * dx + oz * dz) / len;
+		float mx, mz;
+		meat_at(i, &mx, &mz);
+		float ox = mx - x, oz = mz - z, t = (ox * dx + oz * dz) / len;
 		float off2 = ox * ox + oz * oz - t * t, r2 = 200.0f * 200.0f;
 		if (off2 >= r2 || ox * ox + oz * oz < r2)
 			continue;
@@ -8741,7 +8801,7 @@ static void push_walls(PushCol* c, float fx, float fz, float jy)
 void enemy_push_apart(float jx, float jz, float jy, float jyaw, float jr, float jahead, float* jdx, float* jdz)
 {
 	static const float SHARE[5] = { 1.0f, 0.98f, 0.94f, 0.9f, 0.86f };
-	PushCol c[ENEMY_MAX + 1];
+	PushCol c[ENEMY_MAX + 2 + EDI_MEAT];
 	int n = 0;
 	*jdx = *jdz = 0.0f;
 	float fx = sinf(jyaw) * jahead, fz = cosf(jyaw) * jahead;
@@ -8776,9 +8836,15 @@ void enemy_push_apart(float jx, float jz, float jy, float jyaw, float jr, float 
 		float feet = e->y + (e->kind == EN_KIND_IKE ? e->tall : 0.0f);     // one that hangs reaches down
 		c[n++] = (PushCol){ ox, oz, e->x - ox, e->z - oz, feet, feet - e->tall, r, 0.0f, 0.0f, w, false, e };
 	}
+	const int movers = n;                                      // the meat stands where it hangs: weight 4 (0x4b0e20)
+	for (int i = 0; i < EDI_MEAT; i++) {
+		float x, z, r, top, bottom;
+		if (enemy_meat(i, &x, &z, &r, &top, &bottom))
+			c[n++] = (PushCol){ x, z, 0.0f, 0.0f, bottom, top, r, 0.0f, 0.0f, 4, false, NULL };
+	}
 	for (int pass = 0; pass < 3 && n > 1; pass++) {
 		int met = 0;
-		for (int i = 0; i < n; i++) {
+		for (int i = 0; i < movers; i++) {
 			PushCol* a = &c[i];
 			float mx = a->mx, mz = a->mz;      // its own move (first pass) and the shares it got
 			if (a->px != 0.0f)
@@ -8821,7 +8887,7 @@ void enemy_push_apart(float jx, float jz, float jy, float jyaw, float jr, float 
 		if (!met)
 			break;
 	}
-	for (int i = 0; i < n; i++) {
+	for (int i = 0; i < movers; i++) {
 		PushCol* a = &c[i];
 		if (!a->moved)        // the port's own move code placed it already
 			continue;
@@ -8864,6 +8930,7 @@ void enemy_update(const EnPlayer* p, float dt)
 	}
 	moths_update(p, dt);
 	room_moths_update(p, dt);
+	meat_update(dt);
 	for (int i = 0; i < 8; i++)
 		if (s_comm[i].time > 0.0f)
 			s_comm[i].time -= pc_frames(dt);
@@ -8914,6 +8981,9 @@ void enemy_update(const EnPlayer* p, float dt)
 				        e->kind, e->mlv, e->slv, e->corpse_open, e->anim, e->frame, e->anim_end ? "e" : "", e->hp, e->endurance,
 				        e->damage, e->p_dist, e->yaw, e->x, e->z);
 		}
+		for (int i = 0; i < EDI_MEAT && meat_here(); i++)
+			if (s_meat[i].x != 0.0f || s_meat[i].z != 0.0f)
+				fprintf(s_log, "%lu meat %d %.0f %.0f\n", n, i, s_meat[i].x, s_meat[i].z);
 		if (!(n & 63))
 			fflush(s_log);
 	}

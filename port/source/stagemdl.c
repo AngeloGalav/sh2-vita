@@ -340,6 +340,26 @@ void stagemdl_lift(int kind, int idx, float dy)
 	s_lift[k].kind = kind, s_lift[k].idx = idx, s_lift[k].dy = dy;
 }
 
+#define SWAY_MAX 11
+static struct { float rx, rz; bool hide; } s_sway[SWAY_MAX];
+static int s_sway_kind;
+void stagemdl_sway(int kind, int idx, float rx, float rz, bool hide)
+{
+	if (idx < 0 || idx >= SWAY_MAX)
+		return;
+	s_sway_kind = kind;
+	s_sway[idx].rx = rx, s_sway[idx].rz = rz, s_sway[idx].hide = hide;
+}
+static int place_sway(int i)                 // which of the swinging ones the place is, or -1
+{
+	int n = 0;
+	if (s_places[i].kind != s_sway_kind)
+		return -1;
+	for (int j = 0; j < i; j++)
+		n += s_places[j].kind == s_sway_kind;
+	return n < SWAY_MAX ? n : -1;
+}
+
 static float place_lift(int i)
 {
 	for (int k = 0; k < 8; k++)
@@ -809,11 +829,14 @@ void stagemdl_draw(const Mat4* view)
 				continue;
 		}
 		m->used = s_frame;
-		if (d2 > SM_RANGE * SM_RANGE)
+		int sway = place_sway(i);
+		if (d2 > SM_RANGE * SM_RANGE || (sway >= 0 && s_sway[sway].hide))
 			continue;
 		Mat4 model, mv;
 		mat4_identity(&model);
 		mat4_translate(&model, p->pos[0], p->pos[1] + place_lift(i), p->pos[2]);
+		if (sway >= 0)
+			mat4_rotate_x(&model, s_sway[sway].rx), mat4_rotate_z(&model, s_sway[sway].rz);
 		float r[3] = { p->rot[0], p->rot[1], p->rot[2] };
 		for (int k = 0; k < 8; k++)
 			if (s_turn[k].kind == p->kind)

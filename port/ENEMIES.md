@@ -674,6 +674,13 @@ does not make him flinch on normal and up. In round two only his empty endurance
 half; nothing knocks him back. He only fires from within the picture (0x4a6820). His shot is attack 58 (ap 24, a
 ray 5000 long), his punch 59 (ap 15, frames 9..11, within 550).
 
+### The freezer's meat (0x421, chr/item/b_nik)
+
+EnLOCAL 12 (0x4b1ef0, init 0x4b0e20), eleven pieces from 0x89294c in ps193: columns 200 wide and 2000 long that
+James and Eddie cannot walk through, and that stop their bullets. A blow adds its shock to a piece's swing: a
+spring of 2 a second, damped by 3 a second, once a step; its column follows 0.8 of the swing (0x4a91f0). It
+sounds 18208 (0x543210) and is not drawn within 300 of the camera. `enemylog 1` prints the pieces that swing.
+
 ### Flesh Lips (0x203, chr/ike)
 
 en_ike (EnLOCAL 7): control 0x4b9b70, automatic 0x4b9ae0, init 0x4b8700. EnIKEAnime 0x892ce0.

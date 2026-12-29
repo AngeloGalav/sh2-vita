@@ -184,6 +184,10 @@ int enemy_difficulty(void);
 // Distance from (x, z) to the nearest living enemy in the room (a large value when there is none).
 float enemy_nearest(float x, float z);
 // The moths (Mary's, room 202's), after the opaque scene; bind sets the flat world program (main.c).
+// The freezer's hanging meat (Eddie's second round): the i-th piece's column, false when there is none, and a blow on it.
+#define ENEMY_MEAT 11
+bool enemy_meat(int i, float* x, float* z, float* r, float* top, float* bottom);
+void enemy_meat_hit(int i, int atk, float shock, float dx, float dz);
 void enemy_moths_draw(const Mat4* proj, const Mat4* view);
 bool enemy_near(float range);             // a live enemy within range of James across the floor
 void enemy_revive(int id, int n);

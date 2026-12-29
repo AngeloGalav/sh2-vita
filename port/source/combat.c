@@ -311,7 +311,7 @@ static bool s_hit_any, s_fired, s_reloaded;
 // 0x1d82478, read by stage code through 0x544fd0: the well wall at the bottom of the hole)
 static float s_wall_ap, s_wall_ap_next;
 static bool s_swing_wall;
-static bool s_hit[ENEMY_MAX];
+static bool s_hit[ENEMY_MAX + ENEMY_MEAT];   // the enemies, then the freezer's meat
 static bool s_combo_req;
 static bool s_hit_down;                 // the enemy the blow met was down (0x5350d0: no play back)
 static bool s_rb_light;                 // the rebound plays back a light or combo swing (presses count)
@@ -1695,6 +1695,15 @@ static void swing_hits(const CombatBody* b)
 			float sgn = s_side == 0 ? -0.5f : 0.5f;    // the side the blow travels toward
 			enemy_damage(en, s_atk->id, s_atk->ap, s_atk->sp, fx + rx * sgn, fz + rz * sgn);
 		}
+		for (int i = 0; i < ENEMY_MEAT; i++) {         // the freezer's meat stops a blow as a body does
+			float cx, cz, r, top, bottom;
+			if (s_hit[ENEMY_MAX + i] || !enemy_meat(i, &cx, &cz, &r, &top, &bottom) || seg_dist2d(s0, e, cx, cz) > r)
+				continue;
+			s_hit[ENEMY_MAX + i] = s_hit_any = met = true;
+			s_hit_down = false;
+			float sgn = s_side == 0 ? -0.5f : 0.5f;
+			enemy_meat_hit(i, s_atk->id, s_atk->sp, fx + rx * sgn, fz + rz * sgn);
+		}
 		if (met)
 			break;
 	}
@@ -1858,6 +1867,7 @@ static void swing_sound(void)
 	sfx_play_at(11018 + (rand() & 1), 0.7f * (float)rand() / (float)RAND_MAX, s_body_pos);
 }
 
+static int s_ray_meat;
 static float ray_enemy(const float o[3], const float d[3], float t0, float t1, Enemy** hit);
 
 // 0x545260: the hyper spray's cone. Five rays from the can along James' aim, out to the attack's
@@ -1888,6 +1898,10 @@ static void spray_hits(const CombatBody* b, const AttackInfo* a, float dt)
 		}
 		Enemy* e;
 		ray_enemy(o, d, 0.0f, lim, &e);
+		if (s_ray_meat >= 0 && !s_hit[ENEMY_MAX + s_ray_meat]) {
+			s_hit[ENEMY_MAX + s_ray_meat] = true;
+			enemy_meat_hit(s_ray_meat, a->id, a->sp * k, d[0], d[2]);
+		}
 		if (!e)
 			continue;
 		int i = 0;
@@ -1902,11 +1916,13 @@ static void spray_hits(const CombatBody* b, const AttackInfo* a, float dt)
 
 // ---------------------------------------------------------------- guns
 
+// The freezer's meat is in the way like any body: *hit is NULL then and s_ray_meat its number.
 // First enemy hit column crossed by the segment o + d * t, t in [t0, t1] (d unit length); returns t.
 static float ray_enemy(const float o[3], const float d[3], float t0, float t1, Enemy** hit)
 {
 	float best = t1;
 	*hit = NULL;
+	s_ray_meat = -1;
 	for (int i = 0; i < enemy_count(); i++) {
 		Enemy* e = enemy_get(i);
 		if (!enemy_alive(e))
@@ -1931,6 +1947,22 @@ static float ray_enemy(const float o[3], const float d[3], float t0, float t1, E
 			continue;
 		best = te;
 		*hit = e;
+	}
+	for (int i = 0; i < ENEMY_MEAT; i++) {
+		float cx, cz, r, top, bottom, h2 = d[0] * d[0] + d[2] * d[2];
+		if (!enemy_meat(i, &cx, &cz, &r, &top, &bottom) || h2 < 1e-6f)
+			continue;
+		float t = ((cx - o[0]) * d[0] + (cz - o[2]) * d[2]) / h2;
+		float px = o[0] + d[0] * t - cx, pz = o[2] + d[2] * t - cz, m2 = px * px + pz * pz;
+		if (m2 > r * r)
+			continue;
+		float far = t + sqrtf((r * r - m2) / h2);
+		t -= sqrtf((r * r - m2) / h2);
+		if (t < t0) t = t0;
+		float y = o[1] + d[1] * t;
+		if (far < t0 || t > best || y < top || y > bottom)
+			continue;
+		best = t, *hit = NULL, s_ray_meat = i;
 	}
 	return best;
 }
@@ -1985,6 +2017,8 @@ static void fire(const CombatBody* b)
 		ray_enemy(o, d, w->atk.min_range > 0.0f ? w->atk.min_range : 0.0f, wall, &e);
 		if (e)
 			enemy_damage(e, w->atk.id, w->atk.ap, w->atk.sp, d[0], d[2]);
+		else if (s_ray_meat >= 0)
+			enemy_meat_hit(s_ray_meat, w->atk.id, w->atk.sp, d[0], d[2]);
 		else if (wall < w->atk.max_range)
 			{                                // the shot went into the wall
 				float far[3] = { o[0] + d[0] * w->atk.max_range, o[1] + d[1] * w->atk.max_range, o[2] + d[2] * w->atk.max_range };
