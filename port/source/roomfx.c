@@ -563,7 +563,7 @@ static u8 byte(float f) { return (u8)((int)f & 0xff); }
 
 static V vert(const float p[3], float u, float v, const float rgba[4])
 {
-	return (V){ p[0], p[1], p[2], u, 1.0f - v, { byte(rgba[0]), byte(rgba[1]), byte(rgba[2]), byte(rgba[3]) },
+	return (V){ p[0], p[1], p[2], u, v, { byte(rgba[0]), byte(rgba[1]), byte(rgba[2]), byte(rgba[3]) },
 	            { 0, -127, 0, 0 } };
 }
 
@@ -610,7 +610,7 @@ static void draw_glow(const Mat4* proj, const Mat4* view, const GfxFog* fog)
 		float q[3];
 		for (int k = 0; k < 3; k++)
 			q[k] = s_glow_at[k] + corner[n][0] * rt[k] * s_glow_r[0] + corner[n][1] * dn[k] * s_glow_r[1];
-		v[n] = vert(q, corner[n][0] * 0.5f + 0.5f, 0.5f - corner[n][1] * 0.5f, s_glow_rgba);
+		v[n] = vert(q, corner[n][0] * 0.5f + 0.5f, 0.5f + corner[n][1] * 0.5f, s_glow_rgba);
 	}
 	gfx_program(GFX_FLAT);
 	gfx_projection(proj);

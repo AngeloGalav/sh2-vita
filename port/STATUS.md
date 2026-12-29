@@ -529,6 +529,8 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
 
 ### 3. PC logic not ported or approximated
 
+- Blood and the burning stairs (`blood.c`, `roomfx.c`): since the native renderer their sheets were read upside down,
+  so a hit threw squares of four blobs from the footprints' half instead of drops. Fixed; not run on a console.
 - Right stick on the PS Vita (`main.c`, `search_view`): it moves the game's search camera through James' head
   (0x535720, as the Enhanced Edition's RestoreSearchCamMovement), with no button held first, which is the
   port's. Letting go ends it.

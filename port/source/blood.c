@@ -604,7 +604,7 @@ void blood_draw(const Mat4* proj, const Mat4* view, const GfxFog* fog)
 			float u0 = pr->foot ? 0.125f : 0.0f, u1 = u0 + 0.125f;
 			// the toe (the cell's top, v 0.75) ahead along the walk
 			float lx[4] = { -h, h, -h, h }, lz[4] = { h, h, -h, -h }, cu[4] = { u0, u1, u0, u1 };
-			float cv[4] = { 1.0f - 0.75f, 1.0f - 0.75f, 1.0f - 0.875f, 1.0f - 0.875f };
+			float cv[4] = { 0.75f, 0.75f, 0.875f, 0.875f };
 			V q[4];
 			for (int k = 0; k < 4; k++)
 				put(&q[k], pr->x + c * lx[k] + s * lz[k], pr->y - 6.0f, pr->z - s * lx[k] + c * lz[k], cu[k], cv[k],
@@ -637,7 +637,7 @@ void blood_draw(const Mat4* proj, const Mat4* view, const GfxFog* fog)
 			for (int k = 0; k < 4; k++) {
 				float cx = CORNER[k][0] * size, cy = CORNER[k][1] * size;
 				put(&q[k], x + rx * cx + ux * cy, y + ry * cx + uy * cy, z + rz * cx + uz * cy,
-				    SPRITE_UV[p->kind][k][0], 1.0f - SPRITE_UV[p->kind][k][1], PART_COL[s_color], a);
+				    SPRITE_UV[p->kind][k][0], SPRITE_UV[p->kind][k][1], PART_COL[s_color], a);
 			}
 			v[0] = q[0], v[1] = q[1], v[2] = q[2], v[3] = q[2], v[4] = q[1], v[5] = q[3];
 			v += 6;
