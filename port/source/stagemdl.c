@@ -647,6 +647,8 @@ static bool shown(const Place* p, float x, float z, float* d2)
 		return false;                // its flag comes as the program ends
 	if (demo_has_kind(p->kind))
 		return false;                // the cutscene moves its own copy
+	if (p->kind == 0x727 && demo_has_kind(0x405))
+		return false;                // 0x590090 EvProgNeedleInAnimal hides the room's stuffed animal, its scene has one
 	float dx = p->pos[0] - x, dz = p->pos[2] - z;
 	*d2 = dx * dx + dz * dz;
 	return true;
