@@ -112,6 +112,8 @@ typedef struct {
 	bool attack_hit;         // already hit James during this attack
 	bool maria_hit;          // already hit Maria during this attack
 	bool dead_flag;
+	u32 struck;              // the enemies (their places in the list) this attack has hit already
+	struct Enemy* foe;       // the enemy one dazed by the Hyper Spray goes for (0x4a6c50)
 	// the crossfade into a new anim (enAnimeSet 0x4a9920): seconds the enemy has played (the PC's
 	// +0xb count, no blend in its first 10 frames), a new anim waiting for enemy_draw to start the
 	// blend, whether that one cuts in instead, and whether its blend history is set up

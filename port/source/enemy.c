@@ -778,15 +778,68 @@ static const Comm* comm_call(const Enemy* e, int kind)
 
 static bool comm_heard(const Enemy* e) { return comm_heard_kind(e, 1); }
 
+// A new blow: it can land once on each body it meets (0x544870's latch at +0x124).
+static void new_blow(Enemy* e)
+{
+	e->attack_hit = e->maria_hit = false;
+	e->struck = 0;
+}
+
+static float blow_shock(int id)          // the shock of an enemy's blow, in the attack table at 0x6ec568
+{
+	switch (id) {
+	case 42: case 43: return 5.0f;
+	case 44: case 45: case 46: case 59: case 67: return 10.0f;
+	case 47: case 48: case 52: return 12.5f;
+	case 49: case 55: return 15.0f;
+	case 50: return 0.5f;
+	case 56: return 17.5f;
+	case 62: return 7.5f;
+	default: return 0.0f;
+	}
+}
+
+// The PC tests a blow against every body but the one that strikes (0x527e60), so enemies hurt each other
+// too. 0x4a8d80 lets a few pass: the grab at the legs (43) hurts no enemy, the acid (42) no Lying Figure,
+// a bite (57) no creeper. The blows run at the height of the limbs: over what lies on the floor and over
+// creepers, a creeper's own along the floor.
+static void blow_enemies(Enemy* e, int id, float reach, float arc, float ap)
+{
+	if (id == 43)
+		return;
+	bool low = e->kind == EN_KIND_TYU;
+	for (int i = 0; i < ENEMY_MAX; i++) {
+		Enemy* o = &s_en[i];
+		if (o == e || (e->struck >> i & 1) || !enemy_alive(o) || invuln_flag(o) || fabsf(o->y - e->y) > 500.0f)
+			continue;
+		if ((id == 42 && o->kind == EN_KIND_SCU) || (id == 57 && o->kind == EN_KIND_TYU))
+			continue;
+		if (!low && (o->kind == EN_KIND_TYU || enemy_is_down(o)))
+			continue;
+		float dx = o->x - e->x, dz = o->z - e->z, d = hypotf(dx, dz);
+		if (d > reach + o->size || fabsf(wrap(atan2f(dx, dz) - e->yaw)) > arc)
+			continue;
+		if (s_col) {
+			float cx = o->x, cz = o->z;
+			col_clamp_ray(s_col, e->x, e->z, &cx, &cz, e->y - (low ? 100.0f : 650.0f));
+			if (hypotf(cx - o->x, cz - o->z) > o->size)
+				continue;
+		}
+		e->struck |= 1u << i;
+		enemy_damage(o, id, ap, blow_shock(id), dx, dz);
+	}
+}
+
 // The blow can catch Maria too when she stands in it (the PC tests the attack against every
 // character in reach): once per attack.
-static void blow_maria(Enemy* e, float reach, float arc, float ap)
+static void blow_others(Enemy* e, int id, float reach, float arc, float ap)
 {
 	if (!e->maria_hit && maria_hit(e->x, e->z, e->yaw, reach, arc, ap))
 		e->maria_hit = true;
+	blow_enemies(e, id, reach, arc, ap);
 }
 
-// A blow that reached the target: James takes it (Maria's share goes through blow_maria).
+// A blow that reached the target: James takes it (Maria's share goes through blow_others).
 static void hit_james(const EnPlayer* p, int id, float ap, const Enemy* e)
 {
 	if (p->maria)
@@ -1356,7 +1409,7 @@ static void acid_hit(Enemy* e, const EnPlayer* p)
 	float len = (town_stage() ? 1800.0f : 900.0f) * (f - 9.0f) / 13.0f;
 	if (len <= 0.0f)
 		return;
-	blow_maria(e, len, 0.42f, 7.0f);
+	blow_others(e, 42, len, 0.42f, 7.0f);
 	float y = e->y - 650.0f, jx = p->x + sinf(p->yaw) * 25.0f, jz = p->z + cosf(p->yaw) * 25.0f;
 	bool wall = false, hit = false;
 	for (int k = -1; k <= 1; k++) {
@@ -1391,7 +1444,7 @@ static void scu_attack(Enemy* e, const EnPlayer* p, float dt)
 			e->rate = attack_anim_rate(e);
 			play_at(e, 12000);
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			e->slv = 1;
 		} else {
 			pose(e, A_STAND);
@@ -1699,7 +1752,7 @@ static void scu_crawl(Enemy* e, const EnPlayer* p, float dt)
 		// own point: one grab per pass. Until 2026-10-31 the port kept steering it at his feet, and
 		// it grabbed him again each time his second of immunity ran out.
 		if (e->attacking && !e->maria_hit) {
-			blow_maria(e, 250.0f + e->size, 0.6f, 5.0f);
+			blow_others(e, 43, 250.0f + e->size, 0.6f, 5.0f);
 			e->maria_hit = false;       // rearmed every frame, like the grab on James
 		}
 		if (e->attacking && p->alive) {
@@ -2186,7 +2239,7 @@ static void mkn_attack_hit(Enemy* e, const EnPlayer* p)
 	float f = e->frame - MKN_ANIM[e->anim].start;
 	if (!e->attacking || f < 19.0f || f > 22.99f)
 		return;
-	blow_maria(e, 700.0f, 1.0f, 18.0f);
+	blow_others(e, e->anim == 3 ? 44 : 45, 700.0f, 1.0f, 18.0f);
 	if (e->attack_hit || !p->alive)
 		return;
 	float dx = p->x - e->x, dz = p->z - e->z;
@@ -2242,7 +2295,7 @@ static void mkn_stay(Enemy* e, const EnPlayer* p, float dt)
 		e->rate = 1.0f;
 		e->path_angle = e->yaw;
 		e->attacking = true;
-		e->attack_hit = e->maria_hit = false;
+		new_blow(e);
 		e->slv = 4;
 		return;
 	case 4:
@@ -2420,7 +2473,7 @@ static void mkn_attack(Enemy* e, const EnPlayer* p, float dt)       // 0x4c2c70
 			e->frame = MKN_ANIM[a].start;
 			e->rate = mkn_attack_rate(e);
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			e->slv = 1;
 		}
 	} else if (e->slv == 1) {
@@ -2782,7 +2835,7 @@ static void nse_attack_hit(Enemy* e, const EnPlayer* p)
 	// 0x544170 sweeps the pipe's tip (bone 24, 250 out): in the overhead swing's frames it is at most 560
 	// from her, 40 degrees to one side to 14 to the other, in the jab's 790 straight ahead
 	float reach = a3 ? 560.0f : 790.0f, arc = a3 ? 0.6f : 0.35f;
-	blow_maria(e, reach, arc, a3 ? 20.0f : 15.0f);
+	blow_others(e, a3 ? 46 : 47, reach, arc, a3 ? 20.0f : 15.0f);
 	if (e->attack_hit || !p->alive)
 		return;
 	float dx = p->x - e->x, dz = p->z - e->z;
@@ -2812,7 +2865,7 @@ static void nse_attack(Enemy* e, const EnPlayer* p, float dt)          // 0x4ba9
 			e->frame = NSE_ANIM[a].start;
 			e->rate = rate[s_diff] * (hp_rate(e) * 0.005f + 0.5f);   // 0x4b9ef0
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			e->path_angle = e->yaw;
 			set_size(e, 300.0f, 800.0f, false);   // 0x4ba970: her column is wide while she swings
 			play_at(e, 12107 + (int)(rnd() * 1.99f));     // 0x4ba130, SE 0x2f4b / 0x2f4c
@@ -3101,13 +3154,13 @@ static void tyu_attack(Enemy* e, const EnPlayer* p, float dt)
 	if (e->slv == 0) {
 		set_timer(e, time[s_diff]);
 		e->attacking = true;
-		e->attack_hit = e->maria_hit = false;
+		new_blow(e);
 		e->vx = e->vz = 0.0f;
 		e->slv = 1;
 	}
 	// 0x544870: 0..300 along the bite's bone, against James' column (150)
 	if (e->attacking)
-		blow_maria(e, 300.0f, 1.0471976f, 5.0f);
+		blow_others(e, 57, 300.0f, 1.0471976f, 5.0f);
 	if (e->attacking && !e->attack_hit && p->alive && e->p_dist < 300.0f + 150.0f &&
 	    (e->p_dist < 150.0f || fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 1.0471976f)) {
 		e->attack_hit = true;
@@ -3642,7 +3695,7 @@ static void red_attack_hit(Enemy* e, const EnPlayer* p)
 	float f = e->frame - RED_ANIM[e->anim].start;
 	if (f < ATK[k].f0 || f > ATK[k].f1 + 0.99f)
 		return;
-	blow_maria(e, ATK[k].reach + 400.0f, 1.2f, ATK[k].ap);
+	blow_others(e, ATK[k].id, ATK[k].reach + 400.0f, 1.2f, ATK[k].ap);
 	if (e->attack_hit || !p->alive)
 		return;
 	float dx = p->x - e->x, dz = p->z - e->z;
@@ -3658,7 +3711,7 @@ static void red_start_attack(Enemy* e, int a)
 {
 	anim_set(e, a);
 	e->attacking = true;
-	e->attack_hit = e->maria_hit = false;
+	new_blow(e);
 	e->cnt++;
 	e->mlv = RED_ATTACK;
 	e->slv = 1;
@@ -3708,7 +3761,7 @@ static void red_stairs(Enemy* e, const EnPlayer* p, float dt)
 		int an = (e->cnt > 2 || e->z >= -99500.0f) ? 4 : 3;
 		anim_set(e, an);
 		e->attacking = true;
-		e->attack_hit = e->maria_hit = false;
+		new_blow(e);
 		e->cnt++;
 		e->slv = 4;
 	}
@@ -3830,7 +3883,7 @@ static void red_leave(Enemy* e, const EnPlayer* p, float dt)
 		if (p->z > -99400.0f && red_sense(e, p) > 1) {
 			anim_set(e, e->p_dist <= 900.0f && p->x <= 99000.0f && e->x >= 99000.0f ? 3 : 4);
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			e->slv = 2;
 			return;
 		}
@@ -3854,7 +3907,7 @@ static void red_leave(Enemy* e, const EnPlayer* p, float dt)
 	if (e->slv < 7 && p->z > -100000.0f && p->x < 100000.0f && e->p_dist < 1500.0f && p->alive && !combat_busy()) {
 		anim_set(e, e->p_dist <= 900.0f && p->x <= 99000.0f && e->x >= 99000.0f ? 3 : 4);
 		e->attacking = true;
-		e->attack_hit = e->maria_hit = false;
+		new_blow(e);
 		e->slv = 2;
 		return;
 	}
@@ -4053,7 +4106,7 @@ static float frame_in(const Enemy* e) { return e->frame - anim_tab(e)[e->anim].s
 // Maria. Returns true when James was hit.
 static bool swing_hit(Enemy* e, const EnPlayer* p, int id, float ap, float reach, float arc)
 {
-	blow_maria(e, reach, arc, ap);
+	blow_others(e, id, reach, arc, ap);
 	if (e->attack_hit || !p->alive)
 		return false;
 	float dx = p->x - e->x, dz = p->z - e->z;
@@ -4367,7 +4420,7 @@ static bool pap_lunge_hit(Enemy* e, const EnPlayer* p)
 	float dx = d[0] / n * 400.0f, dz = d[2] / n * 400.0f, l = dx * dx + dz * dz;
 	float t = l > 1.0f ? ((p->x - o[0]) * dx + (p->z - o[2]) * dz) / l : 0.0f;
 	t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-	blow_maria(e, 850.0f, 0.4f, 10.0f);
+	blow_others(e, 63, 850.0f, 0.4f, 10.0f);
 	if (e->attack_hit || !p->alive || hypotf(o[0] + dx * t - p->x, o[2] + dz * t - p->z) > 150.0f)
 		return false;
 	e->attack_hit = true;
@@ -4398,7 +4451,7 @@ static void pap_attack(Enemy* e, const EnPlayer* p, float dt)
 		e->ival = behind;
 		set_size(e, 150.0f, 650.0f, false);
 		e->attacking = true;
-		e->attack_hit = e->maria_hit = false;
+		new_blow(e);
 		e->slv = 1;
 		break;
 	}
@@ -4714,7 +4767,7 @@ static void oni_start_thrust(Enemy* e)
 	anim_set(e, 3);
 	e->rate = oni_attack_rate(e);
 	e->attacking = true;
-	e->attack_hit = e->maria_hit = false;
+	new_blow(e);
 }
 
 static void oni_sounds(Enemy* e, float f0)
@@ -4997,11 +5050,11 @@ static void oni_automatic(Enemy* e, const EnPlayer* p, float dt)
 			anim_set(e, 4);
 			e->loops = 0;
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			e->slv = 2;
 		} else if (e->slv == 2) {
 			// 0x4be060: a swing that landed ends the run while James reels from it; no turning in it
-			if (e->attack_hit && !combat_busy()) e->attack_hit = e->maria_hit = false;
+			if (e->attack_hit && !combat_busy()) new_blow(e);
 			bool landed = e->attack_hit;
 			oni_attack_hit(e, p);
 			if (e->loops >= e->amb_n || landed || (e->loops >= 1 && e->p_dist > 2500.0f && frame_in(e) < 11.7f)) {
@@ -5620,7 +5673,7 @@ static void bos_update(Enemy* e, const EnPlayer* p, float dt)
 		case 0:
 			anim_set(e, 2);
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			play_at(e, 18852 + (int)(rnd() * 3.99f));
 			e->slv = 1;
 			break;
@@ -5656,7 +5709,7 @@ static void bos_update(Enemy* e, const EnPlayer* p, float dt)
 		if (e->slv == 0) {
 			anim_set(e, 7);
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			play_at(e, 18850 + (int)(rnd() * 1.99f));
 			e->slv = 1;
 		}
@@ -5791,7 +5844,7 @@ static void arm_turn(Enemy* e, const EnPlayer* p, float dt)
 		bool strike = arm_decide(e, p) == 2;
 		e->ival = e->ival == 0 ? 1 : 0;
 		e->attacking = strike;
-		e->attack_hit = e->maria_hit = false;
+		new_blow(e);
 		anim_set(e, (strike ? 5 : 3) - e->ival);
 		e->frame = ARM_ANIM[e->anim].start;
 		e->anim_end = false;
@@ -5833,7 +5886,7 @@ static void arm_strike(Enemy* e, const EnPlayer* p, float f)
 			if (hypotf(jf - T[i].f0 - vf * k, jr - T[i].r0 - vr * k) > 130.0f)
 				continue;
 			if (who) {
-				blow_maria(e, 600.0f, PI, 10.0f);
+				e->maria_hit = maria_hit(e->x, e->z, e->yaw, 600.0f, PI, 10.0f);
 			} else {
 				e->attack_hit = true;
 				hit_james(p, e->anim == 4 ? 0x46 : 0x47, 10.0f, e);
@@ -5876,7 +5929,7 @@ static void arm_update(Enemy* e, const EnPlayer* p, float dt)
 			e->slv = s;
 			e->ival = e->ival == 0 ? 1 : 0;   // the hands take turns
 			e->attacking = s == 3;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			anim_set(e, (s < 3 ? 3 : 5) - e->ival);
 			e->frame = ARM_ANIM[e->anim].start;
 			e->anim_end = false;
@@ -6322,7 +6375,7 @@ static void edi_update(Enemy* e, const EnPlayer* p, float dt)
 		else if (e->slv == 1 && e->anim_end) {
 			anim_set(e, 7);
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			play_at(e, 11048);          // the shot
 			// the ray (0x544870): James or Maria if it reaches them, walls stop it
 			if (p->alive && line_of_sight(e, p) && e->p_dist < 5000.0f &&
@@ -6361,7 +6414,7 @@ static void edi_update(Enemy* e, const EnPlayer* p, float dt)
 		if (e->slv == 0) {
 			anim_set(e, 8);
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			e->slv = 1;
 		}
 		{
@@ -6584,7 +6637,7 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 		case 0:
 			anim_set(e, 2);
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			e->slv = 1;
 			break;
 		case 1: {
@@ -6638,7 +6691,7 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 		if (e->slv == 0) {
 			anim_set(e, 7);
 			e->attacking = true;
-			e->attack_hit = e->maria_hit = false;
+			new_blow(e);
 			e->slv = 1;
 		}
 		{
