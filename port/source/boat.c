@@ -360,9 +360,9 @@ static void joint_world(int b, float out[3])
 	Mat4 w;
 	mat4_identity(&w);
 	mat4_translate(&w, s_pos[0], s_pos[1], s_pos[2]);
-	mat4_rotate_z(&w, s_rot[2]);
 	mat4_rotate_y(&w, s_rot[1]);
 	mat4_rotate_x(&w, s_rot[0]);
+	mat4_rotate_z(&w, s_rot[2]);
 	Vec4 v = mat4_apply3(&w, vec3(m[0], m[1], m[2]));
 	out[0] = v.x + w.r[0].w, out[1] = v.y + w.r[1].w, out[2] = v.z + w.r[2].w;
 }
@@ -499,9 +499,11 @@ static void model_matrix(Mat4* m)
 {
 	mat4_identity(m);
 	mat4_translate(m, s_pos[0], s_pos[1], s_pos[2]);
-	mat4_rotate_z(m, s_rot[2]);
+	// 0x537190, which 0x537470 takes for the boat's flag 0x80 (0x538690): it rolls and pitches about its own
+	// axes, whichever way it points
 	mat4_rotate_y(m, s_rot[1]);
 	mat4_rotate_x(m, s_rot[0]);
+	mat4_rotate_z(m, s_rot[2]);
 }
 
 void boat_draw(const Mat4* view)

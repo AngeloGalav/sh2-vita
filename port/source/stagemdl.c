@@ -779,9 +779,12 @@ void stagemdl_draw(const Mat4* view)
 		for (int k = 0; k < 8; k++)
 			if (s_turn[k].kind == p->kind)
 				r[0] += s_turn[k].r[0], r[1] += s_turn[k].r[1], r[2] += s_turn[k].r[2];
-		mat4_rotate_z(&model, r[2]);
-		mat4_rotate_y(&model, r[1]);
+		// 0x5545b0 multiplies Z * Y * X (row vectors): the turn about z comes first and the one about x last, so
+		// that a key turned by (pi / 2, 0, a) lies flat with its heading a. (The port had the order the other way
+		// round, and nearly every key, plate and tool stood on its edge.)
 		mat4_rotate_x(&model, r[0]);
+		mat4_rotate_y(&model, r[1]);
+		mat4_rotate_z(&model, r[2]);
 		float k = stay_scale(p->kind);
 		if (k != 1.0f)
 			mat4_scale(&model, k, k, k);
