@@ -696,6 +696,18 @@ static Place* item_place(int item)
 	return r;
 }
 
+// Where the stage's model of a kind is while it shows (0x537950 and its +0x1c).
+bool stagemdl_place(int kind, float pos[3])
+{
+	float d2;
+	for (int i = 0; i < s_nplaces; i++)
+		if (s_places[i].kind == kind && !s_places[i].gone && shown(&s_places[i], 0.0f, 0.0f, &d2)) {
+			memcpy(pos, s_places[i].pos, 3 * sizeof(float));
+			return true;
+		}
+	return false;
+}
+
 bool stagemdl_item_y(int item, float* y)
 {
 	for (int i = 0; i < s_nplaces; i++)

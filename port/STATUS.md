@@ -290,6 +290,7 @@ these are the eight faults that test found):
 | Keys, plates, tools and papers lie flat where they were on their edge; the boat rolls about its own axis | every room with something to pick up, the lake | `stagemdl.c`, `boat.c` |
 | The music box plays: the table turns with the boxes and the key on it, the little doors and the crank move; with a wrong order the crank turns | hotel lobby | `stagemdl.c`, `prog_hotel.c` |
 | The refrigerator stands shut until Maria and James open it, and open afterwards | hospital, Nowhere side | `stagemdl.c`, `motion.py` (new `chr/item/b_rei_shut.s3a`, `b_rei_open.s3a`) |
+| Set camera shots while James stands there: the letter in the newspaper box, the pipe on the car, the statue, the doghouse, the monument, the porch with the wrench (night); Maria at the barrier | both halves of the town, Born From a Wish | `prog_stagefn.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` are new,
 so a release needs a repack and has to say so.

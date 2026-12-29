@@ -881,6 +881,76 @@ void prog_stagefn_parts(int stage, float dt)
 	stageparts_tick(stage, bgm_room_id(ev_glb_crd(), pos[0], pos[2]), dt);
 }
 
+// The event cameras the tiles of the open stages hold while James stands somewhere, run for the 3 x 3 tiles of
+// 20000 units round him (the ids as in stagewalls.c). s_cam_on is 0x1d86624, 0x1d86728 and 0x1d85c98: let go of
+// (0x51d170) a little further out than taken.
+static bool s_cam_on;
+
+static bool tile_near(const float* me, int base, int id)
+{
+	int d = id - (((int)(me[0] * 5e-05f + 16.0f)) * 32 + (int)(me[2] * 5e-05f + 16.0f) - base);
+	return d >= 0 && d < 96 && d % 32 < 3;
+}
+
+static float flat2(const float* me, float x, float z) { return (me[0] - x) * (me[0] - x) + (me[2] - z) * (me[2] - z); }
+
+static void tile_cameras(int stage, const float* me)
+{
+	const float R1 = 640000.0f, R2 = 810000.0f;       // 0x73c750, 0x73c754
+	if (stage == 14) {
+		if (tile_near(me, 0x1b4, 0)) {                 // 0x594280: at the letter and at the pipe in the car
+			static const float e1[3] = { -73750.0f, -2000.0f, 62250.0f }, a1[3] = { -73998.6f, -1568.7f, 62203.0f };
+			static const float e2[3] = { -69500.0f, -2700.0f, 62800.0f }, a2[3] = { -69718.273f, -2278.82f, 62641.996f };
+			float p[3];
+			if (stagemdl_place(0x721, p) && flat2(me, p[0], p[2]) < R1)
+				gamecam_event(e1, a1, 0.171806f, 716.0f);
+			else if (stagemdl_place(0x745, p) && flat2(me, p[0], p[2] - 50.0f) < R1)
+				gamecam_event(e2, a2, 0.0f, 822.0f);
+		}
+		if (tile_near(me, 0x1b4, 0x61)) {              // 0x5943e0
+			static const float eye[3] = { -17762.0f, 300.0f, 88501.0f }, at[3] = { -17625.434f, 713.098f, 88254.625f };
+			float d = flat2(me, -17500.0f, 87900.0f);
+			s_cam_on = p_flag(251) && !p_flag(258) && me[2] >= 87900.0f && (s_cam_on ? d <= R2 : d < R1);
+			if (s_cam_on)
+				gamecam_event(eye, at, 0.0f, 384.0f);
+		} else if (tile_near(me, 0x1b4, 0x3f)) {       // 0x5944e0
+			static const float eye[3] = { -22860.0f, -1000.0f, 54484.0f }, at[3] = { -23047.426f, -858.912f, 54042.449f };
+			float d = flat2(me, -23634.0f, 52413.0f);
+			s_cam_on = p_flag(11) && (s_cam_on ? d <= R2 : d < R1);
+			if (s_cam_on)
+				gamecam_event(eye, at, 0.0f, 600.0f);
+		} else {
+			s_cam_on = false;
+		}
+	} else if (stage == 5) {
+		if (tile_near(me, 0x171, 0xa0)) {              // 0x59ea20
+			static const float eye[3] = { -2177.0f, -1000.0f, 11429.0f }, at[3] = { -2528.265f, -836.968f, 11112.719f };
+			float d = flat2(me, -3500.0f, 10126.0f);
+			s_cam_on = s_cam_on ? d <= R1 : d < 360000.0f;
+			if (s_cam_on)
+				gamecam_event(eye, at, 0.0f, 448.0f);
+		} else {
+			s_cam_on = false;
+		}
+		if (tile_near(me, 0x171, 0x9e) && p_flag(251)) {        // 0x59eac0
+			static const float e1[3] = { -5381.0f, -1220.0f, -23887.0f }, a1[3] = { -5816.188f, -1135.927f, -24118.393f };
+			static const float e2[3] = { -3802.0f, -3765.0f, -20778.0f }, a2[3] = { -3986.468f, -3455.795f, -21124.936f };
+			if (me[0] > -8000.0f && me[0] < -6500.0f && me[2] > -25327.0f && me[2] < -23975.0f)
+				gamecam_event(e1, a1, 0.0f, 653.0f);
+			else if (flat2(me, -6500.0f, -24625.0f) <= 12250000.0f && me[2] > -26500.0f && me[2] < -22340.0f)
+				gamecam_event(e2, a2, 0.0f, 448.0f);
+		}
+	} else if (stage == 54 && tile_near(me, 0x212, 0) && !p_flag(721)) {     // 0x573e20 (Born From a Wish)
+		static const float eye[3] = { 0.0f, -2000.0f, 39000.0f };                 // 0x8c870c, following James
+		s_cam_on = s_cam_on ? me[2] >= 39500.0f : me[0] > -5000.0f && me[0] < 4500.0f && me[2] > 40000.0f;
+		const float at[3] = { me[0], me[1] - 300.0f, me[2] };
+		if (s_cam_on)
+			gamecam_event(eye, at, 0.0f, 600.0f);
+	} else {
+		s_cam_on = false;
+	}
+}
+
 void prog_stagefn_tick(int stage, float dt)
 {
 	float pos[3], yaw;
@@ -903,6 +973,7 @@ void prog_stagefn_tick(int stage, float dt)
 		return;
 	frame_sounds(stage, room, pos, yaw, dt);
 	stageparts_tick(stage, room, dt);   // the map part switches (stageparts.c)
+	tile_cameras(stage, pos);
 	switch (stage) {
 	case 30: well_wall_tick(room); break;
 	case 34:

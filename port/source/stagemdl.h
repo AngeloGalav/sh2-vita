@@ -15,6 +15,7 @@ void stagemdl_preload(int stage, float x, float z);
 // An item's placed model near James: its height; and it goes, while the program taking it still runs.
 bool stagemdl_item_y(int item, float* y);
 void stagemdl_item_taken(int item);
+bool stagemdl_place(int kind, float pos[3]);    // where the stage's model of a kind stands, false while it does not show
 // What James' head turns to besides enemies (0x542300): the 0x7xx models lying about (pickups, keys, coins)
 // from 600 over his chest to 1000 under it, and the people the stage's code placed. y is his feet.
 int stagemdl_look_points(float (*out)[3], int max, float y);
