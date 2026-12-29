@@ -2919,7 +2919,7 @@ static void nse_init(Enemy* e, int status, bool tough)
 // PC en_tyu code (EnLOCAL kind 3): 0x4b0420 control main, 0x4b0370 automatic, 0x4ae1f0 init,
 // states 0x4af6f0 wander, 0x4afa00 chase, 0x4afb90 go to a target, 0x4afd00 run off, 0x4aff00 /
 // 0x4b00f0 walls and ceilings, 0x4ae360 bite, 0x4ae3e0 damage, 0x4ae730 dying, 0x4af450 event.
-// The event creepers are left out; the nests' swarm spawning is under "creeper nests" below.
+// The nests' swarm spawning is under "creeper nests" below.
 //
 // Climbing (states 4 / 5). A creeper listed on a wall (status 1 or 3) holds on to the wall
 // the PC's probe finds (wall_stand, 0x4ae7d0) and scuttles about on it (0x4aff00): its
@@ -3452,6 +3452,55 @@ static void tyu_dying(Enemy* e)                                        // 0x4ae7
 	}
 }
 
+// 0x4af450, the prison's two unseen ones (status 6, no motion and so no model): behind the bars of their
+// cells one hears steps, one in ten times the muttering (0x4ae0f0). They can be hit, go down once the
+// endurance is gone and come round 2 seconds later.
+static bool unseen(const Enemy* e) { return e->kind == EN_KIND_TYU && e->status == 6; }
+
+static void tyu_event(Enemy* e, float dt)
+{
+	static const float rate[5] = { 0, 10, 20, 50, 100 };         // 0x4ae080
+	e->vx = e->vz = 0.0f;
+	if (e->slv == 2) {
+		if (check_damage(e)) {
+			if (is_dead(e)) {
+				reset_damage(e);
+			} else {
+				reduce_hp(e);
+				set_timer(e, is_dead(e) ? 300 : 120);
+			}
+		}
+		if (reduce_timer(e, ticks60(dt)) > 0)
+			return;
+		if (is_dead(e)) {
+			go_raw(e, TYU_DYING);
+			return;
+		}
+		add_hp(e, 100.0f);
+		set_size(e, 150.0f, 1000.0f, false);
+		e->sound_wait = 120.0f;
+		e->slv = 1;
+		return;
+	}
+	if (check_damage(e)) {
+		if (reduce_hp(e) <= 0.0f) {
+			set_size(e, 150.0f, 250.0f, false);
+			set_timer(e, is_dead(e) ? 300 : 120);
+			e->slv = 2;
+		} else {
+			e->sound_wait = 40.0f + rnd_signed(-15.0f, 0.1f);
+		}
+	}
+	e->hb = e->shock = 0.0f;
+	if ((e->sound_wait -= pc_frames(dt)) <= 0.0f) {
+		bool other = rnd() < 0.1f;
+		float n = other ? 120.0f : 24.0f, pos[3] = { e->x, e->y, e->z };
+		sfx_play_at(other ? 0x4274 : 0x4273, 1.0f, pos);
+		e->sound_wait = n + rnd_signed(-n * 0.2f, 0.1f);
+	}
+	e->endurance = fminf(fminf(e->endurance + rate[s_diff] * dt, e->endurance_max), e->hp);
+}
+
 static void tyu_update(Enemy* e, const EnPlayer* p, float dt)
 {
 	e->p_dist = hypotf(p->x - e->x, p->z - e->z);
@@ -3459,9 +3508,8 @@ static void tyu_update(Enemy* e, const EnPlayer* p, float dt)
 		return;
 	switch (e->mlv) {
 	case TYU_TARGET: tyu_target(e, p, dt); break;
-	case TYU_WANDER: case TYU_EVENT:
-		tyu_wander(e, p, dt);
-		break;
+	case TYU_WANDER: tyu_wander(e, p, dt); break;
+	case TYU_EVENT: tyu_event(e, dt); break;
 	case TYU_WALL: tyu_on_wall(e, p, dt); break;
 	case TYU_CEILING: tyu_on_ceiling(e, p, dt); break;
 	case TYU_CHASE: tyu_chase(e, p, dt); break;
@@ -3513,7 +3561,15 @@ static void tyu_init(Enemy* e, int status)
 			e->mlv = TYU_CEILING;
 		}
 		break;
-	default: break;                     // 6 event: on the floor here
+	case 6: {
+		static const float hp6[5] = { 200, 600, 1200, 2200, 3000 }, en6[5] = { 1, 300, 520, 750, 1000 };
+		e->mlv = TYU_EVENT;
+		e->rate = 0.0f;
+		set_size(e, 150.0f, 1000.0f, true);
+		set_hp(e, hp6[s_diff], en6[s_diff]);
+		return;
+	}
+	default: break;
 	}
 	set_hp(e, vitality[s_diff], endurance[s_diff]);
 }
@@ -7478,7 +7534,7 @@ void enemy_draw(const Mat4* view, float dt)
 {
 	for (int i = 0; i < ENEMY_MAX; i++) {
 		Enemy* e = &s_en[i];
-		if (!e->used || !s_mdl[e->model].loaded)
+		if (!e->used || !s_mdl[e->model].loaded || unseen(e))
 			continue;
 		Character* c = &s_mdl[e->model].chr;
 		Mat4 model, mv;
@@ -7575,7 +7631,7 @@ bool enemy_is_down(const Enemy* e)
 		return e->mlv == NSE_DOWN || (e->mlv == NSE_DAMAGE && e->slv == 2);
 	// a creeper on the floor counts as down, so stomps reach it; not on a wall, the ceiling or falling
 	if (e && e->kind == EN_KIND_TYU)
-		return e->mlv != TYU_WALL && e->mlv != TYU_CEILING && !(e->mlv == TYU_DAMAGE && e->slv == 10);
+		return !unseen(e) && e->mlv != TYU_WALL && e->mlv != TYU_CEILING && !(e->mlv == TYU_DAMAGE && e->slv == 10);
 	if (e && e->kind == EN_KIND_RED)
 		return false;
 	if (e && e->kind == EN_KIND_PAP)
@@ -7674,7 +7730,7 @@ void enemy_damage(Enemy* e, int attack_id, float ap, float sp, float dir_x, floa
 			go(e, SCU_CONFUSE);
 		if (e->kind == EN_KIND_SCU || e->kind == EN_KIND_MKN || e->kind == EN_KIND_NSE)
 			return;
-		if (e->kind == EN_KIND_TYU)
+		if (e->kind == EN_KIND_TYU && !unseen(e))
 			ap = e->hp;              // 0x4ae3e0: the spray kills a creeper at once
 	}
 	hit_sound(e, attack_id);

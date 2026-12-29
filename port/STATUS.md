@@ -293,6 +293,7 @@ these are the eight faults that test found):
 | Set camera shots while James stands there: the letter in the newspaper box, the pipe on the car, the statue, the doghouse, the monument, the porch with the wrench (night); Maria at the barrier | both halves of the town, Born From a Wish | `prog_stagefn.c` |
 | The Mannequin in room 205 lies in the dark and gets up as James takes the flashlight; by day in the west of the town others leap over the hedges at him, and one drops from a wall at night | Wood Side 205, the road to the park | `enemy.c`, `prog_apart.c` |
 | The Hyper Spray costs James health down to 0 on normal and hard | anywhere, once it is found | `combat.c` |
+| The prison's two unseen creepers: steps and mutters from behind the bars of two cells, never seen; they can be shot | the prison's cells (`ps25`, `ps29`) | `enemy.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` are new,
 so a release needs a repack and has to say so.
