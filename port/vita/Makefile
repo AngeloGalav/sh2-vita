@@ -28,7 +28,7 @@ CFLAGS    := -O2 -g -Wall -Wno-unused-function -ffast-math -fno-strict-aliasing 
 
 LIBS      := -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub \
              -lSceShaccCg_stub -lSceKernelDmacMgr_stub -lSceGxm_stub -lSceDisplay_stub \
-             -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub -lSceAppMgr_stub -lSceAppUtil_stub \
+             -lSceCtrl_stub -lSceAudio_stub -lSceAppMgr_stub -lSceAppUtil_stub \
              -lSceCommonDialog_stub -lSceSysmodule_stub -lScePower_stub -lSceIme_stub \
              -lSceRtc_stub -lSceLibKernel_stub -lSceKernelThreadMgr_stub -lstdc++ -lpthread -lm -lc
 

@@ -70,7 +70,6 @@ enum {
 	PAD_CROSS = 1 << 0, PAD_CIRCLE = 1 << 1, PAD_SELECT = 1 << 2, PAD_START = 1 << 3,
 	PAD_RIGHT = 1 << 4, PAD_LEFT = 1 << 5, PAD_UP = 1 << 6, PAD_DOWN = 1 << 7,
 	PAD_R = 1 << 8, PAD_L = 1 << 9, PAD_TRIANGLE = 1 << 10, PAD_SQUARE = 1 << 11,
-	PAD_REAR_L = 1 << 14, PAD_REAR_R = 1 << 15,       // the rear touch pad's outer lower corners
 	PAD_RS_RIGHT = 1 << 24, PAD_RS_LEFT = 1 << 25, PAD_RS_UP = 1 << 26, PAD_RS_DOWN = 1 << 27,   // the sticks as buttons
 	PAD_LS_RIGHT = 1 << 28, PAD_LS_LEFT = 1 << 29, PAD_LS_UP = 1 << 30, PAD_LS_DOWN = 1u << 31,
 };

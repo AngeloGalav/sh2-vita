@@ -4,8 +4,8 @@ James is controlled the PC way. The Options' Control Type is the PC's: Rotationa
 type: the left stick turns him and walks him forward or back) or Directional Style (the "2D" type,
 see below). The buttons are actions; every action can be rebound on the Buttons page of the Options'
 Controls tab (`controls.c`), and the bindings are kept in `controls.txt` next to `options.txt`. Where the
-notes below name the C-Stick, ZL and ZR they come from sh23ds: on the Vita these are the right stick and
-the rear touch pad's lower corners.
+notes below name the C-Stick, ZL and ZR they come from sh23ds: on the Vita the C-Stick is the right stick,
+and there is no ZL or ZR.
 
 ## PS Vita defaults
 
@@ -21,9 +21,9 @@ the rear touch pad's lower corners.
 | SELECT | Pause menu | |
 | Left stick / D-Pad | Move | Move the cursor |
 | Right stick | Camera (targets while aiming) | |
-| Rear touch pad's lower corners | Strafe; both together turn James round | |
 
-The next weapon, quick heal and quick turn have no button by default; bind one in the Options (a D-Pad direction bound to an action no longer moves James).
+The touch pads are not read. Strafing (both sides together turn James round), the next weapon, quick heal
+and quick turn have no button by default; bind one in the Options (a D-Pad direction bound to an action no longer moves James).
 
 The layout is sh3-vita's (https://github.com/AngeloGalav/sh3-vita). L is the PC's Look: held, the search
 view ahead of James. The guard (0x533e60) is on the PC's run key with the weapon down; here it wants R too.

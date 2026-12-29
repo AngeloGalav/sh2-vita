@@ -32,8 +32,8 @@ typedef enum {
 	ACT_COUNT
 } ControlsAction;
 
-#define GK_LOOK     PAD_REAR_L
-#define GK_TURN180  PAD_REAR_R
+#define GK_LOOK     (1u << 14)     // no button of the console has these two bits
+#define GK_TURN180  (1u << 15)
 #define GK_STRAFE_L PAD_RS_LEFT
 #define GK_STRAFE_R PAD_RS_RIGHT
 #define GK_MAP      PAD_RS_UP
@@ -60,5 +60,5 @@ void controls_menu_open(void);
 bool controls_menu_update(u32 down);
 // The Buttons page waits for the key to bind (main.c leaves the keys as they are meanwhile).
 bool controls_capturing(void);
-// The buttons in k as text ("Cross", "L / Rear left"), "-" when there are none.
+// The buttons in k as text ("Cross", "L / Up"), "-" when there are none.
 const char* controls_key_text(u32 k, char* out, size_t n);

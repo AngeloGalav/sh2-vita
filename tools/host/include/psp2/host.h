@@ -60,11 +60,6 @@ enum { SCE_CTRL_MODE_ANALOG_WIDE = 2 };
 typedef struct { uint64_t timeStamp; uint32_t buttons; uint8_t lx, ly, rx, ry; } SceCtrlData;
 int sceCtrlSetSamplingMode(int mode);
 int sceCtrlPeekBufferPositive(int port, SceCtrlData* d, int n);
-enum { SCE_TOUCH_PORT_FRONT = 0, SCE_TOUCH_PORT_BACK = 1, SCE_TOUCH_SAMPLING_STATE_START = 1 };
-typedef struct { int16_t x, y; } SceTouchReport;
-typedef struct { uint32_t reportNum; SceTouchReport report[8]; } SceTouchData;
-int sceTouchSetSamplingState(int port, int state);
-int sceTouchPeek(int port, SceTouchData* d, int n);
 
 // system
 typedef struct { int x; } SceAppUtilInitParam;

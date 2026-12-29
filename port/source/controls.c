@@ -4,7 +4,7 @@
 #include "sfx.h"
 #include "font.h"
 
-#define BINDABLE (PAD_CROSS | PAD_CIRCLE | PAD_TRIANGLE | PAD_SQUARE | PAD_L | PAD_R | PAD_REAR_L | PAD_REAR_R | PAD_SELECT | PAD_UP | \
+#define BINDABLE (PAD_CROSS | PAD_CIRCLE | PAD_TRIANGLE | PAD_SQUARE | PAD_L | PAD_R | PAD_SELECT | PAD_UP | \
                   PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_RS_UP | PAD_RS_DOWN | PAD_RS_LEFT | \
                   PAD_RS_RIGHT)
 
@@ -26,9 +26,9 @@ static struct {
 // As sh3-vita's (github.com/AngeloGalav/sh3-vita): the left stick and the D-Pad move James, the right
 // stick the camera (targets while aiming). Cross acts, Square runs (guards with R held), Triangle the
 // map, Circle the flashlight (and back in menus), START the items, SELECT the pause menu, R aims, L
-// puts the camera behind James; the rear pad's outer lower corners strafe, both together turn him
-// round (0x54b290). The next weapon, quick heal and quick turn have no button until the player binds
-// one (a D-Pad direction bound to an action no longer moves James).
+// puts the camera behind James. The touch pads are not read. Strafing (both sides together turn him
+// round, 0x54b290), the next weapon, quick heal and quick turn have no button until the player binds one
+// (a D-Pad direction bound to an action no longer moves James).
 u32 controls_default(ControlsAction act)
 {
 	switch (act) {
@@ -40,8 +40,6 @@ u32 controls_default(ControlsAction act)
 	case ACT_ITEMS: return PAD_START;
 	case ACT_MAP: return PAD_TRIANGLE;
 	case ACT_PAUSE: return PAD_SELECT;
-	case ACT_STRAFE_LEFT: return PAD_REAR_L;
-	case ACT_STRAFE_RIGHT: return PAD_REAR_R;
 	case ACT_TARGET_LEFT: return PAD_RS_LEFT;   // 0x54f100, two keys on the PC
 	case ACT_TARGET_RIGHT: return PAD_RS_RIGHT;
 	case ACT_CANCEL: return PAD_CIRCLE;
@@ -98,7 +96,8 @@ void controls_init(const char* dir)
 			snprintf(name, sizeof name, "%s", controls_name((ControlsAction)a));
 			for (char* p = name; *p; p++)
 				if (*p == ' ') *p = '_';
-			if (!strcmp(name, act)) {
+			// a file from before 2026-12-29 can hold the rear touch pad: that action is back at its default
+			if (!strcmp(name, act) && (!keys || (keys & BINDABLE))) {
 				C.user[a] = keys & BINDABLE;
 				C.set[a] = true;
 			}
@@ -150,7 +149,7 @@ static const char* key_names(u32 k, char* out, size_t n)
 {
 	static const struct { u32 bit; const char* name; } K[] = {
 		{ PAD_CROSS, "Cross" }, { PAD_CIRCLE, "Circle" }, { PAD_TRIANGLE, "Triangle" }, { PAD_SQUARE, "Square" }, { PAD_L, "L" },
-		{ PAD_R, "R" }, { PAD_REAR_L, "Rear left" }, { PAD_REAR_R, "Rear right" }, { PAD_START, "START" },
+		{ PAD_R, "R" }, { PAD_START, "START" },
 		{ PAD_SELECT, "SELECT" },
 		{ PAD_UP, "Up" }, { PAD_DOWN, "Down" }, { PAD_LEFT, "Left" }, { PAD_RIGHT, "Right" },
 		{ PAD_RS_UP, "R-Stick up" }, { PAD_RS_DOWN, "R-Stick down" }, { PAD_RS_LEFT, "R-Stick left" },

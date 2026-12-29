@@ -285,6 +285,7 @@ these are the eight faults that test found):
 | The well's wall gives way at the blow, with the weapon still up; doors and other events met with the weapon up | well, everywhere | `main.c` |
 | James stays in the picture down the long stairs; he is a little slower on slopes and stairs, as on the PC | Historical Society to the prison, stairs everywhere | `main.c` |
 | The light behind the chosen word fades out at both ends | title menu | `titlemenu.c` |
+| The touch pads do nothing (asked for by the user); strafing has no button until one is bound | everywhere, Options > Controls > Buttons | `sys.c`, `controls.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` are new,
 so a release needs a repack and has to say so.

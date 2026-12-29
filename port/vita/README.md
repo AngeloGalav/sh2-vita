@@ -52,7 +52,7 @@ installs it from there. `vita_log.txt` starts over at every launch, so run `pull
 
 | File in `port/source/vita/` | Does |
 | --- | --- |
-| `sys.c`, `sys.h` | Start-up, the log, time, threads and locks, files (`sys_open`, `DATA_DIR`), buttons, sticks and touch, the system's language, memory |
+| `sys.c`, `sys.h` | Start-up, the log, time, threads and locks, files (`sys_open`, `DATA_DIR`), buttons and sticks, the system's language, memory |
 | `snd.c`, `snd.h` | 24 voices mixed in software into one 48 kHz SceAudioOut port |
 | `vmath.c`, `vmath.h` | Vectors and matrices, OpenGL's clip space |
 | `texture.c`, `texture.h` | Textures: the pack's `.t3x` files (ETC1, DXT1 and DXT5 stay compressed), uploads, sampling |
@@ -68,8 +68,8 @@ installs it from there. `vita_log.txt` starts over at every launch, so run `pull
   the time it took.
 - After a change to the shaders or to what is drawn, write the list again:
   `python3 tools/host/suite.py ... --programs port/source/vita/gfx_program_list.h`.
-- Controls: `controls_default` and [CONTROLS.md](../CONTROLS.md). ZL / ZR are the rear touch pad's outer
-  lower corners.
+- Controls: `controls_default` and [CONTROLS.md](../CONTROLS.md). The touch
+  pads are not read.
 
 What works and what is open is in [STATUS.md](../STATUS.md). Vita3K freezes at the first frame of any
 vitaGL program, so it can't be used to check the picture.

@@ -548,7 +548,7 @@ static u32 parse_keys(const char* s)
 {
 	static const struct { const char* n; u32 k; } K[] = {
 		{ "A", PAD_CROSS }, { "B", PAD_CIRCLE }, { "X", PAD_TRIANGLE }, { "Y", PAD_SQUARE }, { "L", PAD_L }, { "R", PAD_R },
-		{ "ZL", PAD_REAR_L }, { "ZR", PAD_REAR_R }, { "START", PAD_START }, { "SELECT", PAD_SELECT },
+		{ "START", PAD_START }, { "SELECT", PAD_SELECT },
 		{ "UP", PAD_UP }, { "DOWN", PAD_DOWN }, { "LEFT", PAD_LEFT }, { "RIGHT", PAD_RIGHT },
 	};
 	u32 k = 0;

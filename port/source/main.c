@@ -5689,7 +5689,7 @@ int main(void)
 			perf_event("flashlight", "the Back button is not bound to the flashlight (its keys %#lx)",
 			           (unsigned long)controls_keys(ACT_FLASHLIGHT));
 		}
-		if (viewer && (down & PAD_REAR_L))
+		if (viewer && (down & PAD_L))
 			s_render_mode = (s_render_mode + 1) % 3;
 
 		Stick cp = pad_left(), cs = pad_right();

@@ -112,11 +112,10 @@ The first time each shader is needed it is compiled and kept on the card, so the
 | SELECT | Pause menu | |
 | Left stick / D-Pad | Move | Move the cursor |
 | Right stick | Camera (targets while aiming) | |
-| Rear touch pad's lower corners | Strafe; both together turn James round | |
 
 This is the layout of [sh3-vita](https://github.com/AngeloGalav/sh3-vita). Kicks and stomps are Cross with the weapon down, on an enemy on the floor. On the picture puzzles with buttons (the elevators) the left stick or the D-Pad moves a cursor and Cross presses.
 
-The next weapon, quick heal and quick turn have no button by default; bind one in *Options*, *Controls*, *Buttons* (a D-Pad direction bound to an action no longer moves James).
+The touch pads are not used. Strafing, the next weapon, quick heal and quick turn have no button by default; bind one in *Options*, *Controls*, *Buttons* (a D-Pad direction bound to an action no longer moves James).
 
 In menus, Cross confirms and Circle goes back, whatever the console's own setting. Every action can be rebound in *Options*, *Controls*, *Buttons*, where *Defaults* brings this layout back. More in [CONTROLS.md](port/CONTROLS.md).
 

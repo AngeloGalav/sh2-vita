@@ -131,8 +131,6 @@ int sceCtrlPeekBufferPositive(int port, SceCtrlData* d, int n)
 	}
 	return 1;
 }
-int sceTouchSetSamplingState(int p, int s) { (void)p; (void)s; return 0; }
-int sceTouchPeek(int p, SceTouchData* d, int n) { (void)p; (void)n; d->reportNum = 0; return 1; }
 int sceAppUtilInit(SceAppUtilInitParam* i, SceAppUtilBootParam* b) { (void)i; (void)b; return 0; }
 int sceAppUtilSystemParamGetInt(int id, int* v)
 {

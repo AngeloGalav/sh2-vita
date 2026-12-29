@@ -7,7 +7,6 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/system_param.h>
-#include <psp2/touch.h>
 #include <malloc.h>
 #include <math.h>
 #include <stdarg.h>
@@ -207,7 +206,6 @@ static void console_init(void)
 		return;
 	done = true;
 	sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
-	sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
 	SceAppUtilInitParam init = { 0 };
 	SceAppUtilBootParam boot = { 0 };
 	sceAppUtilInit(&init, &boot);
@@ -253,12 +251,6 @@ void pad_read(void)
 	s_right = stick(pad.rx, pad.ry);
 	k |= stick_keys(s_left, PAD_LS_RIGHT, PAD_LS_LEFT, PAD_LS_UP, PAD_LS_DOWN);
 	k |= stick_keys(s_right, PAD_RS_RIGHT, PAD_RS_LEFT, PAD_RS_UP, PAD_RS_DOWN);
-	// the rear pad reports 1920 x 890 or so; the fingers that hold the console rest nearer the middle
-	SceTouchData rear;
-	if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &rear, 1) > 0)
-		for (unsigned i = 0; i < rear.reportNum; i++)
-			if (rear.report[i].y > 600 && (rear.report[i].x < 480 || rear.report[i].x >= 1440))
-				k |= rear.report[i].x < 960 ? PAD_REAR_L : PAD_REAR_R;
 	s_down = k & ~s_held;
 	s_held = k;
 }
