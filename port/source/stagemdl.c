@@ -64,6 +64,7 @@ static int s_nmodels;
 static int s_stage = -1;
 static u32 s_frame;
 static float s_play = -1.0f;      // seconds into the music box's tune, < 0 when it is not playing
+static float s_crank, s_crank_v;  // the box's crank: its angle (0x1d85f60) and what is left of its turn (0x1d85fa8)
 
 // Characters the stages' room functions put in play themselves, outside any scene: CharaCreate (0x48fcc0) at a
 // fixed place and a motion setter with an id, whose record (frames, speed, loop) the setter's table holds. The
@@ -315,6 +316,16 @@ void stagemdl_prefetch(int stage, float x, float z, void (*want)(const char* pat
 
 void stagemdl_music_box(float seconds) { s_play = seconds; }
 
+// The end of 0x57c470 EvProgOrgel: the crank turns at 0x6315e0 * 0x1d85fa8 * 0x6a7908 rad/s. 0x1d85fa8 is set to
+// 3 on every frame of states 0x17, 0x18 and 10 (wound) and runs out by the second in the others.
+void stagemdl_music_box_tick(float dt, bool wound)
+{
+	if (s_play >= 0.0f)
+		s_play += dt;
+	s_crank_v = fmaxf((wound ? 3.0f : s_crank_v) - dt, 0.0f);
+	s_crank = fmodf(s_crank + dt * 0.0666667f * s_crank_v * 1.0471976f, 6.2831855f);
+}
+
 static struct { int kind, idx; float dy; } s_lift[8];
 
 // The idx-th of the stage's models of that kind stands dy lower (Y down) than its place says.
@@ -397,27 +408,17 @@ static void mul34(Mtx34* o, const Mtx34* a, const Mtx34* b)
 	*o = r;
 }
 
-// A bone's rotation as the PC keeps it, x, y and z applied as z * y * x (chr.c's order). The PC
-// reads it, changes a component and writes it back (0x538b80 / 0x538c30); the port adds to the
-// components of the bind rotation, which are 0 for the parts moved here except bone 2 of the box.
-static void turn(Mtx34* L, float ax, float ay, float az)
+// 0x54f9a0 (0x538c30): a turn of a bone goes round its rest place, outside its bind rotation and the half turn
+// of the stay objects (stay_turned; a turn about x or z is the other way round seen from inside it).
+static void turn(Mtx34* L, int axis, float a)
 {
-	float (*R)[4] = L->m;
-	float x, y, z;
-	if (fabsf(R[2][0]) < 0.9999f) {
-		y = -asinf(R[2][0]);
-		x = atan2f(R[2][1], R[2][2]);
-		z = atan2f(R[1][0], R[0][0]);
-	} else {
-		y = R[2][0] < 0.0f ? (float)M_PI / 2.0f : -(float)M_PI / 2.0f;
-		z = 0.0f;
-		x = R[2][0] < 0.0f ? atan2f(R[0][1], R[0][2]) : atan2f(-R[0][1], -R[0][2]);
+	int i = (axis + 1) % 3, j = (axis + 2) % 3;
+	float c = cosf(a), s = sinf(a);
+	for (int k = 0; k < 3; k++) {
+		float u = L->m[i][k], v = L->m[j][k];
+		L->m[i][k] = c * u - s * v;
+		L->m[j][k] = s * u + c * v;
 	}
-	x += ax, y += ay, z += az;
-	float cx = cosf(x), sx = sinf(x), cy = cosf(y), sy = sinf(y), cz = cosf(z), sz = sinf(z);
-	R[0][0] = cz * cy; R[0][1] = cz * sy * sx - sz * cx; R[0][2] = cz * sy * cx + sz * sx;
-	R[1][0] = sz * cy; R[1][1] = sz * sy * sx + cz * cx; R[1][2] = sz * sy * cx - cz * sx;
-	R[2][0] = -sy;     R[2][1] = cy * sx;                R[2][2] = cy * cx;
 }
 
 // 0x57b5c0 (called with T = 15 seconds while the right order plays) as a function of the time t.
@@ -429,6 +430,7 @@ static void turn(Mtx34* L, float ax, float ay, float az)
 // about z by theta and goes round x = -135 sin(theta - pi/4) - 103, y = 135 cos(theta - pi/4) -
 // 103, stopping at theta = 11 pi / 4.
 static bool stay_turned(int kind);
+static float stay_scale(int kind);
 
 static void pose(Character* c, int kind, float t)
 {
@@ -444,16 +446,22 @@ static void pose(Character* c, int kind, float t)
 			float a = b == 0 || b == 6 || b == 7 ? lid : b == 8 ? -lid :
 			          b == 2 ? (t <= 0.1f * T ? 0.0f : t >= 0.9f * T ? (float)M_PI : k2 * (t - 0.1f * T)) : 0.0f;
 			if (a != 0.0f)
-				turn(&L, 0.0f, a, 0.0f);
+				turn(&L, 1, a);
+			if (b == 3)
+				turn(&L, 2, turned * s_crank);
+		} else if (kind == 0x524 && b == 2 && ev_flag(472)) {
+			turn(&L, 1, (float)M_PI);     // 0x57c2c0 (room 0x92): it stays where the tune left it
+		} else if (kind == 0x524 && b == 3 && s_crank != 0.0f) {
+			turn(&L, 2, turned * s_crank);
 		} else if (kind >= 0x718 && kind <= 0x71a && b == 0 && spin != 0.0f) {
-			turn(&L, 0.0f, spin, 0.0f);
-			L.m[0][3] = 135.0f * sinf(spin);
-			L.m[2][3] = 135.0f * (cosf(spin) - 1.0f);
+			turn(&L, 1, spin);
+			L.m[0][3] = turned * 135.0f * sinf(spin);
+			L.m[2][3] = turned * 135.0f * (cosf(spin) - 1.0f);
 		} else if (kind == 0x747 && b == 0 && playing && t > 1.5f) {
 			float th = t >= 13.5f ? 11.0f * (float)M_PI / 4.0f : spin;
-			turn(&L, 0.0f, 0.0f, th);
-			L.m[0][3] = -135.0f * sinf(th - (float)M_PI / 4.0f) - 103.0f;
-			L.m[1][3] = 135.0f * cosf(th - (float)M_PI / 4.0f) - 103.0f;
+			turn(&L, 2, turned * th);
+			L.m[0][3] = turned * (-135.0f * sinf(th - (float)M_PI / 4.0f) - 103.0f) / stay_scale(kind);   // 0x54f790: the scale is the shape's alone
+			L.m[1][3] = (135.0f * cosf(th - (float)M_PI / 4.0f) - 103.0f) / stay_scale(kind);
 		}
 		for (int k = 0; k < 12; k++)
 			if (s_bone[k].kind == kind && s_bone[k].bone == (int)b)
@@ -640,7 +648,11 @@ static bool shown(const Place* p, float x, float z, float* d2)
 	}
 	// The PC checks flag_off when it loads a room's models, so the figure boxes that flag 472
 	// (the right order) takes away stay for the tune they are part of.
-	bool tune = s_play >= 0.0f && p->kind >= 0x718 && p->kind <= 0x71a;
+	// The key too: the one behind the box is the one the table brings round, and its place in front of it (on
+	// from 472) is there from the next load.
+	bool tune = s_play >= 0.0f && ((p->kind >= 0x718 && p->kind <= 0x71a) || p->kind == 0x747);
+	if (tune && p->kind == 0x747 && p->flag_on)
+		return false;
 	if ((p->flag_off && ev_flag(p->flag_off) && !tune) || (p->flag_on && !ev_flag(p->flag_on)))
 		return false;
 	if (p->gone && prog_running())

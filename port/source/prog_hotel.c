@@ -198,23 +198,20 @@ static int s40_orgel(Prog* p)
 		if (p->answer)
 			PROG_JUMP(p, 0xd);
 		p->work[3] = music_box_solved();
-		if (p->work[3]) {
+		if (p->work[3])
 			p_set(472);                 // FLAGW_448 |= 0x1000000
-			stagemdl_music_box(0.0f);   // 472 takes the figures away: they stay while the tune loads too
-			p_bgm_page(0x22);           // state 0x11: the whole tune, hotel/bgm_112.aix
-		} else {
-			bgm_set_music_box(true);    // 0x1d85fa4: the stage's bgm_control plays a layer per box
-		}
-		p->timer = 0.0f;
 		p->step = 0x18, p->sub = 0;
 		// fallthrough
 	case 0x18:                      // the PC loads org_b for the right order, org_a otherwise
+		if (p->sub == 0 && p->work[3]) {
+			stagemdl_music_box(0.0f);   // 472 takes the figures away: they stay while the tune loads too
+			p_bgm_page(0x22);           // state 0x11: the whole tune, hotel/bgm_112.aix
+		} else if (p->sub == 0) {
+			bgm_set_music_box(true);    // 0x1d85fa4: the stage's bgm_control plays a layer per box
+		}
 		if (p->work[3] && bgm_page_pending())
 			return 0;                   // state 0x10: the box opens once the tune has started
-		if (p->work[3]) {
-			p->timer += p->dt;          // 0x57b5c0(1, 15.0): the box opens and the tune turns it
-			stagemdl_music_box(p->timer);
-		}
+		// 0x57b5c0(1, 15.0): the box opens and the tune turns it, while the scene plays (prog_scene_tick)
 		if (!p_demo(p, p->work[3] ? DEMO_MUSIC_BOX : DEMO_MUSIC_BOX_WRONG))
 			return 0;
 		stagemdl_music_box(-1.0f);
@@ -223,6 +220,7 @@ static int s40_orgel(Prog* p)
 		p->step = 10, p->sub = 0;
 		// fallthrough
 	case 10:
+		stagemdl_music_box_tick(p->dt, true);
 		if (!p_message(p, 5))
 			return 0;
 		// fallthrough

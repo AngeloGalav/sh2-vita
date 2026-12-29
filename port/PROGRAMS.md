@@ -179,8 +179,10 @@ with 15 seconds each frame of org_b), as a function of the time t:
 * the stairway key in the box (0x747): bone 0 turns about z by theta and goes round x = -135
   sin(theta - pi/4) - 103, y = 135 cos(theta - pi/4) - 103, stopping at 11 pi / 4.
 
-The PC reads a bone's rotation, changes a component and writes it back (0x538b80 / 0x538c30); the
-port adds to the components of the bind rotation (taken apart in chr.c's z * y * x order). The
+A bone's turn goes round its rest place, outside the bind rotation and the half turn of the stay
+objects (0x538c30, 0x54f9a0); a scaled item's offsets are not scaled (0x54f790). The program runs
+with its scene, so the time goes on during it (`prog_scene_tick`). The crank (bone 3) turns about z
+for a right and a wrong order (the end of 0x57c470), and from 472 on the table stays turned (0x57c2c0). The
 figure boxes carry flag_off 472, which the right order sets; the PC tests flag_off only when it
 loads a room's models, so the boxes stay for the tune, and the port keeps them while it plays.
 `debug.txt` `musicbox <seconds>` (with a spawn in stage 40) poses everything as at that time.

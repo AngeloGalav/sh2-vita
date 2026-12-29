@@ -224,7 +224,12 @@ void prog_stage_tick(int stage, float dt)
 	prog_stagefn_tick(stage, dt);
 }
 
-void prog_scene_tick(int stage, float dt) { prog_stagefn_parts(stage, dt); }
+void prog_scene_tick(int stage, float dt)
+{
+	prog_stagefn_parts(stage, dt);
+	if (s_running && s_p.stage == 40 && s_p.no == 5)      // EvProgOrgel's state 0x18 runs with its scene
+		stagemdl_music_box_tick(dt, true);
+}
 
 void prog_debug_line(const char* line)
 {

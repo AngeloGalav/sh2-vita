@@ -22,6 +22,9 @@ void stagemdl_draw(const Mat4* view);
 // 0x57b5c0 FUN(1, 15.0): one frame of the tune that opens the box (the right order); seconds is
 // the time since it started, or < 0 to put the parts back.
 void stagemdl_music_box(float seconds);
+// A frame of its program (0x57c470), scene or not: the time goes on and the crank turns, wound up while the
+// program plays the box.
+void stagemdl_music_box_tick(float dt, bool wound);
 // Stage code turning a placed model (the cube in the labyrinth, 0x582bd0): the angles are added to
 // the place's turn of every model of that kind, until set again (0, 0, 0 puts it back).
 void stagemdl_lift(int kind, int idx, float dy);   // the idx-th place of the kind, dy lower
