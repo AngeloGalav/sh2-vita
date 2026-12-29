@@ -27,6 +27,7 @@
 #include "bgm.h"
 #include "perf.h"
 #include "mist.h"
+#include "gunsmoke.h"
 #include "roomfx.h"
 #include "shells.h"
 #include "stagemdl.h"
@@ -6895,6 +6896,14 @@ static void edi_fire(Enemy* e, const EnPlayer* p)              // 0x4a5fe0, anim
 	anim_set(e, 7);
 	new_blow(e);
 	play_at(e, 11048);
+	// 0x4b1dd0: the flash and the smoke, 225 ahead of the middle of his gun hand's bones 30 and 31 and 75 up; they
+	// leave level, away from his middle
+	float a[3], b[3], m[3], co = cosf(e->yaw), si = sinf(e->yaw);
+	bone_origin(e, 30, a), bone_origin(e, 31, b);
+	for (int i = 0; i < 3; i++)
+		m[i] = (a[i] + b[i]) * 0.5f;
+	m[0] += si * 225.0f, m[1] -= 75.0f, m[2] += co * 225.0f;
+	gunsmoke_shot(1, m, (float[3]){ m[0] - e->x, 0.0f, m[2] - e->z });
 	// the ray (0x544870, attack 58): James or Maria if it reaches them; walls and meat stop it
 	if (p->alive && e->p_dist < 5000.0f && edi_clear(e, p) &&
 	    fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw)) < 0.12f) {

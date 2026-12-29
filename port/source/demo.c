@@ -281,6 +281,7 @@ static struct {
 	DemoChar chars[DEMO_MAX_CHARS];
 	char key[32];
 	u32 cues;                  // the s_cues already done in this scene
+	int shots;                 // James' shots in the closet so far (demo_shot)
 	int cuts;                  // cuts after the scene's first record (0x1f7d3a4 & 1)
 	u32 can_ticks;             // kanzume's can opener: the second its sound last played
 	char status[64];
@@ -837,16 +838,17 @@ static const Cue s_cues[] = {
 };
 
 // 0x5991f0 EvProgFirstMeetTrihead: James' shots in the closet (0x545810 at the times 0x8e3c30), their light
-// as a shot's in play (combat_shot_light). The cartridges and the smoke (0x544ff0, 0x4efd70) are not ported.
+// as a shot's in play (combat_shot_light).
+static const float s_closet_shot[] = { 1945.84f, 1957.99f, 1968.97f, 1979.95f, 1991.38f, 2004.31f, 2016.76f, 2027.65f };
+
 float demo_shot_light(void)
 {
-	static const float at[] = { 1945.84f, 1957.99f, 1968.97f, 1979.95f, 1991.38f, 2004.31f, 2016.76f, 2027.65f };
 	if (!S.active || strcmp(S.key, "sankaku"))
 		return 0.0f;
 	float t = S.cur - 1.0f, v = 0.0f;
-	for (u32 i = 0; i < sizeof at / sizeof *at; i++)
-		if (t > at[i]) {
-			int n = (int)(t - at[i]);
+	for (u32 i = 0; i < sizeof s_closet_shot / sizeof *s_closet_shot; i++)
+		if (t > s_closet_shot[i]) {
+			int n = (int)(t - s_closet_shot[i]);
 			v = n < 1 ? 0.0f : 0.75f - 0.15f * (float)(n - 1);
 		}
 	return v > 0.0f ? v : 0.0f;
@@ -1776,6 +1778,39 @@ const Character* demo_lamp_prop(float pos[3], float* yaw)
 			return S.chars[i].model;
 		}
 	return NULL;
+}
+
+// 0x545810: the scene's gun (kind 0x40d) has the flash at (81, 77, 0) of its first bone and points along that one's Y.
+bool demo_shot(float at[3], float dir[3])
+{
+	int n = 0;
+	for (u32 i = 0; S.active && !strcmp(S.key, "sankaku") && i < sizeof s_closet_shot / sizeof *s_closet_shot; i++)
+		n += S.cur - 1.0f > s_closet_shot[i];
+	bool shot = n == S.shots + 1;          // a jump passes several: none of them shows
+	S.shots = n;
+	for (int i = 0; shot && i < S.n_chars; i++) {
+		const DemoChar* c = &S.chars[i];
+		if (!c->model || c->rec->kind != 0x40d)
+			continue;
+		float p[3], w[2][3];
+		char_place(i, blend(), p);
+		pose_char(&S.chars[i]);
+		const Mtx34 *v = &c->model->inv_bind[0], *k = &c->model->skin[0];
+		static const float in[2][3] = { { 81.0f, 77.0f, 0.0f }, { 81.0f, 500.0f, 0.0f } };
+		for (int e = 0; e < 2; e++) {
+			float q[3], m[3];
+			for (int j = 0; j < 3; j++)        // out of the bone's own space, then as the skin is
+				q[j] = v->m[0][j] * (in[e][0] - v->m[0][3]) + v->m[1][j] * (in[e][1] - v->m[1][3]) +
+				       v->m[2][j] * (in[e][2] - v->m[2][3]);
+			for (int j = 0; j < 3; j++)
+				m[j] = k->m[j][0] * q[0] + k->m[j][1] * q[1] + k->m[j][2] * q[2] + k->m[j][3];
+			w[e][0] = p[0] - m[0], w[e][1] = p[1] + m[1], w[e][2] = p[2] - m[2];     // the half turn of demo_draw
+		}
+		for (int j = 0; j < 3; j++)
+			at[j] = w[0][j], dir[j] = w[1][j] - w[0][j];
+		return true;
+	}
+	return false;
 }
 
 // 0x5aeb90: the characters that cast no shadow in a scene, by its number

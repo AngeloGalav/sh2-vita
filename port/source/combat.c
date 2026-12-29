@@ -41,6 +41,7 @@
 #include "maria.h"
 #include "shells.h"
 #include "mist.h"
+#include "gunsmoke.h"
 #include "move.h"
 #include "prog.h"
 #include "sfx.h"
@@ -333,7 +334,7 @@ static float s_push_t, s_push_dx, s_push_dz, s_push_v;     // the blow's push (p
 #define HOLD_TURN 2.0323f                // 0x5343e0: 2 pi x 0.32346 (0x6cf9b8) of the angle left, a second
 static float s_hold;                    // grab meter (DAT_01fbacd4): frame times of struggling left
 static int s_stick_dir;                 // last left stick direction (0 centre, 1..4), for flicks
-static float s_invuln, s_dead_t, s_flash;
+static float s_invuln, s_dead_t;
 static float s_lull;                    // 0x1fbacdc (combat_busy)
 static float s_shot_t = -1.0f;         // seconds since the last shot, < 0 once its light is out
 static float s_hit_t = 99.0f;            // since the last blow that hurt (combat_hit_time)
@@ -744,7 +745,7 @@ void combat_reset(void)
 	s_hp_recover = 0.0f;
 	s_mode = M_FREE;
 	s_side = 0;
-	s_invuln = s_dead_t = s_flash = s_lull = 0.0f;
+	s_invuln = s_dead_t = s_lull = 0.0f;
 	s_shot_t = -1.0f;
 	s_target = NULL;
 	s_ncand = 0;
@@ -1988,29 +1989,39 @@ static float ray_enemy(const float o[3], const float d[3], float t0, float t1, E
 
 // 0x549c80: the cartridge leaves the gun in its motion: the handgun's on frame 1 of the shot (207), the shotgun's on
 // frame 22 (the pump), the rifle's four on frame 5 of the reload (304), the revolver's ten on frame 1 of its own.
+// 0x545c80: the grip is the gun's bone 0, the muzzle its bone 1, and it points along that one's X.
+static bool gun_line(const CombatBody* b, float grip[3], float muzzle[3], float aim[3])
+{
+	if (!s_wmodel_ok || s_wmodel.n_bones < 2)
+		return false;
+	const Mtx34* m = &s_wmodel.inv_bind[1];
+	float in[3];
+	pose_james();
+	bind_pos(&s_wmodel, 0, in);
+	to_world(b, in, grip);
+	to_world(b, s_muzzle, muzzle);
+	for (int k = 0; k < 3; k++)
+		in[k] = s_muzzle[k] + 500.0f * m->m[0][k];
+	to_world(b, in, aim);
+	for (int k = 0; k < 3; k++)
+		aim[k] = (aim[k] - muzzle[k]) / 500.0f;
+	return true;
+}
+
 static void eject(const CombatBody* b, bool reload)
 {
 	static const struct { u8 weapon, reload, frame, n; } T[] = {
 		{ W_HANDGUN, 0, 1, 1 }, { W_SHOTGUN, 0, 22, 1 }, { W_RIFLE, 1, 5, 4 }, { W_COLT, 1, 1, 10 } };
 	const JAnim* a = reload ? &wdef()->reload : &wdef()->shot;
-	if (s_ejected || !s_wmodel_ok || s_wmodel.n_bones < 2)
+	if (s_ejected)
 		return;
 	for (u32 i = 0; i < sizeof T / sizeof T[0]; i++) {
 		if (T[i].weapon != s_weapon || T[i].reload != reload || s_frame - a->start < T[i].frame)
 			continue;
 		s_ejected = true;
-		// 0x545c80: the grip is the gun's bone 0, the muzzle its bone 1, and it points along that one's X
-		const Mtx34* m = &s_wmodel.inv_bind[1];
-		float in[3], grip[3], muzzle[3], aim[3];
-		pose_james();
-		bind_pos(&s_wmodel, 0, in);
-		to_world(b, in, grip);
-		to_world(b, s_muzzle, muzzle);
-		for (int k = 0; k < 3; k++)
-			in[k] = s_muzzle[k] + 500.0f * m->m[0][k];
-		to_world(b, in, aim);
-		for (int k = 0; k < 3; k++)
-			aim[k] = (aim[k] - muzzle[k]) / 500.0f;
+		float grip[3], muzzle[3], aim[3];
+		if (!gun_line(b, grip, muzzle, aim))
+			return;
 		for (int k = 0; k < T[i].n; k++)
 			shells_eject(wdef()->grip, grip, muzzle, aim);
 	}
@@ -2080,7 +2091,9 @@ static void fire(const CombatBody* b)
 	if (!s_inf_ammo)
 		ev_give_item(w->item, -1);       // Infinite Ammo (Cheats): the round stays in the gun
 	sfx_play(w->snd_shot, 1.0f, 0.0f);
-	s_flash = 0.06f;
+	float grip[3], muzzle[3], along[3];
+	if (gun_line(b, grip, muzzle, along))
+		gunsmoke_shot(w->grip, muzzle, along);      // 0x4efd70
 	s_shot_t = 0.0f;                  // 0x509f40
 }
 
@@ -2372,8 +2385,6 @@ bool combat_update(CombatBody* b, const Stick* cp, u32 down, u32 held, float dt,
 		s_invuln -= dt;
 	if (s_lull > 0.0f)
 		s_lull -= dt;
-	if (s_flash > 0.0f)
-		s_flash -= dt;
 	if (s_shot_t >= 0.0f && (s_shot_t += dt) > 7.0f / 30.0f)
 		s_shot_t = -1.0f;
 	step(dt);
@@ -2870,35 +2881,6 @@ bool combat_james_anim(const Anim** anim, float* frame, int loop[2])
 	return true;
 }
 
-static void draw_flash(void)
-{
-	if (s_flash <= 0.0f || !is_gun())
-		return;
-	// two crossed quads, 140 units across; they sit on the muzzle and follow the hand bone
-	static const float q[12][3] = {
-		{ -70, -70, 0 }, { 70, -70, 0 }, { 70, 70, 0 }, { -70, -70, 0 }, { 70, 70, 0 }, { -70, 70, 0 },
-		{ 0, -70, -70 }, { 0, -70, 70 }, { 0, 70, 70 }, { 0, -70, -70 }, { 0, 70, 70 }, { 0, 70, -70 },
-	};
-	const Mtx34* m = &s_james->skin[pdef()->hand];
-	GfxSkinVert v[12];
-	memset(v, 0, sizeof v);
-	for (int i = 0; i < 12; i++) {
-		v[i].x = s_muzzle[0] + q[i][0], v[i].y = s_muzzle[1] + q[i][1], v[i].z = s_muzzle[2] + q[i][2];
-		v[i].weight[0] = 255;
-		v[i].n[2] = 127;
-	}
-	gfx_program(GFX_SKIN);
-	gfx_vertices(v);
-	gfx_bones(m->m, 1);
-	gfx_material(GFX_RGB_COLOUR, GFX_A_COLOUR, 0xFF60D0FF);   // ABGR: warm yellow
-	gfx_alpha_test(false);
-	gfx_blend(GFX_ADD);
-	gfx_depth(GFX_DEPTH_TEST);
-	gfx_draw(GFX_TRIANGLES, 0, 12);
-	gfx_blend(GFX_OPAQUE);
-	gfx_depth(GFX_DEPTH_WRITE);
-}
-
 void combat_draw_weapon(void)
 {
 	// Enhanced Edition "CutsceneUnequip" (Patches/RemoveWeaponFromCutscene.cpp, zlib licence): the
@@ -2910,7 +2892,6 @@ void combat_draw_weapon(void)
 	for (u32 i = 0; i < s_wmodel.n_bones && i < CHR_MAX_BONES; i++)
 		s_wmodel.skin[i] = s_james->skin[pdef()->hand];
 	chr_draw(&s_wmodel);
-	draw_flash();
 }
 
 // 0x48fed0: in the rooms with a mirror (0x493430 sets 0x934d94 bit 0x10 for rooms 1, 0x24, 0xd5) the

@@ -35,6 +35,7 @@
 #include "boat.h"
 #include "mist.h"
 #include "shells.h"
+#include "gunsmoke.h"
 #include "roomfx.h"
 #include "lensflare.h"
 #include "water.h"
@@ -662,6 +663,7 @@ static void load_current(void)
 		blood_clear();
 		mist_clear();
 		shells_clear();
+		gunsmoke_clear();
 		roomfx_room_loaded();     // 0x401480 -> 0x4c71b0: the room's effects start again
 		water_reset();            // and the room's water (water.c)
 		water_in_reset();
@@ -2161,6 +2163,7 @@ static void blood_frame(float dt)
 	blood_update(dt);
 	mist_update(dt);
 	shells_update(s_have_col ? &s_col : NULL, dt);
+	gunsmoke_update(dt);
 }
 
 // James over a drop. 0x52eb40 looks for the floor from 250 above his feet to 1500 below; with it more
@@ -5269,6 +5272,12 @@ static u32 draw_top(const Mat4* proj, const Mat4* mv, u32 clear, float dt)
 		if (s_cam.mode == CAM_PLAYER)
 			gfx_fog(scene_fog()), enemy_moths_draw(proj, mv);
 		mist_draw(proj, mv);       // the hyper spray's puffs (mist.c)
+		{                          // a shot's fire and smoke (gunsmoke.c)
+			float at[3] = { s_px, s_py, s_pz };
+			Mat4 reflect;
+			bool mirror = s_cam.mode == CAM_PLAYER && demo_mirror(at, &reflect);
+			gunsmoke_draw(proj, mv, mirror ? &reflect : NULL, s_cam.mode == CAM_PLAYER ? scene_fog() : NULL);
+		}
 		if (s_cam.mode == CAM_PLAYER)
 			roomfx_draw(proj, mv, scene_fog());     // the burning stairs' flames and smoke (roomfx.c)
 		perf_part("r_shadow", tr);
@@ -5346,6 +5355,7 @@ int main(void)
 	font_init(PACK_DIR, ui_draw_font);
 	noise_init();
 	blood_init(PACK_DIR, blood_floor);
+	gunsmoke_init(PACK_DIR);
 	mist_init(PACK_DIR);
 	roomfx_init(PACK_DIR);
 	lensflare_init(PACK_DIR, flare_clear);
@@ -5755,6 +5765,10 @@ int main(void)
 			}
 			if (demo_update(down, dt))
 				demo_finish();
+			float at[3], dir[3];
+			if (demo_shot(at, dir))
+				gunsmoke_shot(SHELL_HANDGUN, at, dir);
+			gunsmoke_update(dt);
 		} else if (s_cam.mode == CAM_PLAYER && screens_update(down, held, &cp, dt)) {
 			// the map screen or the memo list has the buttons; the game waits
 		} else if (s_cam.mode == CAM_PLAYER) {

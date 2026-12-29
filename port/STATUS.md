@@ -577,6 +577,9 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   (0x522b50; packs made before S3L and stagewalls.bin version 2 keep two-sided walls); the PC tests
   the previous frame's list where the port tests the current one. `clAddDynamicFloor` (0x522910) is not
   ported (stage 7 room 0x18, stage 34), nor four near-flat planes in stage 21's lists.
+- Gunshots (`gunsmoke.c`, 0x4efd70, 0x4efdb0): the flash and the three puffs of smoke, for James, Maria, Eddie and the
+  closet scene, in place of two crossed quads. The PC's per-frame fades run at the Enhanced Edition's 60 steps a
+  second. Not run on a console.
 - Pyramid Head behind the bars (stage 7, `enemy.c` `red_bars_glow`) has two touches of the port's
   own over the PC's light on him (ap50's red record light, ported): a red point light behind him as
   seen from the camera, which catches his outline, and a soft red haze behind him (`roomfx.c`

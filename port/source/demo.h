@@ -64,6 +64,8 @@ float demo_timer(void);
 float demo_mary_from(void);
 // The light of a shot fired in the running scene (0x509f40), as combat_shot_light.
 float demo_shot_light(void);
+// True on the frame of such a shot: the gun's muzzle and the way it points, for its fire and smoke.
+bool demo_shot(float at[3], float dir[3]);
 // The floor under a scene's character, for its drop shadow.
 void demo_floor_hook(bool (*floor)(const float pos[3], float* y));
 // Called by demo_draw before each character with a factor for the character light (1 = normal),
