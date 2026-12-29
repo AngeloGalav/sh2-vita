@@ -1214,8 +1214,8 @@ screen counts shot and beaten kills apart, and the ending score counts both).
 * The PC frame rate is assumed to be 30 for the holds (the drain per check and the struggle meter in
   frame times); the escape takes about as many presses as the PC asks for at 30 frames a second.
 * Creeper climbing works on the collision's vertical wall segments, so a creeper crosses inside and
-  outside corners but cannot climb from a wall onto the ceiling or onto sloped faces (the S3L has no
-  ceilings); the ceiling creeper keeps its height.
+  outside corners but not onto sloped faces. The PC's never go from a wall onto a ceiling either: with no
+  wall ahead they turn by 60 degrees, and drop the sixth time (0x4aefc0). A ceiling creeper keeps its height.
 * Maria: alert / discover (she looks at enemies and points), the one-step shuffle; type 1 (the resting rooms) shows her standing, since lll_mar.anm has no
   lying pose; the appear point list only fits rooms the port loads whole (a spot in another piece of
   the town falls back to James' shoulder).

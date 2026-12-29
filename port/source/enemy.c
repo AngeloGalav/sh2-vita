@@ -3580,7 +3580,7 @@ static void tyu_on_wall(Enemy* e, const EnPlayer* p, float dt)          // 0x4af
 	float d = wall_probe(&w, w.h, 500.0f, &floor);
 	float target = e->aux[3];
 	if (d < 0.0f) {
-		e->cnt = 0, e->cnt_max = 0;
+		e->cnt = 0;
 		target = w.h;
 	} else if (e->cnt == 255) {
 		if (fabsf(wrap(target - w.h)) < step) e->cnt = 1;
@@ -3616,7 +3616,16 @@ static void tyu_on_wall(Enemy* e, const EnPlayer* p, float dt)          // 0x4af
 	bool f4;
 	float v = tyu_speed() * dt;
 	WallPos moved = w;
-	if (!wall_move(&moved, v, &f4)) moved = w;            // blocked this tick: turn on the spot
+	if (!wall_move(&moved, v, &f4)) {
+		// 0x4aefc0: no wall where it was going (its top, an end): it stays where it was and turns by 60 degrees,
+		// and the sixth time it lets go and drops. It never goes over onto a ceiling.
+		moved = w;
+		if (!f4) {
+			moved.h = wrap(w.h + 1.0471976f);
+			e->aux[3] = moved.h;
+			if (++e->cnt_max > 5) { e->cnt_max = 0; tyu_fall(e); return; }
+		}
+	}
 	wall_place(e, &moved);
 	e->rate = 1.0f;
 }
