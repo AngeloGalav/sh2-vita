@@ -23,10 +23,6 @@ sh2-vita plays Silent Hill 2 from the PC version's own data, as native code on t
     <td><img src="docs/screenshots/restroom.jpg" alt="James in the restroom by the observation deck"></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/deck.jpg" alt="James at the observation deck, in the fog"></td>
-    <td><img src="docs/screenshots/graveyard.jpg" alt="James and Angela at the graveyard"></td>
-  </tr>
-  <tr>
     <td><img src="docs/screenshots/mannequin.jpg" alt="A Mannequin in the flashlight's beam, with its shadow on the wall"></td>
     <td><img src="docs/screenshots/options.jpg" alt="Advanced Options with the graphics presets"></td>
   </tr>
