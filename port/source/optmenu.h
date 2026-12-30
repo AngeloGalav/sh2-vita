@@ -1,4 +1,11 @@
 #pragma once
+// A release build (build.sh with RELEASE=1; CI for a v* tag) leaves out the developer's pages: the cutscene
+// list and Performance, with their lines of options.txt and debug.txt.
+#ifdef SH2_RELEASE
+#define DEV_PAGES 0
+#else
+#define DEV_PAGES 1
+#endif
 #include "vita/sys.h"
 #include "map.h"
 #include <stdio.h>

@@ -2,6 +2,7 @@
 # Builds sh2vita.vpk (and sh2vita.elf / eboot.bin) in the pinned VitaSDK container.
 #
 #   port/vita/build.sh           build
+#   RELEASE=1 port/vita/build.sh   as released: without the cutscene list and the Performance page
 #   port/vita/build.sh clean     any other make arguments are passed through
 #
 # Needs Docker and git. The image carries the toolchain, vitaShaRK and math-neon. vitaGL is built
@@ -31,4 +32,4 @@ if [ "$(cat "$DEP/stamp" 2>/dev/null)" != "$VITAGL_REV $VITAGL_FLAGS" ]; then
 	cp "$DEP/src/source/vitaGL.h" "$DEP/include/"
 	echo "$VITAGL_REV $VITAGL_FLAGS" > "$DEP/stamp"
 fi
-run make -j"$JOBS" "$@"
+run make -j"$JOBS" ${RELEASE:+RELEASE=1} "$@"

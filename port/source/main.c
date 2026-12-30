@@ -4320,7 +4320,7 @@ static bool title_update(u32 down, float dt)
 	if (optmenu_active()) {
 		optmenu_update(down);
 		bool movies;
-		int scene = scenetest_take(&movies);
+		int scene = DEV_PAGES ? scenetest_take(&movies) : -1;
 		if (scene >= 0)
 			scene_test_play(scene, movies);
 		return true;
@@ -5430,7 +5430,7 @@ int main(void)
 			if (!strcmp(key, "batch")) s_only_batch = val;
 			if (!strcmp(key, "freeze") && val) s_orbit_speed = 0.0f;
 			if (!strcmp(key, "debughud")) s_dbg_txt_hud = s_debug_hud = val != 0;
-			if (!strcmp(key, "perfcompare")) s_opt.tune_compare = val != 0, debug_apply();
+			if (DEV_PAGES && !strcmp(key, "perfcompare")) s_opt.tune_compare = val != 0, debug_apply();
 			if (!strcmp(key, "god")) combat_set_god(val != 0);   // enemy blows do not reach James
 			if (!strcmp(key, "logos") && !val) titlemenu_no_boot(), s_logos_off = true;   // no start-up screens
 			if (!strcmp(key, "setup")) s_setup_debug = val != 0;      // the first run: 0 never, 1 always
@@ -5446,7 +5446,7 @@ int main(void)
 			if (!strcmp(key, "riddle")) s_riddle = val;
 			if (!strcmp(key, "action")) s_action = val;
 			if (!strcmp(key, "stage")) s_spawn_stage = val;
-			if (!strcmp(key, "scenetest")) s_debug_scene = val;    // that row of the cutscene test at once
+			if (DEV_PAGES && !strcmp(key, "scenetest")) s_debug_scene = val;    // that row of the cutscene test at once
 			if (!strcmp(key, "scenelog")) s_scenelog = val != 0;
 			if (!strcmp(key, "movielog")) movie_debug(val != 0);   // log times
 		}
@@ -5532,7 +5532,7 @@ int main(void)
 	}
 	if (s_debug_movie[0])
 		movie_play(s_debug_movie);
-	if (s_debug_scene >= 0)
+	if (DEV_PAGES && s_debug_scene >= 0)
 		scene_test_play(s_debug_scene, false);
 	if (s_debug_newgame && !s_spawn_map[0])
 		new_game();          // debug.txt "newgame 1": the full New Game path (movie, scene, prologue) without input

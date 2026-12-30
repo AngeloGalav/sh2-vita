@@ -97,7 +97,9 @@ static const Key s_keys[] = {
 	K("infammo", inf_ammo, 0, 1), K("camera", camera, 0, 1), K("setup", setup, 0, 1), K("ctlseen", ctl_seen, 0, 1),
 	K("debughud", dbg_hud, 0, 1), K("perflog", dbg_perflog, 0, 1), K("shadowdebug", dbg_shadows, 0, 6), K("shadowcone", dbg_cone, 0, 6), K("watchdog", dbg_watch, 0, 1), K("soundguard", dbg_guard, 0, 1),
 	K("diaglog", dbg_log, 0, 1),
+#if DEV_PAGES
 	K("tunedirect", tune_direct, 0, 1), K("tuneshadow", tune_shadow, 0, 3), K("tuneshader", tune_shader, 0, 2), K("tunecutout", tune_cutout, 0, 2), K("tunefogsize", tune_fogsize, 0, 2), K("tunesprites", tune_sprites, 0, 2), K("tuneres", tune_res, 0, 1),
+#endif
 };
 
 // options.txt files written before these defaults (no "optver" line) take the new defaults of the
@@ -206,7 +208,9 @@ static int heavy_get(const Options* o) { return o->hold_stomp; }
 static void heavy_set(Options* o, int v) { o->hold_stomp = o->swap_attack = (u8)v; }
 
 static bool behind(const Options* o) { return o->camera == 1; }
+#if DEV_PAGES
 static bool from_title(void) { return s_host.title; }
+#endif
 static bool cleared(void) { return s_host.cleared; }
 
 static const char* const VITA_RES[2] = { "960 x 544", "720 x 416" };
@@ -216,12 +220,14 @@ static const char* const VITA_FOGSIZE[3] = { "High", "Medium", "Low" };
 static const char* const VITA_SHQ[3] = { "Hard", "Soft Lite", "Soft" };
 static const char* const VITA_FPS[2] = { "30", "60" };
 static const char* const VITA_INFOG[2] = { "Off", "Complex" };
+#if DEV_PAGES
 static const char* const TUNE_SHADOW[4] = { "As set", "2 passes", "1 pass", "None" };
 static const char* const TUNE_SHADER[3] = { "Normal", "Half", "Half, short" };
 static const char* const TUNE_CUT[3] = { "Normal", "One read", "Off" };
 static const char* const TUNE_FOG[3] = { "As set", "Fifth", "Sixth" };
 static const char* const TUNE_SPRITES[3] = { "All", "3 of 4", "Half" };
 static const char* const TUNE_RES[2] = { "As set", "720 x 416" };
+#endif
 #define AT(field) .off = offsetof(Options, field)
 static const short SIMPLE_COMPLEX[2] = { 179, 180 };
 static const Setting SETTINGS[] = {
@@ -283,10 +289,12 @@ static const Setting SETTINGS[] = {
 	{ .page = PG_VITA, .kind = K_PAGE, .label = -1, .name = "Debug", .opens = PG_DEBUG,
 	  .what = "Test views and logs, for reports." },
 	// Debug (the port's own): debug.txt's switches from the menu, for player reports
+#if DEV_PAGES
 	{ .page = PG_DEBUG, .kind = K_PAGE, .label = -1, .name = "Cutscenes", .opens = PG_SCENES, .shown = from_title,
 	  .what = "Play any in-engine scene; saves are safe." },
 	{ .page = PG_DEBUG, .kind = K_PAGE, .label = -1, .name = "Performance", .opens = PG_SPEED,
 	  .what = "Ways to draw faster, to try alone or together." },
+#endif
 	{ .page = PG_DEBUG, .label = -1, .name = "Debug HUD", AT(dbg_hud), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Frame time and test readouts on screen." },
 	{ .page = PG_DEBUG, .label = -1, .name = "Performance Log", AT(dbg_perflog), .hi = 1, .texts = OFF_ON_TEXT,
@@ -309,6 +317,7 @@ static const Setting SETTINGS[] = {
 	  .what = "Three seconds later, 16 frames in a row to frames.raw." },
 	{ .page = PG_DEBUG, .label = -1, .name = "Save Camera Trace", AT(dbg_camtrace), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "The camera's last minute, to camtrace.txt." },
+#if DEV_PAGES
 	{ .page = PG_SPEED, .label = -1, .name = "Compare", AT(tune_compare), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Every 5 seconds: the game as it is, then these switches." },
 	{ .page = PG_SPEED, .label = -1, .name = "Direct to Screen", AT(tune_direct), .hi = 1, .texts = OFF_ON_TEXT,
@@ -325,6 +334,7 @@ static const Setting SETTINGS[] = {
 	  .what = "Draws fewer puffs; the fog gets thinner." },
 	{ .page = PG_SPEED, .label = -1, .name = "World Size", AT(tune_res), .hi = 1, .texts = TUNE_RES,
 	  .what = "Fewer pixels, over the Resolution setting." },
+#endif
 };
 #define N_SETTINGS ((int)(sizeof SETTINGS / sizeof *SETTINGS))
 // each list's title: option.msg's, in spaced full-width letters, else the port's
@@ -562,7 +572,7 @@ bool optmenu_update(u32 down)
 			show(PARENT[s_page]);
 		return true;
 	}
-	if (s_page == PG_SCENES) {
+	if (DEV_PAGES && s_page == PG_SCENES) {
 		int r = scenetest_update(down);
 		if (r == SCT_BACK)
 			show(PARENT[s_page]);
@@ -806,7 +816,7 @@ static void draw_pc(void)
 		controls_menu_draw_pc();
 		return;
 	}
-	if (s_page == PG_SCENES) {
+	if (DEV_PAGES && s_page == PG_SCENES) {
 		scenetest_draw(s_draw);
 		return;
 	}

@@ -15,6 +15,8 @@ FULL_VER  := $(shell tr -d '[:space:]' < ../../VERSION)
 
 PREFIX    := arm-vita-eabi
 CC        := $(PREFIX)-gcc
+# RELEASE=1: without the developer's pages (optmenu.h DEV_PAGES)
+RELEASE   ?=
 BUILD     := build
 
 SRC       := $(wildcard ../source/*.c) $(wildcard ../source/vita/*.c) $(wildcard ../source/game/view/*.c)
@@ -23,7 +25,7 @@ OBJS      := $(patsubst ../source/%.c,$(BUILD)/game/%.o,$(SRC))
 CFLAGS    := -O2 -g -Wall -Wno-unused-function -ffast-math -fno-strict-aliasing \
              -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -mthumb \
              -ffunction-sections -fdata-sections \
-             -D__vita__ -DSH2_VITA -DSH2_VERSION=\"$(FULL_VER)\" \
+             -D__vita__ -DSH2_VITA -DSH2_VERSION=\"$(FULL_VER)\" $(if $(RELEASE),-DSH2_RELEASE) \
              -Ideps/vitagl/include -I../source -MMD -MP
 
 LIBS      := -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub \
@@ -71,6 +73,13 @@ clean:
 
 .PHONY: all clean check
 -include $(OBJS:.o=.d)
+
+# everything again when RELEASE changes, so that no object of the other kind stays in
+FLAVOUR   := $(if $(RELEASE),release,dev)
+ifneq ($(shell cat $(BUILD)/flavour 2>/dev/null),$(FLAVOUR))
+$(shell mkdir -p $(BUILD) && echo $(FLAVOUR) > $(BUILD)/flavour)
+endif
+$(OBJS): $(BUILD)/flavour
 
 # the title screen shows VERSION: rebuild it when VERSION changes
 $(BUILD)/game/titlemenu.o: ../../VERSION

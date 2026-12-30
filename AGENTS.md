@@ -123,7 +123,8 @@ artifact. To release, bump `VERSION`, write the changes in `.github/releases/v<v
 a matching tag such as `v0.1.1`. CI checks that the tag matches `VERSION`, verifies the checksum and
 publishes the release with the VPK, those notes, the install steps from `.github/release-notes.md` and the
 checksum. A tag with a suffix, such as `v0.1.1-rc.1`, skips the `VERSION` check and is published as a
-prerelease, for console tests ahead of a release. The LiveArea's version (`APP_VER`) comes from `VERSION`
+prerelease, for console tests ahead of a release. Every tag's build is made with `RELEASE=1`, which leaves out the
+cutscene list and the Performance page (`optmenu.h` `DEV_PAGES`); `RELEASE=1 port/vita/build.sh` makes the same one here. The LiveArea's version (`APP_VER`) comes from `VERSION`
 too (`port/vita/Makefile`: 0.1.0 is 00.10). The fork publishes no packer image and no website.
 
 ## The original game, and what each source is good for
