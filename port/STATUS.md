@@ -4,7 +4,7 @@ Goal: Silent Hill 2 Director's Cut (PC) running natively on the PS Vita from the
 with the Enhanced Edition's fixes folded in where they apply.
 
 Last updated 2026-12-22: the game draws, sounds and reads through native Vita code, the citro3d / libctru
-layer is gone (issue #15), and the menus follow the language (issue #16). Neither has run on a console yet.
+layer is gone (issue #15), and the menus follow the language (issue #16). Both work on a console (2026-12-30).
 
 ## Where it stands
 
@@ -270,38 +270,17 @@ Ordered by weight. Each line names where the work starts.
 
 ### To do on the Vita, from console tests
 
-**Waiting for a console test** (everything listed here before, up to a85dcbe, worked in the test of the build installed 2026-12-26;
-these are the eight faults that test found):
+**Waiting for a console test** (the rest of this list, with the eight faults of the test before, was confirmed by the owner on
+2026-12-30 on the 0.8.0 builds; these were not in the lists given for that test):
 
 | Test | Where | Changed in |
 | --- | --- | --- |
-| One teddy bear, not two over each other | the needle scene, with Maria and without | `stagemdl.c` |
-| James has one flashlight, in his hand and lit | "Eddie and the body", Laura locking him in, Angela's hole (two), Maria lost | `demo.c` |
-| No halo of James' lamp through a door, a wall or a body; it still shows when the lamp is in view | "Eddie runs", any scene, in play | `chr.c`, `lensflare.c` |
-| The creepers and nests sit where the PC has them: both side walls, near wall and floor | the room before the prison, after the battery | `enemy.c` |
-| The keypad's right and wrong sounds, the flashlight's still its own | the room before the prison | `sfx.c` |
-| The ladders' and shafts' sounds stop as the new room shows | ladders, holes | `sfx.c` |
-| The water has the PC's dark colour and is no longer see-through | labyrinth, Strange Area, flooded hotel, last boss | `water_in.c` |
-| The well's wall gives way at the blow, with the weapon still up; doors and other events met with the weapon up | well, everywhere | `main.c` |
-| James stays in the picture down the long stairs; he is a little slower on slopes and stairs, as on the PC | Historical Society to the prison, stairs everywhere | `main.c` |
-| The light behind the chosen word fades out at both ends | title menu | `titlemenu.c` |
 | The touch pads do nothing (asked for by the user); strafing has no button until one is bound | everywhere, Options > Control Options | `sys.c`, `controls.c` |
-| Nothing of the game shows between two scenes, or between a scene and the next room; the radio quiz, Angela's scream and Laura's piano start with the room in view, not black | falling into the well, everywhere scenes follow each other | `main.c`, `demo.c` |
-| Keys, plates, tools and papers lie flat where they were on their edge; the boat rolls about its own axis | every room with something to pick up, the lake | `stagemdl.c`, `boat.c` |
-| The music box plays: the table turns with the boxes and the key on it, the little doors and the crank move; with a wrong order the crank turns | hotel lobby | `stagemdl.c`, `prog_hotel.c` |
-| The refrigerator stands shut until Maria and James open it, and open afterwards | hospital, Nowhere side | `stagemdl.c`, `motion.py` (new `chr/item/b_rei_shut.s3a`, `b_rei_open.s3a`) |
 | Set camera shots while James stands there: the letter in the newspaper box, the pipe on the car, the statue, the doghouse, the monument, the porch with the wrench (night); Maria at the barrier | both halves of the town, Born From a Wish | `prog_stagefn.c` |
-| The Mannequin in room 205 lies in the dark and gets up as James takes the flashlight; by day in the west of the town others leap over the hedges at him, and one drops from a wall at night | Wood Side 205, the road to the park | `enemy.c`, `prog_apart.c` |
 | The Hyper Spray costs James health down to 0 on normal and hard | anywhere, once it is found | `combat.c` |
 | The prison's two unseen creepers: steps and mutters from behind the bars of two cells, never seen; they can be shot | the prison's cells (`ps25`, `ps29`) | `enemy.c` |
 | The Hyper Spray by the rank of the last cleared game (0x539dd0): crawling Lying Figures up to 20 points, dazed ones below 100, death from 100; dazed Mannequins and Pyramid Heads strike the nearest enemy | the spray, New Game+ | `enemy.c`, `prog.c` |
 | Enemies' blows hurt the other enemies they meet | two or more enemies close together | `enemy.c` |
-| Eddie fights as on the PC: all ten states, cover behind the meat, reloads, difficulty in everything he does | both fights with Eddie | `enemy.c` |
-| Guns flash and smoke, and throw their cartridges; blood, footprints and the burning stairs the right way up | any shot, any hit, the hotel's burning stairs | `gunsmoke.c`, `blood.c` |
-| Water drips and it rains | the labyrinth, the flooded hotel, the hospital's courtyard | `drip.c` |
-| The television breaks, with splinters and dust | the scene with Angela and the Abstract Daddy | `tvglass.c` (new `effect/glass.t3x`) |
-| Maria looks about, tires after a run, cowers near enemies, steps aside, stumbles when run into, turns her head, reels by the blow | the town, the hospital, the labyrinth | `maria.c` |
-| Options and Movies on the original's pages; Extra Options holds the rest, Debug at its end | title, pause | `optmenu.c`, `titlemenu.c`, `controls.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` and `effect/glass.t3x` are new,
 so a release needs a repack and has to say so.
@@ -537,7 +516,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
 ### 3. PC logic not ported or approximated
 
 - Blood and the burning stairs (`blood.c`, `roomfx.c`): since the native renderer their sheets were read upside down,
-  so a hit threw squares of four blobs from the footprints' half instead of drops. Fixed; not run on a console.
+  so a hit threw squares of four blobs from the footprints' half instead of drops. Fixed; works on a console.
 - Right stick on the PS Vita (`main.c`, `search_view`): it moves the game's search camera through James' head
   (0x535720, as the Enhanced Edition's RestoreSearchCamMovement), with no button held first, which is the
   port's. Letting go ends it.
@@ -586,13 +565,13 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   ported (stage 7 room 0x18, stage 34), nor four near-flat planes in stage 21's lists.
 - The television Angela throws down (`tvglass.c`, 0x581090, 0x4efc90): 300 splinters and sixteen puffs of dust. The
   PC draws half of each splinter from the wrong numbers (0x4f20c0); the port draws the half that is meant. Needs a
-  new pack (`effect/glass.t3x`); without it only the dust shows. Not run on a console.
+  new pack (`effect/glass.t3x`); without it only the dust shows. Works on a console.
 - Falling water (`drip.c`, 0x401480, 0x4ee510, 0x4ee060): four units of drops in ten rooms of the labyrinth and eight of
   the flooded hotel with the sound 0x427b, and the courtyard's rain, which grows with its sound after 214. Drawn as
-  the Enhanced Edition's streaks (RainParticles). The endings' own (0x4ee470, 0x4edcc0) is not ported. Not run on a console.
+  the Enhanced Edition's streaks (RainParticles). The endings' own (0x4ee470, 0x4edcc0) is not ported. Works on a console.
 - Gunshots (`gunsmoke.c`, 0x4efd70, 0x4efdb0): the flash and the three puffs of smoke, for James, Maria, Eddie and the
   closet scene, in place of two crossed quads. The PC's per-frame fades run at the Enhanced Edition's 60 steps a
-  second. Not run on a console.
+  second. Works on a console.
 - Pyramid Head behind the bars (stage 7, `enemy.c` `red_bars_glow`) has two touches of the port's
   own over the PC's light on him (ap50's red record light, ported): a red point light behind him as
   seen from the camera, which catches his outline, and a soft red haze behind him (`roomfx.c`
