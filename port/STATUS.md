@@ -283,6 +283,7 @@ Ordered by weight. Each line names where the work starts.
 | The Hyper Spray by the rank of the last cleared game (0x539dd0): crawling Lying Figures up to 20 points, dazed ones below 100, death from 100; dazed Mannequins and Pyramid Heads strike the nearest enemy | the spray, New Game+ | `enemy.c`, `prog.c` |
 | Maria's shadow has her arms, hands and feet in place | the hospital with the flashlight on her; Born From a Wish | `chr.c` |
 | Maria turns her head to items near her | rooms with items, Maria along | `maria.c` |
+| Maria's own motions and voice when she is hurt or killed | Born From a Wish, any enemy | `combat.c` |
 | Enemies' blows hurt the other enemies they meet | two or more enemies close together | `enemy.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` and `effect/glass.t3x` are new,
@@ -603,8 +604,8 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
 - Stomping a body James killed, again and again until he walks 1000 units away (`enemy.c`
   `enemy_corpse_stompable`): the port's choice; the PC never offers a dead body (0x542a10).
 - Maria (`maria.c`): appear points in
-  streamed town tiles, being drawn behind the pause menu. In Born From a Wish, her hurt motions and voice by
-  damage state (0x549a10) and her ground speeds from the PC's table.
+  streamed town tiles, being drawn behind the pause menu. In Born From a Wish, her
+  ground speeds from the PC's table.
 - Music (`bgm.c`): situation pages 2 and 3 (0x515690: James under 0.2 health, an enemy within 6000 units; 19
   stages have areas for them) count every live enemy as active (the PC asks +0x148 & 0x400), but nests and
   Pyramid Head in stage 7; the menus that stop the game duck it to 0.5 (gEventIndex 5..9). Neither run on a
@@ -695,7 +696,8 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   (`setup.c`), shown once to players who had made the choices before it.
 - James' damage and death (`combat.c` `damage_motion`): 0x534700's table picks the clip by attack, by
   a killing blow and by a blow from behind, from the stage's own `jms_stg_*.anm`. `die_range` and anime
-  121 remain only for attacks or stages with no such clip, and for Maria (0x549a10 is not ported), and
+  121 remain only for attacks or stages with no such clip, and Maria's outside the
+  attacks 42..45 and 57 (0x549a10, her own clips from 0x8bd008), and
   the attacker-kind 0x204 case of 0x534700 uses the blow's direction. Not run on a console. A blow during the motion takes its
   health and nothing more, as 0x5350d0; `s_invuln` (a second) is left only where he struggles free of a hold.
 - Model parts (`combat_set_parts`, `demo.c`): James' left hand reads the port's states for the PC's

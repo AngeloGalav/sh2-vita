@@ -680,14 +680,32 @@ static const Hold HOLD[5] = {
 static const Hold* s_holding;     // NULL in a hold without its motions (Maria, a stage without them)
 static int s_hold_behind, s_hold_phase;     // 0x1fbad1b; 0x1fbad1a: 1 grabbed, 2 held
 
+// 0x549a10: Maria's, ids 21000 + these, for the attacks 42..45 and 57 (0 for the others: her own list has no such
+// motion and the port keeps J_HURT or J_DIE). Their clips are in all three of her sets, by 0x8bd008.
+static const u16 MARIA_DAMAGE[16][4] = {
+	[0] = { 302, 303, 304, 305 }, [1] = { 310, 310, 304, 305 }, [2] = { 306, 307, 308, 309 }, [3] = { 306, 307, 308, 309 },
+	[15] = { 310, 310, 304, 305 },
+};
+static const JAnim MARIA_CLIP[9] = {                // 21302..21310
+	{ 1054, 1068, 0, 768 }, { 1069, 1083, 0, 768 }, { 1084, 1113, 0, 512 }, { 1114, 1143, 0, 512 }, { 1148, 1158, 0, 1024 },
+	{ 1163, 1173, 0, 1024 }, { 1174, 1203, 0, 512 }, { 1204, 1233, 0, 512 }, { 1234, 1248, 0, 1024 },
+};
+
 static const JAnim* damage_motion(int attack_id, bool dead, float from_x, float from_z)
 {
-	if (s_maria || attack_id < 42 || attack_id > 71)   // Maria's list is 0x549a10's, not ported
+	if (attack_id < 42 || attack_id > 71)
 		return NULL;
 	float a = atan2f(s_body_pos[0] - from_x, s_body_pos[2] - from_z) - s_body_yaw;
 	a = remainderf(a, 2.0f * PI);
 	int behind = a > -PI / 2.0f && a <= PI / 2.0f;
 	s_hold_behind = behind;
+	if (s_maria) {
+		int id = attack_id < 58 ? MARIA_DAMAGE[attack_id - 42][(dead ? 2 : 0) + behind] : 0;
+		if (!id || MARIA_CLIP[id - 302].end >= s_anim.frames)
+			return NULL;
+		s_damage_found = 1000 + id;             // less 20000, as James'
+		return &MARIA_CLIP[id - 302];
+	}
 	return stage_clip(DAMAGE_MOTION[attack_id - 42][(dead ? 2 : 0) + behind]);
 }
 
@@ -1182,7 +1200,7 @@ void combat_hold_damage(float ap, float dt)
 			return;
 		}
 		s_hp = 0.0f;
-		sfx_play(pdef()->snd_die, 1.0f, 0.0f);
+		sfx_play(pdef()->snd_die, s_maria ? 0.7f : 1.0f, 0.0f);
 		s_mode = M_DYING;
 		s_die_held = true;
 		const JAnim* a = s_holding ? stage_clip(s_holding->dead[s_hold_behind]) : NULL;
@@ -1197,8 +1215,8 @@ void combat_set_god(bool on) { s_god = on; }
 // 0x1d82494 / 0x1d824a8 by 0x548f30 / 0x54f0b0) times sh2jms.shock (0x1fbacec). Nothing ever writes
 // that field (0x533ab0 clears the player block; no store in the DC or v1.0), so the PC's push is 0;
 // the blow's own shock, the attack's sp in sh2_attack_list (0x6ec568), lands in jms + 0x120 and is
-// cleared unread by 0x5350d0. Stand-in, asked for from play, where the stage has no damage motion (Maria's
-// among them; James' own motions move him as 0x559100 does, damage_speed): for those 10 frames
+// cleared unread by 0x5350d0. Stand-in, asked for from play, where there is no damage motion
+// (James' own motions move him as 0x559100 does, damage_speed): for those 10 frames
 // (1/3 s) James slides away from the attacker at PUSH_PER_SP units a second per point of sp,
 // through the room's walls. The sp of the enemies' attacks 42..65, from 0x6ec568 (36-byte
 // shAttackInfo: u16 id, u16 kind, f32 ap, sp, min_range, max_range, ...).
@@ -1305,7 +1323,7 @@ void combat_damage_james(int attack_id, float ap, float from_x, float from_z)
 	s_hit_t = 0.0f;
 	if (kills) {
 		s_hp = 0.0f;
-		sfx_play(pdef()->snd_die, 1.0f, 0.0f);   // dying scream
+		sfx_play(pdef()->snd_die, s_maria ? 0.7f : 1.0f, 0.0f);   // dying scream
 		s_mode = M_DYING;
 		s_die_held = false;
 		const JAnim* fall = damage_motion(attack_id, true, from_x, from_z);
@@ -1323,7 +1341,12 @@ void combat_damage_james(int attack_id, float ap, float from_x, float from_z)
 		return;
 	}
 	s_mode = M_HURT;
-	sfx_play(pdef()->snd_hurt + (int)(s_hp) % pdef()->n_hurt, 1.0f, 0.0f);   // injured (four or five takes)
+	if (s_maria) {                           // 0x549500, state 0x19
+		sfx_play_at(19040, 0.7f, s_body_pos);
+		sfx_play_at(11069, 0.7f, s_body_pos);
+	} else {
+		sfx_play(pdef()->snd_hurt + (int)(s_hp) % pdef()->n_hurt, 1.0f, 0.0f);   // injured (four takes)
+	}
 	const JAnim* hurt = damage_motion(attack_id, false, from_x, from_z);
 	s_damage_id = hurt ? s_damage_found : 0;
 	s_grab_id = attack_id;
