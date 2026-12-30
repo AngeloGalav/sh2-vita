@@ -41,10 +41,10 @@ FPS Cap to Gunshot Light, and shows Custom for any other mix (`optmenu.c` `PRESE
 | Indoor Fog | Off | Complex | Complex |
 | Water Effects | Simple | Original | Original |
 | Texture Filter | Bilinear | Bilinear | Bilinear |
-| Advanced Filters, Lens Flare | Off | On | On |
+| Advanced Filters, Lens Flare | On | On | On |
 | Gunshot Light | On | On | On |
 
-Vita Options is the port's: the camera, Heavy Attack, the cheats and, last, Debug.
+Extra Options is the port's: the camera, Heavy Attack, the cheats and, last, Debug.
 Rows with nothing to set on the Vita (Vibration, Screen Position, 3D Sound, High Res. Textures) are left out. One
 table in `optmenu.c` (`SETTINGS`) holds each setting: page, field, values, help, and when it is dim.
 

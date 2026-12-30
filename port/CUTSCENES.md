@@ -303,7 +303,7 @@ How the converter finds things:
 - Voice on its own ndsp channel, subtitles, START to skip, fades in and out, the program's flags and
   James' position afterwards (the programs already did those).
 - Enhanced Edition: ReduceCutsceneFOV, EnemyRevealLighting (also with scene lights), CutsceneUnequip.
-- The cutscene list (Vita Options, Debug, Cutscenes; `scenetest.c`): any scene from the title, in its story's state
+- The cutscene list (Extra Options, Debug, Cutscenes; `scenetest.c`): any scene from the title, in its story's state
   (DEBUGGING.md).
 - debug.txt: `demo <key> [frame]` plays a scene after `spawn` (in player mode), optionally from a
   frame (the voice is left out then); `main.c`'s `stage <n>` picks the stage when maps are shared

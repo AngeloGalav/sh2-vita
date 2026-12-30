@@ -13,7 +13,7 @@
 // The PC's options screens (0x469ad0 runs them, 0x461600 / 0x464eb0 draw them, the texts are
 // data/etc/message/option_msg_?.mes, pack/events/option.msg): Options, with Game Options, Advanced Options,
 // Control Options (controls.c) and Brightness Level behind its rows. The port's own settings are on Advanced
-// Options (the picture's, with the presets) and on Vita Options (the rest) (port/UI.md, "Options").
+// Options (the picture's, with the presets) and on Extra Options (the rest) (port/UI.md, "Options").
 //
 // Values change at once; leaving with changes asks "Change the settings?" as the PC
 // does, and No puts the old values back. See PROGRAMS.md "Options".

@@ -97,7 +97,7 @@ static int s_debug_results;           // debug.txt "results 1": the results scre
 static Options s_opt;                 // options.txt, edited by the options screens (optmenu.c)
 static char s_status[160];
 static int s_render_mode;             // 0 textured, 1 flat colour per group, 2 vertex colour only
-// The console test of the map's drawing (Vita Options, Debug): each mode takes one part away, so a
+// The console test of the map's drawing (Extra Options, Debug): each mode takes one part away, so a
 // console shows which one draws what is wrong
 #define MAP_TESTS 7
 static int s_map_test;

@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The PC's pages (gOptionsPage 2 with 0x944201 0 and 1, and 7), the port's lists behind the Vita Options row,
+// The PC's pages (gOptionsPage 2 with 0x944201 0 and 1, and 7), the port's lists behind the Extra Options row,
 // and the screens of another kind a row opens.
 enum { PG_OPTIONS, PG_GAME, PG_ADV, PG_VITA, PG_DEBUG, PG_SPEED, PG_LISTS, PG_BRIGHT = PG_LISTS, PG_BUTTONS, PG_SCENES, PG_N };
 static const u8 PARENT[PG_N] = { [PG_DEBUG] = PG_VITA, [PG_SPEED] = PG_DEBUG, [PG_BRIGHT] = PG_ADV, [PG_SCENES] = PG_DEBUG };
@@ -225,7 +225,7 @@ static void heavy_set(Options* o, int v) { o->hold_stomp = o->swap_attack = (u8)
 // row shows but does not offer (step). Brightness and Noise Effect are the player's taste and stay out.
 enum { PRESETS = 3 };
 static const struct { u8 framerate, res, shadows, shadow_q, fog, fog_size, fog_indoor, water, trilinear, filters, lens_flare, shot_light; } PRESET[PRESETS] = {
-	{ 2, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1 },   // Performance: 60, 720 x 416, every effect at its least but the fog
+	{ 2, 1, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1 },   // Performance: 60, 720 x 416, no shadows, no fog inside, the still water
 	{ 2, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1 },   // Balanced: 60, 720 x 416, Soft Lite shadows, the fog inside too
 	{ 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1 },   // Quality: Balanced at 960 x 544 and an even 30
 };
@@ -276,12 +276,12 @@ static const char* const TUNE_RES[2] = { "As set", "720 x 416" };
 #define AT(field) .off = offsetof(Options, field)
 static const short SIMPLE_COMPLEX[2] = { 179, 180 };
 static const Setting SETTINGS[] = {
-	// OPTIONS (0x461600). Vibration (28) has nothing to set on the Vita and is left out; Vita Options is the port's.
+	// OPTIONS (0x461600). Vibration (28) has nothing to set on the Vita and is left out; Extra Options is the port's.
 	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = 189, .name = "Game Options", .opens = PG_GAME, .help = 190 },
 	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = 166, .name = "Advanced Options", .opens = PG_ADV, .help = 191 },
 	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = 6, .name = "Control Options", .opens = PG_BUTTONS, .help = 7 },
-	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = -1, .name = "Vita Options", .opens = PG_VITA,
-	  .what = "This version's own settings" },
+	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = -1, .name = "Extra Options", .opens = PG_VITA,
+	  .what = "Camera, attacks, cheats and tests" },
 	{ .page = PG_OPTIONS, .label = 84, .name = "Control Type", AT(control_type), .hi = 1, .names = CONTROL_TYPE,
 	  .help = 87, .dim = behind },
 	{ .page = PG_OPTIONS, .label = 76, .name = "Language", AT(lang), .lo = 1, .hi = 5, .names = LANGUAGE, .help = 77 },
@@ -323,7 +323,7 @@ static const Setting SETTINGS[] = {
 	{ .page = PG_ADV, .label = 192, .name = "Lens Flare", AT(lens_flare), .hi = 1, .names = OFF_ON, .help = 208 },
 	{ .page = PG_ADV, .label = -1, .name = "Gunshot Light", AT(shot_light), .hi = 1, .names = OFF_ON,
 	  .what = "A shot lights the room for a moment." },
-	// VITA OPTIONS: the port's own that are not about the picture
+	// EXTRA OPTIONS: the port's own that are not about the picture
 	{ .page = PG_VITA, .label = -1, .name = "Camera", AT(camera), .hi = 1, .texts = CAMERA,
 	  .what = "How the game frames James while you play." },
 	{ .page = PG_VITA, .label = -1, .name = "Camera Speed", AT(ps2_camera), .hi = 1, .texts = PC_PS2,
@@ -385,7 +385,7 @@ static const Setting SETTINGS[] = {
 #define N_SETTINGS ((int)(sizeof SETTINGS / sizeof *SETTINGS))
 // each list's title: option.msg's, in spaced full-width letters, else the port's
 static const struct { int msg; const char* name; } TITLE[PG_LISTS] = {
-	{ 72, "Options" }, { 73, "Game Options" }, { 167, "Advanced Options" }, { -1, "Vita Options" }, { -1, "Debug" }, { -1, "Performance" }
+	{ 72, "Options" }, { 73, "Game Options" }, { 167, "Advanced Options" }, { -1, "Extra Options" }, { -1, "Debug" }, { -1, "Performance" }
 };
 
 // ---------------------------------------------------------------- values and text

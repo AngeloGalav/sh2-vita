@@ -1322,7 +1322,7 @@ static int clip_tri(const ClipV* a, const ClipV* b, const ClipV* c, FogVtx* out,
 	return n;
 }
 
-// The console test of the fog (Vita Options, Debug): each mode takes one part of the
+// The console test of the fog (Extra Options, Debug): each mode takes one part of the
 // particle drawing away, so the console shows which one makes the sprites flash.
 #define FOG_DEBUG_MODES 13
 static int s_test;

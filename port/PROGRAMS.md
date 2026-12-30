@@ -420,7 +420,7 @@ live in Playing_Info (0x1dbeb80, the PS2 beta's struct of the same name has the 
 in the config block at 0xa35fa8; 0x4f6ae0 and 0x4f6c70 set the defaults and 0x469ad0 copies them to
 `options.ini` on the way out. `optmenu.c` ports the settings: START's pause menu has "Options" and
 the title an "Options" row (the PC's title has OPTIONS too). The pages are the PC's, plus the
-port's Vita Options (port/UI.md, "Options"). Each setting below keeps the PC's name, values, field and default.
+port's Extra Options (port/UI.md, "Options"). Each setting below keeps the PC's name, values, field and default.
 
 * The PC's first page: Control Type (Rotational Style = the port's tank controls, Directional
   Style = camera-relative, the port's default), Language (0x4630c0 case 5: English,

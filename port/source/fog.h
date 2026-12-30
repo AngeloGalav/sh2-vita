@@ -32,7 +32,7 @@ const char* fog_status(void);          // debug HUD line
 // puffs at eight times their alpha
 void fog_debug(int mode);
 
-// The console test (Vita Options, Debug): 0 normal, then one part of the particle drawing taken away.
+// The console test (Extra Options, Debug): 0 normal, then one part of the particle drawing taken away.
 int fog_debug_mode(void);
 const char* fog_debug_name(void);
-void fog_debug_set(int mode);      // a fog test view by number (Vita Options, Debug)
+void fog_debug_set(int mode);      // a fog test view by number (Extra Options, Debug)

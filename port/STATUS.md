@@ -86,7 +86,7 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
   left and right (0x54f100), PlayerCheckAimingToEnemy turning (0x5568c0); walking, backing off,
   strafing and running under the weapon by grip flag (0x6cf7cc) with the upper body on its own clip;
   the PC camera gets James' candidates and lower status.
-- A port-only behind camera (`tpcam.c`, Options > Vita Options > Camera: Original or Behind, also asked on the first run): orbit with the
+- A port-only behind camera (`tpcam.c`, Options > Extra Options > Camera: Original or Behind, also asked on the first run): orbit with the
   C-Stick (the D-Pad on an Old 3DS, a drag on the touch screen on both), the Look key recentres,
   over the shoulder when aiming, camera-relative movement; scenes and scripted shots keep the PC camera.
   It stops in front of the room's drawn geometry too (`camray.c`), not only the collision's walls.
@@ -158,7 +158,7 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
 
 - The PC's start-up logos, title with its logo pulse, scenario and level screens, Movie Menu, attract
   mode, game over, every setting of the PC's options screens (Bullet Adjust after a clear) on
-  the PC's own pages, and the port's own on Vita Options.
+  the PC's own pages, and the port's own on Extra Options.
 - A first run (`setup.c`, the port's own): after the logos, once, Camera, then Control Type (skipped after Behind),
   then the buttons, on the options' panel.
 
@@ -301,7 +301,7 @@ these are the eight faults that test found):
 | Water drips and it rains | the labyrinth, the flooded hotel, the hospital's courtyard | `drip.c` |
 | The television breaks, with splinters and dust | the scene with Angela and the Abstract Daddy | `tvglass.c` (new `effect/glass.t3x`) |
 | Maria looks about, tires after a run, cowers near enemies, steps aside, stumbles when run into, turns her head, reels by the blow | the town, the hospital, the labyrinth | `maria.c` |
-| Options and Movies on the original's pages; Vita Options holds the rest, Debug at its end | title, pause | `optmenu.c`, `titlemenu.c`, `controls.c` |
+| Options and Movies on the original's pages; Extra Options holds the rest, Debug at its end | title, pause | `optmenu.c`, `titlemenu.c`, `controls.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` and `effect/glass.t3x` are new,
 so a release needs a repack and has to say so.
@@ -311,7 +311,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
 
 - A release build (`RELEASE=1`, every `v*` tag in CI) has no cutscene list and no Performance page (`optmenu.h` `DEV_PAGES`).
 - The world is drawn straight into the display's picture (`gfx_begin`; the Performance page's Direct to Screen until 2026-12-30, liked on a console and kept).
-- Vita Options, Debug, Performance: switches for ways to draw faster and a compare that alternates them with the game as it is
+- Extra Options, Debug, Performance: switches for ways to draw faster and a compare that alternates them with the game as it is
   (`PERFORMANCE.md`). 18 programs the cutscenes use are now made at the title with the rest. The log of 2026-12-24 has 114
   stalls of 0.1 to 0.9 s with nothing named in them, most of them a scene's load by where they fall; not shortened yet.
   Seen on the PC build. Not run on a console.
@@ -511,7 +511,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
 - A green line round the trees' leaves (reported from play). The PC's map textures have one level; the Vita samples them down to 64, and a smaller level blends an atlas cell with its neighbours: measured on the pack, the leaf cells' edges are 0 to 3% over alpha 0 at the full size and about all of it from the next level on, in the leaves' own green (`vitatex.py` dilate). The map's alpha now comes from the full size (`c3d_gl.c` cut0), the colour from the smaller levels as before. Works on a console.
 - Some animation errors in play. Later.
 - The light is wrong in some levels. Later.
-- Vita Options, Debug (the port's own, `optmenu.c`, `main.c` `debug_apply`): Debug HUD, Performance Log, Shadow Volumes, Diagnostic Log, Map Test, Fog Test and Save Camera Trace (the SELECT test combinations are gone); debug.txt's switches still work, either turns one on. Diagnostic Log gates the Vita's once-a-second statistics and the audio thread's report (`vita_diag_log`), so by default nothing is written to the card during play. Works on a console, with Shadow Volumes, Map Test and Fog Test.
+- Extra Options, Debug (the port's own, `optmenu.c`, `main.c` `debug_apply`): Debug HUD, Performance Log, Shadow Volumes, Diagnostic Log, Map Test, Fog Test and Save Camera Trace (the SELECT test combinations are gone); debug.txt's switches still work, either turns one on. Diagnostic Log gates the Vita's once-a-second statistics and the audio thread's report (`vita_diag_log`), so by default nothing is written to the card during play. Works on a console, with Shadow Volumes, Map Test and Fog Test.
 - Map screen: a player reported the game freezing on opening the map after a long session. Not found by reading: the map frees its textures on closing, the reader's wake-up keeps its signal on the Vita (`LightEvent`), and `stream_take_file` waits only while the reader still has the file. The map's texture read and upload now leave steps for the watchdog (`perf_crumb` "map: ..." in `map.c`), so a freeze with `perflog 1` names its step in `stall.txt`. Open.
 - Map screen: a change of map goes to black and back over 0.2 s each way (`MAP_XFADE`, asked for). Works on a console.
 - Map screen: the arrows to the other maps and James' own from the PC's sheet (0x49ce40, 0x49d9d0; `map/carsol.t3x`, new in
@@ -724,7 +724,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   and in some events. Packs made before the converter kept the pose index get the parts of every
   swapping model (`lll`, `hll`, `hhl`, `hhh` James and `lxx_mar`) from a layout table.
 - Options (`optmenu.c`): the PC's pages (0x461600, 0x464eb0) without the rows that set nothing on the Vita
-  (Vibration, Screen Position, 3D Sound, High Res. Textures), with the port's rows for the picture and its presets on Advanced Options, and a page of the port's, Vita Options. The first
+  (Vibration, Screen Position, 3D Sound, High Res. Textures), with the port's rows for the picture and its presets on Advanced Options, and a page of the port's, Extra Options. The first
   run (`setup.c`) and three rows that each stand for two settings (Movement with the Enhanced Edition's toggle,
   Noise Effect with its PS2 style, Heavy Attack for hold to stomp and the light and heavy swings) are the port's.
 - The map screen (`map.c`) fills the top screen's width where the PC fills its 4:3 middle, a fifth of
