@@ -284,6 +284,7 @@ Ordered by weight. Each line names where the work starts.
 | Maria's shadow has her arms, hands and feet in place | the hospital with the flashlight on her; Born From a Wish | `chr.c` |
 | Maria turns her head to items near her | rooms with items, Maria along | `maria.c` |
 | Maria's own motions and voice when she is hurt or killed | Born From a Wish, any enemy | `combat.c` |
+| Water falls in the last corridor and the last fight, and the frame rate holds | the endings (Cutscenes, Leave: before the fight) | `drip.c` |
 | Enemies' blows hurt the other enemies they meet | two or more enemies close together | `enemy.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` and `effect/glass.t3x` are new,
@@ -572,7 +573,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   new pack (`effect/glass.t3x`); without it only the dust shows. Works on a console.
 - Falling water (`drip.c`, 0x401480, 0x4ee510, 0x4ee060): four units of drops in ten rooms of the labyrinth and eight of
   the flooded hotel with the sound 0x427b, and the courtyard's rain, which grows with its sound after 214. Drawn as
-  the Enhanced Edition's streaks (RainParticles). The endings' own (0x4ee470, 0x4edcc0) is not ported. Works on a console.
+  the Enhanced Edition's streaks (RainParticles). Works on a console. The endings' own (0x4ee470, 0x4edcc0: 15 drops to a unit) falls from the last corridor until Mary's room; not run on a console.
 - Gunshots (`gunsmoke.c`, 0x4efd70, 0x4efdb0): the flash and the three puffs of smoke, for James, Maria, Eddie and the
   closet scene, in place of two crossed quads. The PC's per-frame fades run at the Enhanced Edition's 60 steps a
   second. Works on a console.
@@ -642,7 +643,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
 - Column collision (`.cld` columns: poles, trunks) pushes characters as 0x522de0 does; the camera does
   not test columns (clCheckHitEyeVectorBGColumn).
 - The endings' stairwell collapse (0x440470) and walls (0x440ad0) are ported but untested while
-  climbing; the effect task 0x4ee470 that 0x4ed6f0 frees is not ported.
+  climbing; its falling water (0x4ee470) stops there (0x4ed6f0).
 - Languages: Japanese is not packed. The PC's options never offer it (0x4630c0 cycles 1..5) and its
   locale default never picks it (0x4f6cc0); its text needs about 1,800 full-width glyphs per font. The
   port's own texts (touch prompts, the tab names, the explainer's lines and the port's rows, the first

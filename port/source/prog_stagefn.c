@@ -438,6 +438,11 @@ static void room_enter(int stage, int room)
 			sfx_stop(s_after_load_sfx[k]);
 			s_after_load_sfx[k] = 0;
 		}
+	// 0x43f500, 0x440350, 0x4410d0, 0x574c80: the water in the endings' last corridor, until Mary's room
+	if (stage < 48 || stage > 51)
+		drip_fall(false);
+	else if (!p_flag(505))
+		drip_fall(true);
 	drip_room(room, p_flag(216));       // 0x401480, and 0x58bf90 for the courtyard, before 216 is set below
 	switch (stage) {
 	case 4:

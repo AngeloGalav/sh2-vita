@@ -4,6 +4,7 @@
 #include "bgm.h"
 #include "stagemdl.h"
 #include "boat.h"
+#include "drip.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -1092,10 +1093,10 @@ static int end_mary_fall(Prog* p)
 
 // EvProgChangeMaryRoom: the stage's glb_crd (Stage_Data +0x24) becomes the room Mary lies in, so
 // the auto door after it (event 9) lands in qt01 for Leave (0x440210: 0xf) and qp01 for In Water
-// (0x43eeb0: 0xe, after a fade, FUN_004ee620(1, 0)); 0x4ed6f0 then frees the stage's effect task
-// (0x4ee470), which the port does not have. The stage init (0x440320, 0x43f4d0) puts 0xd back.
-static int s48_change_room(Prog* p) { (void)p; ev_set_glb_crd(0xf); return 1; }
-static int s50_change_room(Prog* p) { (void)p; ev_set_glb_crd(0xe); return 1; }
+// (0x43eeb0: 0xe, after a fade, FUN_004ee620(1, 0)); 0x4ed6f0 then frees the stage's falling
+// water (0x4ee470, drip.c). The stage init (0x440320, 0x43f4d0) puts 0xd back.
+static int s48_change_room(Prog* p) { (void)p; ev_set_glb_crd(0xf); drip_fall(false); return 1; }
+static int s50_change_room(Prog* p) { (void)p; ev_set_glb_crd(0xe); drip_fall(false); return 1; }
 
 // EvProgMaryAfterBattle, Leave (0x440230): the scene with Mary; the ending runs on in the forest.
 static int s48_after_battle(Prog* p)

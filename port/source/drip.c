@@ -5,29 +5,35 @@
 
 // 0x4ee510 posts up to 64 units of falling water and 0x4ee060 runs them. A unit is three drops that start about a
 // point 1000 ahead of the camera, 1000 above it (a unit that starts in the same frame as another starts 1000 further
-// on), and fall 4000 a second. When the last of the three meets the floor, four spikes stand there for a frame or
+// on), and fall 4000 a second. When the last of them meets the floor, four spikes stand there for a frame or
 // two (0x4ed790, 0x4edbf0) and the unit starts again; so it does 2500 under the camera.
+// 0x4ee470 posts the same with 15 drops to a unit (0x4edcc0): the endings' last corridor, and no sound with it.
 // Drawn as the Enhanced Edition has it (Patches/RainParticles.cpp): the PC's lines are 100 tall streaks 2 wide that
 // face the camera, untextured, no fog, more solid within 45 degrees of the way the flashlight points.
 
 #define MAX_UNIT 0x40
+#define FALL_DROPS 15
 
 typedef struct {
 	int state;                   // +0x13c: 0 to start, 1 falling, 2 on the floor
 	int more;                    // +0: frames the spikes stay after this one
-	float drop[3][3];
+	float drop[FALL_DROPS][3];
 	float at[4][3];              // +0xfc: the spikes
 } Unit;
 
 static Unit s_unit[MAX_UNIT];
 static int s_n;
 static bool s_sound;
-static GfxVert s_verts[MAX_UNIT * 4 * 12];
+static bool s_fall;                // 0x4ee470's, which stays from room to room until drip_fall(false)
+static GfxVert* s_verts;           // the drops at once: more of them with the endings'
+static int s_room;                 // units s_verts has room for, by the drops of one
 
 static float half(void) { return (float)rand() / (float)RAND_MAX - 0.5f; }     // 0x448830 - 0.5
 
 void drip_room(int room, bool courtyard)                 // 0x401480, 0x58bf90
 {
+	if (s_fall)
+		return;
 	memset(s_unit, 0, sizeof s_unit);
 	s_n = 0;
 	switch (room) {
@@ -40,6 +46,15 @@ void drip_room(int room, bool courtyard)                 // 0x401480, 0x58bf90
 		break;
 	}
 	s_sound = s_n && room != 0x49;
+}
+
+void drip_fall(bool on)
+{
+	if (on == s_fall)
+		return;
+	memset(s_unit, 0, sizeof s_unit);
+	s_fall = on, s_sound = false;
+	s_n = on ? MAX_UNIT : 0;
 }
 
 void drip_add(void)
@@ -84,6 +99,13 @@ void drip_draw(const Mat4* proj, const Mat4* view, const float eye[3], const flo
 		float n = hypotf(lamp[0], lamp[2]);
 		l[0] = n > 0.0f ? lamp[0] / n : 0.0f, l[1] = n > 0.0f ? lamp[2] / n : 0.0f;
 	}
+	int drops = s_fall ? FALL_DROPS : 3;
+	if (s_room < drops) {                    // at most this many streaks a unit, 4 on the floor
+		GfxVert* p = realloc(s_verts, (size_t)(MAX_UNIT * (drops > 4 ? drops : 4) * 12) * sizeof *p);
+		if (!p)
+			return;
+		s_verts = p, s_room = drops;
+	}
 	float cx = eye[0], cz = eye[2];
 	GfxVert* v = s_verts;
 	for (int i = 0; i < s_n; i++) {
@@ -92,19 +114,19 @@ void drip_draw(const Mat4* proj, const Mat4* view, const float eye[3], const flo
 			if (dt <= 0.0f)
 				continue;
 			cx += fx / fn * 1000.0f, cz += fz / fn * 1000.0f;
-			for (int k = 0; k < 3; k++) {
+			for (int k = 0; k < drops; k++) {
 				u->drop[k][0] = half() * 2500.0f + cx;
 				u->drop[k][1] = eye[1] - half() * 4000.0f - 1000.0f;
 				u->drop[k][2] = half() * 2500.0f + cz;
 			}
 			u->state = 1;
 		} else if (u->state == 1) {
-			for (int k = 0; k < 3; k++) {
+			for (int k = 0; k < drops; k++) {
 				float* p = u->drop[k];
 				p[1] += 4000.0f * dt;
 				v = streak(v, p, p[1] + 100.0f, 0x80, rt, james, lamp ? l : NULL);
 			}
-			const float* p = u->drop[2];
+			const float* p = u->drop[drops - 1];
 			float y;
 			// 0x526820: from 250 above the drop's upper end to its lower one
 			if (dt > 0.0f && col && col_floor_climb(col, p[0], p[2], p[1], 250.0f, 100.0f, &y)) {
