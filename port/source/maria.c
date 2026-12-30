@@ -13,6 +13,7 @@
 #include "blood.h"
 #include "combat.h"
 #include "move.h"
+#include "stagemdl.h"
 
 // The PC keeps all of this in shMariaWork (sh2mar at 0x1fb3860). Main states (0x8bced0, picked by 0x52b8d0) say
 // what she is after; the sub states (0x8bcef0) are what she does and pick the motion (0x52bb80). A main state
@@ -350,8 +351,8 @@ static bool place(const EnPlayer* p)
 		z = p->z + cosf(p->yaw + PI / 4.0f) * 500.0f;
 		yaw = wrap(p->yaw - PI);
 	}
-	// Type 1 (the hospital rooms and two others) keeps her where she rests, with a 50-unit column
-	// (0x52b330); lll_mar.anm has no lying pose, so she stands there.
+	// Type 1 (the hospital rooms and two others) stands there with a 50-unit column (0x52d550, 0x52b330), and
+	// nothing else reads it: the Maria who lies in the day room S3 is the stage's own (0x58ef90, stagemdl.c).
 	M.radius = type == 1 ? 50.0f : RADIUS;
 	float fy;
 	if (!col_floor(s_col, x, z, y, 3000.0f, &fy) && a && type != 3) {
@@ -665,7 +666,8 @@ static void run_anim(int sub_was)             // 0x52bb80
 
 // 0x52b640: her head turns to the nearest one she sees, James or an enemy (0x542300 with her areas, 0x542e80:
 // a ball 2000 ahead of her in the lit rooms, 600 in the dark ones; 0x542eb0: 1000 about her for enemies), at 10 x
-// 0.3235 of the gap a second. The items she looks at too are left out.
+// 0.3235 of the gap a second. Items and the stage's people (stagemdl_look_points) by the same two areas: 0x538730 sets
+// the flag 0x5420f0 asks for before it lets anyone look at an item.
 static void look_about(const EnPlayer* p, float dt)
 {
 	float yaw = 0.0f, pitch = 0.0f, best = 1e9f, s = sinf(M.yaw), c = cosf(M.yaw), r = combat_dark() ? 600.0f : 2000.0f;
@@ -688,6 +690,18 @@ static void look_about(const EnPlayer* p, float dt)
 			yaw = wrap(atan2f(x - M.x, z - M.z) - M.yaw);
 			pitch = atan2f(M.y - 800.0f - y, d);
 		}
+	static float pts[32][3];
+	int n = M.sub != SUB_AFRAID && M.sub != SUB_TIRED && M.sub != SUB_HURT ? stagemdl_look_points(pts, 32, M.y) : 0;
+	for (int i = 0; i < n; i++) {
+		float x = pts[i][0], z = pts[i][2], d = hypotf(x - M.x, z - M.z);
+		if (d >= best || d < 1.0f || (hypotf(x - M.x - s * r, z - M.z - c * r) > r &&
+		                              hypotf(x - M.x - s * 100.0f, z - M.z - c * 100.0f) > 1000.0f) ||
+		    !clear_line(M.x, M.z, x, z, M.y))
+			continue;
+		best = d;
+		yaw = wrap(atan2f(x - M.x, z - M.z) - M.yaw);
+		pitch = atan2f(M.y - 800.0f - pts[i][1], d);
+	}
 	yaw = yaw < -0.8f ? -0.8f : yaw > 0.8f ? 0.8f : yaw;
 	pitch = pitch < -0.4f ? -0.4f : pitch > 0.5f ? 0.5f : pitch;
 	float k = fminf(10.0f * 0.32345787f * dt, 1.0f);

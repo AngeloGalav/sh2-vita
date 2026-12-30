@@ -282,6 +282,7 @@ Ordered by weight. Each line names where the work starts.
 | The prison's two unseen creepers: steps and mutters from behind the bars of two cells, never seen; they can be shot | the prison's cells (`ps25`, `ps29`) | `enemy.c` |
 | The Hyper Spray by the rank of the last cleared game (0x539dd0): crawling Lying Figures up to 20 points, dazed ones below 100, death from 100; dazed Mannequins and Pyramid Heads strike the nearest enemy | the spray, New Game+ | `enemy.c`, `prog.c` |
 | Maria's shadow has her arms, hands and feet in place | the hospital with the flashlight on her; Born From a Wish | `chr.c` |
+| Maria turns her head to items near her | rooms with items, Maria along | `maria.c` |
 | Enemies' blows hurt the other enemies they meet | two or more enemies close together | `enemy.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` and `effect/glass.t3x` are new,
@@ -601,7 +602,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   0x80 (0x4a3d00), a yellowish haze.
 - Stomping a body James killed, again and again until he walks 1000 units away (`enemy.c`
   `enemy_corpse_stompable`): the port's choice; the PC never offers a dead body (0x542a10).
-- Maria (`maria.c`): turning her head to items, lying down in the resting rooms (type 1 stands), appear points in
+- Maria (`maria.c`): appear points in
   streamed town tiles, being drawn behind the pause menu. In Born From a Wish, her hurt motions and voice by
   damage state (0x549a10) and her ground speeds from the PC's table.
 - Music (`bgm.c`): situation pages 2 and 3 (0x515690: James under 0.2 health, an enemy within 6000 units; 19
