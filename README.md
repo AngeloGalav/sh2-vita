@@ -17,6 +17,23 @@ sh2-vita plays Silent Hill 2 from the PC version's own data, as native code on t
 > [!NOTE]
 > This is a work in progress, tested on a console only in parts. A full playthrough on the Vita hasn't been done. See [what is open](#status).
 
+<table>
+  <tr>
+    <td><img src="docs/screenshots/title.jpg" alt="The title screen"></td>
+    <td><img src="docs/screenshots/restroom.jpg" alt="James in the restroom by the observation deck"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/deck.jpg" alt="James at the observation deck, in the fog"></td>
+    <td><img src="docs/screenshots/graveyard.jpg" alt="James and Angela at the graveyard"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/mannequin.jpg" alt="A Mannequin in the flashlight's beam, with its shadow on the wall"></td>
+    <td><img src="docs/screenshots/options.jpg" alt="Advanced Options with the graphics presets"></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Version 0.8.0 at the Vita's 960 x 544, taken with the port's PC test build.</sub></p>
+
 ## What it does
 
 - The main scenario (*Letter from Silent Heaven*) and *Born From a Wish*, with the movies, the scenes' voices and the subtitles
