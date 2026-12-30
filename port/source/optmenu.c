@@ -54,6 +54,13 @@ static const char* msg(int n, const char* fallback)
 
 // ---------------------------------------------------------------- settings file
 
+// The console's language, or English when the pack lacks it
+static u8 system_language(void)
+{
+	int lang = ev_system_language();
+	return (u8)(ev_language_available(lang) ? lang : 1);
+}
+
 void opt_defaults(Options* o)
 {
 	memset(o, 0, sizeof *o);
@@ -77,7 +84,7 @@ void opt_defaults(Options* o)
 	o->control_type = 1;         // Directional Style: the stick points where James goes
 	o->view = 0;                 // View Control Normal, the PC's default (0x4f6ae0): held, not switched on
 	o->inf_stamina = 1;
-	o->lang = (u8)ev_system_language();   // 0x4f6cc0 when there is no language.ini
+	o->lang = system_language();   // 0x4f6cc0 when there is no language.ini
 }
 
 typedef struct { const char* key; size_t off; u8 lo, hi; } Key;
@@ -105,7 +112,7 @@ static const Key s_keys[] = {
 // options.txt files written before these defaults (no "optver" line) take the new defaults of the
 // settings that changed: Directional Style and messages on the screen; before version 3, View
 // Control's Switch (2026-10-31: Look moved to the D-Pad, so holding it left no thumb for the pad).
-#define OPT_VERSION 4
+#define OPT_VERSION 5
 
 void opt_load(Options* o, const char* path)
 {
@@ -141,6 +148,9 @@ void opt_load(Options* o, const char* path)
 	// on from the first press of Look, and the camera swinging ahead of James in every room that lets it.
 	if (version < 4)
 		o->view = 0;
+	// Version 5: the language is in the file only when it was chosen (opt_save); before, always
+	if (version < 5)
+		o->lang = system_language();
 	if (!bgm && music >= 0)
 		o->bgm = music > 10 ? 15 : (music * 15 + 5) / 10;
 	if (!se && sound >= 0)
@@ -153,8 +163,12 @@ void opt_save(const Options* o, const char* path)
 	if (!f)
 		return;
 	fprintf(f, "optver %d\n", OPT_VERSION);
-	for (size_t i = 0; i < sizeof s_keys / sizeof *s_keys; i++)
+	for (size_t i = 0; i < sizeof s_keys / sizeof *s_keys; i++) {
+		// the console's language is not written, so the game follows it at every start until another is chosen
+		if (s_keys[i].off == offsetof(Options, lang) && o->lang == system_language())
+			continue;
 		fprintf(f, "%s %d\n", s_keys[i].key, ((const u8*)o)[s_keys[i].off]);
+	}
 	fclose(f);
 }
 
