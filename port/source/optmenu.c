@@ -105,7 +105,7 @@ static const Key s_keys[] = {
 	K("debughud", dbg_hud, 0, 1), K("perflog", dbg_perflog, 0, 1), K("shadowdebug", dbg_shadows, 0, 6), K("shadowcone", dbg_cone, 0, 6), K("watchdog", dbg_watch, 0, 1), K("soundguard", dbg_guard, 0, 1),
 	K("diaglog", dbg_log, 0, 1),
 #if DEV_PAGES
-	K("tunedirect", tune_direct, 0, 1), K("tuneshadow", tune_shadow, 0, 3), K("tuneshader", tune_shader, 0, 2), K("tunecutout", tune_cutout, 0, 2), K("tunefogsize", tune_fogsize, 0, 2), K("tunesprites", tune_sprites, 0, 2), K("tuneres", tune_res, 0, 1),
+	K("tuneshadow", tune_shadow, 0, 3), K("tuneshader", tune_shader, 0, 2), K("tunecutout", tune_cutout, 0, 2), K("tunefogsize", tune_fogsize, 0, 2), K("tunesprites", tune_sprites, 0, 2), K("tuneres", tune_res, 0, 1),
 #endif
 };
 
@@ -334,8 +334,6 @@ static const Setting SETTINGS[] = {
 #if DEV_PAGES
 	{ .page = PG_SPEED, .label = -1, .name = "Compare", AT(tune_compare), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Every 5 seconds: the game as it is, then these switches." },
-	{ .page = PG_SPEED, .label = -1, .name = "Direct to Screen", AT(tune_direct), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Skips the last copy, where no soft shadow or blur shows." },
 	{ .page = PG_SPEED, .label = -1, .name = "Shadow Blur", AT(tune_shadow), .hi = 3, .texts = TUNE_SHADOW,
 	  .what = "Fewer passes to soften the shadows." },
 	{ .page = PG_SPEED, .label = -1, .name = "Lamp Shader", AT(tune_shader), .hi = 2, .texts = TUNE_SHADER,

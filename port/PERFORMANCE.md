@@ -15,10 +15,13 @@ PICA's drawing time, so the "gpu" column below is close to zero everywhere and s
 Vita Options, Debug, Performance (`gfx.h` GfxTune, the port's own): ways to draw faster, each alone or together with the
 others, live. All off is the game as it is.
 
+The world is drawn straight into the display's picture, with no copy at the end (`gfx_begin`; a switch here until
+2026-12-30, kept after the console test). Frames with soft shadows, blur or the item screen's still need the copy, and
+so does 720 x 416.
+
 | Row | What it does | What it changes in the picture |
 | --- | --- | --- |
 | Compare | five seconds as the game is, five with the switches, over and over; a tag on screen says which (NON-OPTIMIZED, OPTIMIZED), with the means, which go to `perf.txt` too | |
-| Direct to Screen | no copy from the view to the display at the end; frames with soft shadows, blur or the item screen's still keep it, and so does 720 x 416 | none |
 | Shadow Blur | Soft's four passes cut to two, one or none (hard shadows) | the shadows' edges |
 | Lamp Shader | the flashlight on the maps in half floats; Short leaves out a normalise and the eased edge | Short: the beam's edge |
 | Cutout Test | One read: the alpha test without its second texture read. Off: no alpha test, for measuring only | outlines round leaves; Off: solid leaves |

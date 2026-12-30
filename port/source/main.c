@@ -4150,7 +4150,7 @@ static void debug_apply(void)
 	}
 	sys_diag_log = s_opt.dbg_log != 0;
 	char on[120];
-	snprintf(on, sizeof on, "direct %d shadow %d shader %d cutout %d fogsize %d sprites %d res %d", s_opt.tune_direct, s_opt.tune_shadow,
+	snprintf(on, sizeof on, "shadow %d shader %d cutout %d fogsize %d sprites %d res %d", s_opt.tune_shadow,
 	         s_opt.tune_shader, s_opt.tune_cutout, s_opt.tune_fogsize, s_opt.tune_sprites, s_opt.tune_res);
 	perf_compare(s_opt.tune_compare != 0, on);
 }
@@ -4159,7 +4159,7 @@ static void debug_apply(void)
 static void tune_frame(void)
 {
 	static const GfxTune NONE;
-	const GfxTune t = { s_opt.tune_direct, s_opt.tune_shadow, s_opt.tune_shader, s_opt.tune_cutout, s_opt.tune_fogsize,
+	const GfxTune t = { s_opt.tune_shadow, s_opt.tune_shader, s_opt.tune_cutout, s_opt.tune_fogsize,
 	                    s_opt.tune_sprites, s_opt.tune_res };
 	gfx_tune(perf_compare_side() ? &t : &NONE);
 	gfx_world_frame();

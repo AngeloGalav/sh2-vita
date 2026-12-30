@@ -139,7 +139,6 @@ void gfx_still_draw(float x0, float y0, float x1, float y1, const float uv[4], f
 // The Debug tab's Performance page (optmenu.c, the port's own): ways to spend less of the GPU, all 0 as the
 // game is drawn otherwise. perf_compare switches between them and none.
 typedef struct {
-	u8 direct;                                 // 1: the world straight into the display's picture, no copy at the end
 	u8 shadow;                                 // the soft shadows' blur: 1 two passes, 2 one, 3 none (hard)
 	u8 shader;                                 // 1 the lamp on the maps in half floats, 2 with shorter sums too
 	u8 cutout;                                 // 1 one texture read for the alpha test, 2 no alpha test

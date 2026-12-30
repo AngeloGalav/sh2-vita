@@ -310,6 +310,7 @@ Next: the enemies not yet compared line by line with the PC (the Mandarin first)
 their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would make the cycle 51.7 s. Not verified.
 
 - A release build (`RELEASE=1`, every `v*` tag in CI) has no cutscene list and no Performance page (`optmenu.h` `DEV_PAGES`).
+- The world is drawn straight into the display's picture (`gfx_begin`; the Performance page's Direct to Screen until 2026-12-30, liked on a console and kept).
 - Vita Options, Debug, Performance: switches for ways to draw faster and a compare that alternates them with the game as it is
   (`PERFORMANCE.md`). 18 programs the cutscenes use are now made at the title with the rest. The log of 2026-12-24 has 114
   stalls of 0.1 to 0.9 s with nothing named in them, most of them a scene's load by where they fall; not shortened yet.

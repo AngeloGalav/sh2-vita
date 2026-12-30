@@ -72,7 +72,7 @@ typedef struct {
 	u8 dbg_maptest, dbg_fogtest;   // the map and fog test views; not saved
 	u8 dbg_burst;                  // On keeps 16 frames three seconds later (gfx_burst), then goes Off
 	// the Performance page (gfx.h GfxTune), all 0 as the game is; Compare is not saved
-	u8 tune_direct, tune_shadow, tune_shader, tune_cutout, tune_fogsize, tune_sprites, tune_res, tune_compare;
+	u8 tune_shadow, tune_shader, tune_cutout, tune_fogsize, tune_sprites, tune_res, tune_compare;
 	u8 dbg_camtrace;               // On writes the camera's last minute to camtrace.txt, then goes Off
 } Options;
 

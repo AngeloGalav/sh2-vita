@@ -270,7 +270,8 @@ void gfx_begin(void)
 	}
 	if (s_view_read)
 		s_view_read--;
-	s_direct = gfx_tuned.direct && s_world && !s_view_read && gfx_view.w == 960;
+	// the world straight into the display's picture, no copy at the end, where nothing reads the view
+	s_direct = s_world && !s_view_read && gfx_view.w == 960;
 	s_world = false;
 	view_bind();
 }
