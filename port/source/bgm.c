@@ -36,7 +36,7 @@ static bool s_ok;
 
 static int s_stage = -1, s_room = -1;
 static int s_page, s_playing_page;   // page wanted, page whose file is loaded (0 none)
-static bool s_hold;                 // file chosen but the stage program starts it (stage 15)
+static bool s_hold;                 // 0x1f837d0: file chosen but a stage program starts it (stages 15, 48..51, 53)
 static bool s_reload = true;        // SeBgmChange is due: a stage load or a warp
 static int s_prog_page = -1;        // a page a program set since the last bgm_update
 static bool s_music_box;            // 0x1d85fa4: EvProgOrgel plays the box with a wrong order
@@ -479,7 +479,11 @@ void bgm_update(int stage, int glb, const float pos[3], float dt)
 	if (!s_ok)
 		return;
 	int room = bgm_room_id(glb, pos[0], pos[2]);
-	s_hold = stage == 0xf && !ev_flag(159);    // the stage program starts this one, in the room
+	// the stage's own program starts these: Maria in the hospital's hall; the last boss, held on entry (0x43f4d0,
+	// 0x440320, 0x4410a0, 0x574c50) until EvProgMaryBeforeBattle sets flag 531; Born From a Wish's first scene,
+	// held (0x5745a0) until EvProgWishStart (0x5740c0) ends with flag 668
+	s_hold = (stage == 0xf && !ev_flag(159)) || (stage >= 0x30 && stage <= 0x33 && !ev_flag(531)) ||
+	         (stage == 0x35 && !ev_flag(668));
 	// SeBgmChange runs while a stage loads (0x401fc0 gEventIndex 3, through 0x516760), so after a
 	// stage change or a warp, not as James walks from room to room; a page a program set
 	// (bgm_set_page) holds until then
