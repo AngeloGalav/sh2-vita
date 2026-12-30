@@ -279,7 +279,7 @@ static bool load(void)
 	// Her shadow: the game's lll_mar.kg1 is empty and the PC casts none for her; the port gives her the
 	// cutscene model's hull, as CharaDataLoadExec (0x493260) does for the playable Maria (hhh_mar.kg1)
 	snprintf(path, sizeof path, "%s/hhh_mar.kg1", dir);
-	chr_load_kg1(&s_chr, path);
+	chr_load_kg1_maria(&s_chr, path);
 	s_loaded = true;
 	return true;
 }

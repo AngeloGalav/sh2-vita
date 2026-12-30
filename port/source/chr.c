@@ -325,6 +325,30 @@ bool chr_load_kg1(Character* c, const char* path)
 	return true;
 }
 
+// hhh_mar.kg1 hangs its parts on the 73 bones of the scenes' Maria. The game's two (lll_mar, lxx_mar) have 36: the
+// first 20 are the same, the arms, hands and feet come later in the scenes' (paired here by their bind matrices,
+// which are equal). James' hhh_jms.kg1 needs none: hll_jms numbers its bones alike.
+bool chr_load_kg1_maria(Character* c, const char* path)
+{
+	static const u8 BONES[][2] = { { 27, 20 }, { 29, 21 }, { 30, 22 }, { 32, 23 }, { 38, 29 }, { 39, 30 }, { 40, 31 }, { 41, 32 } };
+	if (!chr_load_kg1(c, path))
+		return false;
+	u8* d = c->kg1;
+	u32 o = 16;
+	for (int k = c->kg1_size >= 16 ? *(const s16*)(d + 4) : 0; k > 0 && o + 0x60 <= c->kg1_size; k--) {
+		s16* bone = (s16*)(d + o + 4);
+		for (u32 i = 0; i < sizeof BONES / sizeof *BONES; i++)
+			if (*bone == BONES[i][0]) {
+				*bone = BONES[i][1];
+				break;
+			}
+		int geos = *(const s16*)(d + o + 6);
+		for (o += 0x60; geos > 0 && o + 16 <= c->kg1_size; geos--)
+			o += 16u * (u32)*(const s16*)(d + o + 6);
+	}
+	return true;
+}
+
 void chr_free(Character* c)
 {
 	draft_forget(c);

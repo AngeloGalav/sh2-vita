@@ -801,7 +801,10 @@ static void player_sync(void)
 		// shadow and James lost his after Born From a Wish
 		char kg1[128];
 		snprintf(kg1, sizeof kg1, "%s/chr/%s", s_pack, s_maria ? "mar2/hhh_mar.kg1" : "jms/hhh_jms.kg1");
-		chr_load_kg1(s_james, kg1);
+		if (s_maria)
+			chr_load_kg1_maria(s_james, kg1);
+		else
+			chr_load_kg1(s_james, kg1);
 		s_mode = M_FREE;
 		s_side = 0;
 		if (s_maria || !owns(W_PLANK) || !load_weapon(W_PLANK))
