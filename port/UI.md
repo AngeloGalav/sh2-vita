@@ -29,7 +29,22 @@ Control Options (`controls.c`) behind its first rows and Brightness Level behind
 yellow until it is kept. Options and Advanced Options ask "Change the settings?" as they are left; Game Options leaves
 its changes to Options' question. The labels, values and help lines are the PC's texts.
 
-Vita Options is the port's: the Enhanced Edition's choices, the console's own settings, the cheats and, last, Debug.
+Advanced Options holds everything about the picture, the PC's rows and the port's. Graphics Preset sets the rows from
+FPS Cap to Gunshot Light, and shows Custom for any other mix (`optmenu.c` `PRESET`):
+
+| | Performance | Balanced | Quality |
+| --- | --- | --- | --- |
+| FPS Cap | 60 | 60 | 30 |
+| Display Resolution | 720 x 416 | 720 x 416 | 960 x 544 |
+| Shadows, Shadow Quality | Off (Hard) | On, Soft Lite | On, Soft Lite |
+| Fog, Fog Detail | Complex, Medium | Complex, Medium | Complex, Medium |
+| Indoor Fog | Off | Complex | Complex |
+| Water Effects | Simple | Original | Original |
+| Texture Filter | Bilinear | Bilinear | Bilinear |
+| Advanced Filters, Lens Flare | Off | On | On |
+| Gunshot Light | On | On | On |
+
+Vita Options is the port's: the camera, Heavy Attack, the cheats and, last, Debug.
 Rows with nothing to set on the Vita (Vibration, Screen Position, 3D Sound, High Res. Textures) are left out. One
 table in `optmenu.c` (`SETTINGS`) holds each setting: page, field, values, help, and when it is dim.
 

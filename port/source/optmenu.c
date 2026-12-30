@@ -221,6 +221,37 @@ static void noise_set_v(Options* o, int v)
 static int heavy_get(const Options* o) { return o->hold_stomp; }
 static void heavy_set(Options* o, int v) { o->hold_stomp = o->swap_attack = (u8)v; }
 
+// The graphics presets (the port's, asked for 2026-12-30): what each sets. Custom is any other mix, which the
+// row shows but does not offer (step). Brightness and Noise Effect are the player's taste and stay out.
+enum { PRESETS = 3 };
+static const struct { u8 framerate, res, shadows, shadow_q, fog, fog_size, fog_indoor, water, trilinear, filters, lens_flare, shot_light; } PRESET[PRESETS] = {
+	{ 2, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1 },   // Performance: 60, 720 x 416, every effect at its least but the fog
+	{ 2, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1 },   // Balanced: 60, 720 x 416, Soft Lite shadows, the fog inside too
+	{ 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1 },   // Quality: Balanced at 960 x 544 and an even 30
+};
+static const char* const PRESET_T[PRESETS + 1] = { "Performance", "Balanced", "Quality", "Custom" };
+#define PRESET_FIELDS(X) X(framerate) X(res) X(shadows) X(shadow_q) X(fog) X(fog_size) X(fog_indoor) X(water) X(trilinear) X(filters) X(lens_flare) X(shot_light)
+static int preset_get(const Options* o)
+{
+	for (int i = 0; i < PRESETS; i++) {
+#define SAME(f) && o->f == PRESET[i].f
+		if (true PRESET_FIELDS(SAME))
+			return i;
+#undef SAME
+	}
+	return PRESETS;
+}
+static void preset_set(Options* o, int v)
+{
+	if (v < 0 || v >= PRESETS)
+		return;
+#define PUT(f) o->f = PRESET[v].f;
+	PRESET_FIELDS(PUT)
+#undef PUT
+}
+static bool no_shadows(const Options* o) { return !o->shadows; }
+static bool no_fog(const Options* o) { return !o->fog; }
+
 static bool behind(const Options* o) { return o->camera == 1; }
 #if DEV_PAGES
 static bool from_title(void) { return s_host.title; }
@@ -267,35 +298,38 @@ static const Setting SETTINGS[] = {
 	{ .page = PG_GAME, .label = 48, .name = "Blood Color", AT(blood), .hi = 3, .names = BLOOD, .help = 49 },
 	{ .page = PG_GAME, .kind = K_TIMES, .label = 65, .name = "Ammo Adjust", AT(bullet), .lo = 1, .hi = 3, .help = 66, .shown = cleared },
 	// ADVANCED OPTIONS (0x464eb0). Left out: Screen Position, 3D Sound and High Res. Textures, with nothing to set here.
+	// The rows with a name of their own and the preset are the port's: everything about the picture is on this page.
 	{ .page = PG_ADV, .kind = K_PAGE, .label = 2, .name = "Brightness Level", .opens = PG_BRIGHT, .help = 3 },
 	{ .page = PG_ADV, .label = 97, .name = "Noise Effect", .hi = 2, .names = NOISE, .texts = NOISE_T,
 	  .get = noise_get, .set = noise_set_v, .help = 98 },
+	{ .page = PG_ADV, .label = -1, .name = "Graphics Preset", .hi = PRESETS, .texts = PRESET_T, .get = preset_get,
+	  .set = preset_set, .what = "Sets all the graphics rows at once." },
+	{ .page = PG_ADV, .label = -1, .name = "FPS Cap", AT(framerate), .lo = 1, .hi = 2, .texts = VITA_FPS,
+	  .what = "The most frames a second the game draws." },
 	{ .page = PG_ADV, .label = 168, .name = "Display Resolution", AT(res), .hi = 1, .texts = VITA_RES, .help = 202 },
 	{ .page = PG_ADV, .label = 175, .name = "Shadows", AT(shadows), .hi = 1, .names = OFF_ON, .help = 203 },
+	{ .page = PG_ADV, .label = -1, .name = "Shadow Quality", AT(shadow_q), .hi = 2, .texts = VITA_SHQ,
+	  .what = "How the flashlight's shadows are edged.", .dim = no_shadows },
 	{ .page = PG_ADV, .label = 178, .name = "Fog", AT(fog), .hi = 1, .names = SIMPLE_COMPLEX, .help = 204 },
+	{ .page = PG_ADV, .label = -1, .name = "Fog Detail", AT(fog_size), .hi = 2, .texts = VITA_FOGSIZE,
+	  .what = "How finely the fog is drawn.", .dim = no_fog },
+	{ .page = PG_ADV, .label = -1, .name = "Indoor Fog", AT(fog_indoor), .hi = 1, .texts = VITA_INFOG,
+	  .what = "The drifting fog in the rooms inside that have it.", .dim = no_fog },
+	{ .page = PG_ADV, .label = -1, .name = "Water Effects", AT(water), .hi = 1, .texts = VITA_WATER,
+	  .what = "The water in the flooded rooms." },
+	{ .page = PG_ADV, .label = -1, .name = "Texture Filter", AT(trilinear), .hi = 1, .texts = VITA_FILTER,
+	  .what = "How textures blend with distance." },
 	{ .page = PG_ADV, .label = 181, .name = "Advanced Filters", AT(filters), .hi = 1, .names = OFF_ON, .help = 205 },
 	{ .page = PG_ADV, .label = 192, .name = "Lens Flare", AT(lens_flare), .hi = 1, .names = OFF_ON, .help = 208 },
-	// VITA OPTIONS: the Enhanced Edition's choices, the port's own and the console's
+	{ .page = PG_ADV, .label = -1, .name = "Gunshot Light", AT(shot_light), .hi = 1, .names = OFF_ON,
+	  .what = "A shot lights the room for a moment." },
+	// VITA OPTIONS: the port's own that are not about the picture
 	{ .page = PG_VITA, .label = -1, .name = "Camera", AT(camera), .hi = 1, .texts = CAMERA,
 	  .what = "How the game frames James while you play." },
 	{ .page = PG_VITA, .label = -1, .name = "Camera Speed", AT(ps2_camera), .hi = 1, .texts = PC_PS2,
 	  .what = "How quickly the PC camera turns and settles.", .dim = behind },
 	{ .page = PG_VITA, .label = -1, .name = "Heavy Attack", .hi = 1, .texts = HEAVY, .get = heavy_get,
 	  .set = heavy_set, .what = "How {ACT} picks a light or a heavy attack." },
-	{ .page = PG_VITA, .label = -1, .name = "FPS Cap", AT(framerate), .lo = 1, .hi = 2, .texts = VITA_FPS,
-	  .what = "The most frames a second the game draws." },
-	{ .page = PG_VITA, .label = -1, .name = "Shadow Quality", AT(shadow_q), .hi = 2, .texts = VITA_SHQ,
-	  .what = "How the flashlight's shadows are edged." },
-	{ .page = PG_VITA, .label = -1, .name = "Fog Detail", AT(fog_size), .hi = 2, .texts = VITA_FOGSIZE,
-	  .what = "How finely the fog is drawn." },
-	{ .page = PG_VITA, .label = -1, .name = "Indoor Fog", AT(fog_indoor), .hi = 1, .texts = VITA_INFOG,
-	  .what = "The drifting fog in the rooms inside that have it." },
-	{ .page = PG_VITA, .label = -1, .name = "Water Effects", AT(water), .hi = 1, .texts = VITA_WATER,
-	  .what = "The water in the flooded rooms." },
-	{ .page = PG_VITA, .label = -1, .name = "Texture Filter", AT(trilinear), .hi = 1, .texts = VITA_FILTER,
-	  .what = "How textures blend with distance." },
-	{ .page = PG_VITA, .label = -1, .name = "Gunshot Light", AT(shot_light), .hi = 1, .names = OFF_ON,
-	  .what = "A shot lights the room for a moment." },
 	{ .page = PG_VITA, .label = -1, .name = "Infinite Stamina", AT(inf_stamina), .hi = 1, .texts = OFF_ON_TEXT,
 	  .what = "Whether running tires James." },
 	{ .page = PG_VITA, .label = -1, .name = "Infinite Ammo", AT(inf_ammo), .hi = 1, .texts = OFF_ON_TEXT,
@@ -526,7 +560,8 @@ static void step(const Setting* r, int dir)
 		if (v < r->lo)
 			v = wrap ? r->hi : r->lo;
 		// the Language row passes over the languages the pack lacks (the PC has them all)
-		if (!is_lang(r) || ev_language_available(v))
+		// and the preset's row over Custom
+		if (r->set == preset_set ? v < PRESETS : !is_lang(r) || ev_language_available(v))
 			break;
 	}
 	if (v != v0) {

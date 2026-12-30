@@ -676,7 +676,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   0x4e02b0) and the emitters 54 and 55 are not ported.
 - Water inside (`water_in.c`): Effect2 classes 27 and 29 to 41, with the waves of James' steps, the texture
   and the lamp's reflection, in the PC's colours (the Enhanced Edition's, HotelWater.cpp, are see-through). The flooded elevator waits
-  for it (flag 502). Vita Options, Water Effects: Original or Simple (the still surface, in the labyrinth
+  for it (flag 502). Advanced Options, Water Effects: Original or Simple (the still surface, in the labyrinth
   only; also what a pack without `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x` shows there, so
   repack). Not ported: class 2's splashes at the feet (0x4c7780), class 28 (0x4e7480, no room posts it), the
   elevator scene's skip and fade (0x4ee620). Not run on a console.
@@ -724,7 +724,7 @@ their 3100 may be 60ths of a second (0x4479b0), not milliseconds, which would ma
   and in some events. Packs made before the converter kept the pose index get the parts of every
   swapping model (`lll`, `hll`, `hhl`, `hhh` James and `lxx_mar`) from a layout table.
 - Options (`optmenu.c`): the PC's pages (0x461600, 0x464eb0) without the rows that set nothing on the Vita
-  (Vibration, Screen Position, 3D Sound, High Res. Textures), and a page of the port's, Vita Options. The first
+  (Vibration, Screen Position, 3D Sound, High Res. Textures), with the port's rows for the picture and its presets on Advanced Options, and a page of the port's, Vita Options. The first
   run (`setup.c`) and three rows that each stand for two settings (Movement with the Enhanced Edition's toggle,
   Noise Effect with its PS2 style, Heavy Attack for hold to stomp and the light and heavy swings) are the port's.
 - The map screen (`map.c`) fills the top screen's width where the PC fills its 4:3 middle, a fifth of

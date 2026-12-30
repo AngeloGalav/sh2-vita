@@ -6091,7 +6091,7 @@ int main(void)
 		gfx_end();
 		perf_part("r_end", tt);
 		perf_frame_end(s_nrooms ? s_rooms[s_room] : "-");
-		int cap = s_opt.framerate == 2 ? 60 : 30;   // an even 30 holds every frame two refreshes (Vita Options, FPS Cap)
+		int cap = s_opt.framerate == 2 ? 60 : 30;   // an even 30 holds every frame two refreshes (Advanced Options, FPS Cap)
 		if ((frame % 60) == 59) {
 			u32 behind, all;
 			if (tpcam_behind_count(&behind, &all)) {
