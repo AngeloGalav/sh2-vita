@@ -413,6 +413,9 @@ static void voice_mix(Voice* v, float gain, float pan)
 	// full ones come up 2 dB
 	float lift = gain * 2.0f;
 	gain = (lift <= 1.0f ? lift : 1.0f + (lift - 1.0f) * 0.25f) * s_gain;
+	// the pickup's sample peaks at 0.37 of full scale: it takes twice as much and still does not clip
+	if (v->id == SFX_ITEM_PICKUP)
+		gain *= 2.0f;
 	if (pan > 1.0f) pan = 1.0f;
 	if (pan < -1.0f) pan = -1.0f;
 	// soft balance: the far side keeps 30%, which suits the console's close speakers

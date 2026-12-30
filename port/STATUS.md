@@ -288,6 +288,7 @@ Ordered by weight. Each line names where the work starts.
 | James gets his breath back within 7 seconds of standing however long he ran (the count was not held at its limit, 0x5350d0), so short runs after a long one no longer end in panting | Infinite Stamina off, run for a minute, stand, then run 2 seconds | `move.c` |
 | No white rim round the mirror in Heaven's Night's back room: a tile that goes round a hole in its texture is no longer drawn in (the port's own step against lines between tiles) | Born From a Wish, the first scene; door and picture frames anywhere | `room.c` |
 | Born From a Wish's first scene plays without the bar's music over it, which starts when the scene ends (0x5745a0); the last boss' music starts from its beginning (0x43f4d0) | Born From a Wish from the title; the last boss | `bgm.c` |
+| The pickup's sound is louder, and the tracks the PC turns down below its usual 0.4 (0x516080) play that much under the others | Pick things up in Heaven's Night, in Born From a Wish and as James | `sfx.c`, `bgm.c` |
 | Enemies' blows hurt the other enemies they meet | two or more enemies close together | `enemy.c` |
 
 The pack changed: `sheet/dls/p_panelrun_btn.t3x` and `effect/psground02`, `gesui01`, `bar00` and `apstair00.t3x`, and `chr/item/b_rei_shut.s3a` and `b_rei_open.s3a` and `effect/glass.t3x` are new,

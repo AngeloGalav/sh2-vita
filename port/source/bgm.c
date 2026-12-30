@@ -388,7 +388,11 @@ static void start_page(int page)
 		return;
 	// the file brought to the music's loudness (levels.h) in place of the PC's master; a pack with
 	// no measurement keeps the master, 7 dB up (levels.h: the music 5 dB over its first target)
-	s_master = levels_gain(PACK_DIR "/sound/adx", rel, -1, LEVEL_MUSIC, LEVEL_PEAK_MUSIC, master_for(s_pages[page].start_id) * 2.24f);
+	// A track the PC turns down below its default 0.4 stays that much under the others (the bar's, at 0.25,
+	// drowned the pickup's sound).
+	float master = master_for(s_pages[page].start_id);
+	float under = master < 0.4f ? 20.0f * log10f(master / 0.4f) : 0.0f;
+	s_master = levels_gain(PACK_DIR "/sound/adx", rel, -1, LEVEL_MUSIC + under, LEVEL_PEAK_MUSIC, master * 2.24f);
 	s_playing_page = page;
 }
 
