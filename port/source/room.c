@@ -348,14 +348,17 @@ static void chunk_boxes(const u8* vtx, u32 nv, const u16* idx, u32 count, RoomBo
 // is a tile cut from the atlas, its edge half a texel of the 512 level inside its cell. At a smaller level half a
 // texel is wider, and the neighbour cell showed as a line along the tile's edge. Each island is drawn in evenly, so
 // nothing opens inside it, to the middle of the first texel of the smallest level that is all its own (the cells
-// don't all start on one).
+// don't all start on one). An island that covers less than half of its box is no such tile but goes round something
+// (the frame of the mirror in Heaven's Night's back room, th09, and the ledge inside it, whose triangles are lines on
+// the atlas): drawn in, its inner edge went into the white the hole is filled with. Those stay as they are.
 static void islands_inset(u8* data, const S3MHeader* h, const RoomBatchFile* fb)
 {
 	u8* vtx = data + h->ofs_vertices;
 	const u16* idx = (const u16*)(data + h->ofs_indices);
 	u32* up = malloc(h->n_vertices * sizeof *up);
 	float (*box)[4] = malloc(h->n_vertices * sizeof *box);
-	if (up && box) {
+	float* area = calloc(h->n_vertices, sizeof *area);
+	if (up && box && area) {
 		for (u32 i = 0; i < h->n_vertices; i++) {
 			up[i] = i;
 			memcpy(box[i], vtx + i * ROOM_VERTEX_SIZE + 12, 8);
@@ -382,10 +385,24 @@ static void islands_inset(u8* data, const S3MHeader* h, const RoomBatchFile* fb)
 							break;
 					}
 			}
+		for (u32 b = 0; b < h->n_batches; b++)
+			for (u32 k = 0; k + 2 < fb[b].index_count; k += 3) {
+				float t[3][2];
+				u32 root = 0;
+				for (int j = 0; j < 3; j++) {
+					root = idx[fb[b].first_index + k + j] + fb[b].first_vertex;
+					memcpy(t[j], vtx + root * ROOM_VERTEX_SIZE + 12, 8);
+				}
+				while (up[root] != root)
+					root = up[root];
+				area[root] += 0.5f * fabsf((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1]));
+			}
 		for (u32 i = 0; i < h->n_vertices; i++) {
 			u32 r = i;
 			while (up[r] != r)
 				r = up[r];
+			if (area[r] < 0.5f * (box[r][2] - box[r][0]) * (box[r][3] - box[r][1]))
+				continue;
 			float uv[2];
 			memcpy(uv, vtx + i * ROOM_VERTEX_SIZE + 12, 8);
 			for (int a = 0; a < 2; a++) {
@@ -405,6 +422,7 @@ static void islands_inset(u8* data, const S3MHeader* h, const RoomBatchFile* fb)
 out:
 	free(up);
 	free(box);
+	free(area);
 }
 
 u8* room_prepare(u8* data, long* size)
