@@ -3,6 +3,7 @@
 #include "events.h"
 #include "font.h"
 #include "optmenu.h"
+#include "opttext.h"
 #include "sfx.h"
 #include <stdio.h>
 #include <string.h>
@@ -28,7 +29,7 @@ static u8* field(int step) { return step == STEP_CAMERA ? &s_live->camera : &s_l
 static void texts(int step, const char* names[2], const char* lines[2])
 {
 	if (step == STEP_CAMERA) {
-		names[0] = "Original", names[1] = "Behind";
+		names[0] = opt_text("Original"), names[1] = opt_text("Behind");
 		lines[0] = "The PC's own shots, framed for each room.";
 		lines[1] = "Follows James. The right stick turns it.";
 	} else {
@@ -119,12 +120,12 @@ static void draw_controls(void)
 		if (!k)
 			continue;
 		char name[24];
-		const char* key = ROWS[i].act < 0 ? "Left stick" : controls_key_text(k & -k, name, sizeof name);
-		font_text(FONT_BIG, 262, y, ROWS[i].name, FONT_RIGHT, soft, soft);
+		const char* key = ROWS[i].act < 0 ? opt_text("Left stick") : controls_key_text(k & -k, name, sizeof name);
+		font_text(FONT_BIG, 262, y, opt_text(ROWS[i].name), FONT_RIGHT, soft, soft);
 		font_text(FONT_BIG, 292, y, key, FONT_LEFT, full, full);
 		y += 28;
 	}
-	font_text(FONT_SMALL, 256, y + 10, "Every button can be changed in Options, Controls.", FONT_CENTER, soft, soft);
+	font_text(FONT_SMALL, 256, y + 10, opt_text("Every button can be changed in Control Options."), FONT_CENTER, soft, soft);
 }
 
 // On the Options' panel (optmenu.c), with the game's text: the two choices, and what the chosen one does under them
@@ -137,7 +138,7 @@ void setup_draw_top(MapDrawFn draw)
 		draw_controls();
 		return;
 	}
-	optmenu_panel(draw, s_step == STEP_CAMERA ? "Camera" : "Control Type");
+	optmenu_panel(draw, s_step == STEP_CAMERA ? "Camera" : msg(84, "Control Type"));
 	const char *names[2], *lines[2];
 	texts(s_step, names, lines);
 	for (int i = 0; i < 2; i++) {
@@ -149,7 +150,7 @@ void setup_draw_top(MapDrawFn draw)
 		font_text(FONT_BIG, 256, y, names[i], FONT_CENTER, c, c);
 	}
 	FontFit f;
-	font_fit_px(lines[s_sel], 280.0f, 3, false, &f);
+	font_fit_px(opt_text(lines[s_sel]), 280.0f, 3, false, &f);
 	for (int k = 0; k < f.n; k++)
 		font_text(FONT_SMALL, 256, 290 + 26 * k, f.line[k], FONT_CENTER, 0xc8c8c8ffu, 0xc8c8c8ffu);
 }

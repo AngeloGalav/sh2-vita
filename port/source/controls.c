@@ -1,6 +1,7 @@
 // Button layouts and remapping (see controls.h and port/CONTROLS.md).
 #include "controls.h"
 #include "events.h"
+#include "opttext.h"
 #include <string.h>
 #include "sfx.h"
 #include "font.h"
@@ -62,7 +63,7 @@ static const char* label(ControlsAction act)
 {
 	static const u8 MSG[ACT_COUNT] = { 139, 136, 145, 146, 142, 141, 140, 0, 112, 113, 143, 134, 135, 144, 138, 137 };
 	const char* m = MSG[act] ? ev_option_message(MSG[act]) : NULL;
-	return m && *m ? m : controls_name(act);
+	return m && *m ? m : opt_text(act == ACT_TURN180 ? "Quick turn:" : controls_name(act));
 }
 
 u32 controls_keys(ControlsAction act)
@@ -168,7 +169,7 @@ static const char* key_names(u32 k, char* out, size_t n)
 	out[0] = 0;
 	for (unsigned i = 0; i < sizeof K / sizeof K[0]; i++)
 		if (k & K[i].bit)
-			len += snprintf(out + len, len < n ? n - len : 0, "%s%s", len ? " / " : "", K[i].name);
+			len += snprintf(out + len, len < n ? n - len : 0, "%s%s", len ? " / " : "", opt_text(K[i].name));
 	if (!len)
 		snprintf(out, n, "-");
 	return out;
@@ -252,7 +253,7 @@ void controls_menu_draw_pc(void)
 		const char* name = i < N_MENU_ACTS ? label(MENU_ACTS[i]) : m && *m ? m : i == N_MENU_ACTS ? "Reset" : "Back";
 		if (i < N_MENU_ACTS) {
 			if (C.capture && i == C.sel)
-				snprintf(k, sizeof k, "Press a button");
+				snprintf(k, sizeof k, "%s", opt_text("Press a button"));
 			else
 				key_names(controls_keys(MENU_ACTS[i]), k, sizeof k);
 		}

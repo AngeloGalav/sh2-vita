@@ -58,7 +58,8 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
   It runs where 0x476ff0 runs it (`main.c` `fog_here`): the open areas while light, and the maps 0x476870
   lists; before, it ran wherever its file had areas, the town at night too.
 - The PC's five European languages (English, French, German, Italian, Spanish) with its Language
-  row in Options; the game follows the console's language, as the PC takes the system's (0x4f6cc0), until another is chosen.
+  row in Options; the game follows the console's language, as the PC takes the system's (0x4f6cc0), until another is chosen. The port's own menu texts follow it
+  too (`opttext.c`; checked by no native speaker), but the Debug page's.
 - Back faces culled as on the PC (D3DCULL_CW, 0x406ef0), for the map and for model parts with the cull
   flag, so cameras that stand outside a room see through its outer walls.
 - Open areas stream, stand on and warp to only the blocks the PC's grid tables name (0x494ef0, tables

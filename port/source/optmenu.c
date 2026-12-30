@@ -2,6 +2,7 @@
 #include "controls.h"
 #include "events.h"
 #include "font.h"
+#include "opttext.h"
 #include "scenetest.h"
 #include "sfx.h"
 #include <stddef.h>
@@ -179,11 +180,10 @@ static const short CONTROL_TYPE[2] = { 85, 86 };      // Rotational Style, Direc
 static const short SPEAKER[3] = { 194, 195, 197 };    // Mono, Stereo, Surround
 static const short NORMAL_SWITCH[2] = { 70, 47 };
 static const short ZOOM[2] = { 95, 96 };
-static const short WALK_RUN[4] = { 102, -1, 104, 103 };   // Walk, (Toggle), Analog, Run
+static const short WALK_RUN[4] = { 102, 47, 104, 103 };   // Walk, Toggle (the Enhanced Edition's word), Analog, Run
 static const short BLOOD[4] = { 70, 50, 51, 52 };     // Normal, Green, Violet, Black
 static const short LANGUAGE[5] = { 79, 81, 80, 82, 83 }; // English, French, German, Italian, Spanish (0x461600)
 static const short NOISE[3] = { 176, -1, -1 };        // Off, (PC, PS2)
-static const char* const WALK_RUN_T[4] = { NULL, "Toggle", NULL, NULL };
 static const char* const NOISE_T[3] = { NULL, "PC", "PS2" };
 static const char* const PC_PS2[2] = { "PC", "PS2" };
 static const char* const CAMERA[2] = { "Original", "Behind" };
@@ -281,7 +281,7 @@ static const Setting SETTINGS[] = {
 	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = 166, .name = "Advanced Options", .opens = PG_ADV, .help = 191 },
 	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = 6, .name = "Control Options", .opens = PG_BUTTONS, .help = 7 },
 	{ .page = PG_OPTIONS, .kind = K_PAGE, .label = -1, .name = "Extra Options", .opens = PG_VITA,
-	  .what = "Camera, attacks, cheats and tests" },
+	  .what = "View camera, combat and extra options" },
 	{ .page = PG_OPTIONS, .label = 84, .name = "Control Type", AT(control_type), .hi = 1, .names = CONTROL_TYPE,
 	  .help = 87, .dim = behind },
 	{ .page = PG_OPTIONS, .label = 76, .name = "Language", AT(lang), .lo = 1, .hi = 5, .names = LANGUAGE, .help = 77 },
@@ -292,7 +292,7 @@ static const Setting SETTINGS[] = {
 	// GAME OPTIONS (0x461600)
 	{ .page = PG_GAME, .label = 44, .name = "Ready Weapon", AT(weapon), .hi = 1, .names = NORMAL_SWITCH, .help = 45 },
 	{ .page = PG_GAME, .label = 94, .name = "Map", AT(map_zoom), .hi = 1, .names = ZOOM, .help = 99 },
-	{ .page = PG_GAME, .label = 57, .name = "Movement", .hi = 3, .names = WALK_RUN, .texts = WALK_RUN_T,
+	{ .page = PG_GAME, .label = 57, .name = "Movement", .hi = 3, .names = WALK_RUN,
 	  .get = walkrun_get, .set = walkrun_set, .help = 58 },
 	{ .page = PG_GAME, .label = 53, .name = "Search View", AT(view), .hi = 1, .names = NORMAL_SWITCH, .help = 54, .dim = behind },
 	{ .page = PG_GAME, .label = 48, .name = "Blood Color", AT(blood), .hi = 3, .names = BLOOD, .help = 49 },
@@ -303,39 +303,39 @@ static const Setting SETTINGS[] = {
 	{ .page = PG_ADV, .label = 97, .name = "Noise Effect", .hi = 2, .names = NOISE, .texts = NOISE_T,
 	  .get = noise_get, .set = noise_set_v, .help = 98 },
 	{ .page = PG_ADV, .label = -1, .name = "Graphics Preset", .hi = PRESETS, .texts = PRESET_T, .get = preset_get,
-	  .set = preset_set, .what = "Sets all the graphics rows at once." },
+	  .set = preset_set, .what = "Set all graphics options at once" },
 	{ .page = PG_ADV, .label = -1, .name = "FPS Cap", AT(framerate), .lo = 1, .hi = 2, .texts = VITA_FPS,
-	  .what = "The most frames a second the game draws." },
+	  .what = "Set maximum frame rate" },
 	{ .page = PG_ADV, .label = 168, .name = "Display Resolution", AT(res), .hi = 1, .texts = VITA_RES, .help = 202 },
 	{ .page = PG_ADV, .label = 175, .name = "Shadows", AT(shadows), .hi = 1, .names = OFF_ON, .help = 203 },
 	{ .page = PG_ADV, .label = -1, .name = "Shadow Quality", AT(shadow_q), .hi = 2, .texts = VITA_SHQ,
-	  .what = "How the flashlight's shadows are edged.", .dim = no_shadows },
+	  .what = "Set shadow edge softness", .dim = no_shadows },
 	{ .page = PG_ADV, .label = 178, .name = "Fog", AT(fog), .hi = 1, .names = SIMPLE_COMPLEX, .help = 204 },
 	{ .page = PG_ADV, .label = -1, .name = "Fog Detail", AT(fog_size), .hi = 2, .texts = VITA_FOGSIZE,
-	  .what = "How finely the fog is drawn.", .dim = no_fog },
+	  .what = "Adjust fog rendering resolution", .dim = no_fog },
 	{ .page = PG_ADV, .label = -1, .name = "Indoor Fog", AT(fog_indoor), .hi = 1, .texts = VITA_INFOG,
-	  .what = "The drifting fog in the rooms inside that have it.", .dim = no_fog },
+	  .what = "Enable drifting fog in indoor areas", .dim = no_fog },
 	{ .page = PG_ADV, .label = -1, .name = "Water Effects", AT(water), .hi = 1, .texts = VITA_WATER,
-	  .what = "The water in the flooded rooms." },
+	  .what = "Set water visuals in flooded areas" },
 	{ .page = PG_ADV, .label = -1, .name = "Texture Filter", AT(trilinear), .hi = 1, .texts = VITA_FILTER,
-	  .what = "How textures blend with distance." },
+	  .what = "Set texture filtering" },
 	{ .page = PG_ADV, .label = 181, .name = "Advanced Filters", AT(filters), .hi = 1, .names = OFF_ON, .help = 205 },
 	{ .page = PG_ADV, .label = 192, .name = "Lens Flare", AT(lens_flare), .hi = 1, .names = OFF_ON, .help = 208 },
 	{ .page = PG_ADV, .label = -1, .name = "Gunshot Light", AT(shot_light), .hi = 1, .names = OFF_ON,
-	  .what = "A shot lights the room for a moment." },
+	  .what = "Enable light from gunshots" },
 	// EXTRA OPTIONS: the port's own that are not about the picture
 	{ .page = PG_VITA, .label = -1, .name = "Camera", AT(camera), .hi = 1, .texts = CAMERA,
-	  .what = "How the game frames James while you play." },
+	  .what = "Set gameplay camera" },
 	{ .page = PG_VITA, .label = -1, .name = "Camera Speed", AT(ps2_camera), .hi = 1, .texts = PC_PS2,
-	  .what = "How quickly the PC camera turns and settles.", .dim = behind },
+	  .what = "Set camera movement speed", .dim = behind },
 	{ .page = PG_VITA, .label = -1, .name = "Heavy Attack", .hi = 1, .texts = HEAVY, .get = heavy_get,
-	  .set = heavy_set, .what = "How {ACT} picks a light or a heavy attack." },
+	  .set = heavy_set, .what = "Set behavior of light and heavy attacks" },
 	{ .page = PG_VITA, .label = -1, .name = "Infinite Stamina", AT(inf_stamina), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Whether running tires James." },
+	  .what = "Enable running without tiring" },
 	{ .page = PG_VITA, .label = -1, .name = "Infinite Ammo", AT(inf_ammo), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Whether shots use up rounds." },
+	  .what = "Enable shooting without using ammo" },
 	{ .page = PG_VITA, .kind = K_PAGE, .label = -1, .name = "Debug", .opens = PG_DEBUG,
-	  .what = "Test views and logs, for reports." },
+	  .what = "View test options and logs" },
 	// Debug (the port's own): debug.txt's switches from the menu, for player reports
 #if DEV_PAGES
 	{ .page = PG_DEBUG, .kind = K_PAGE, .label = -1, .name = "Cutscenes", .opens = PG_SCENES, .shown = from_title,
@@ -437,7 +437,7 @@ static const char* expand(const char* src, char* out, size_t n)
 	return out;
 }
 
-static const char* label(const Setting* s) { return s->label >= 0 ? msg(s->label, s->name) : s->name; }
+static const char* label(const Setting* s) { return s->label >= 0 ? msg(s->label, s->name) : opt_text(s->name); }
 
 static const char* value_name(const Setting* s, int v, char* buf, int size)
 {
@@ -459,7 +459,7 @@ static const char* value_name(const Setting* s, int v, char* buf, int size)
 		i = 0;
 	if (s->names && s->names[i] >= 0)
 		return msg(s->names[i], "");
-	return expand(s->texts ? s->texts[i] : "", buf, (size_t)size);
+	return expand(s->texts ? opt_text(s->texts[i]) : "", buf, (size_t)size);
 }
 
 static bool dimmed(const Setting* s) { return s->dim && s->dim(s_live); }
@@ -781,7 +781,14 @@ static void title(const char* s)
 	u16 code[96];
 	int n = 0;
 	for (; *s && n < 92; s++) {
-		char c = *s >= 'a' && *s <= 'z' ? (char)(*s - 32) : *s;
+		// without accents, as the PC's own (OPTIONS AVANCEES); the hyphen of SPIEL-OPTIONEN
+		static const char PLAIN[] = "AAAAAAACEEEEIIIIDNOOOOO OUUUUYT";     // Latin-1 0xc0..0xde, 0xe0..0xfe
+		u8 b = (u8)*s;
+		char c = b >= 0xc0 && b != 0xdf && b != 0xff ? PLAIN[(b - 0xc0) & 31] : b >= 'a' && b <= 'z' ? (char)(b - 32) : (char)b;
+		if (c == '-') {
+			code[n++] = 0x11b;
+			continue;
+		}
 		if (c < 'A' || c > 'Z') {
 			code[n++] = 0xfffe;
 			continue;
@@ -821,7 +828,7 @@ void optmenu_title(int msg_id, const char* fallback)
 	if (m)
 		font_text(FONT_BIG, 256, 28, m, FONT_CENTER, 0xfefefeffu, 0xfefefeffu);
 	else
-		title(fallback);
+		title(opt_text(fallback));
 }
 
 void optmenu_tip(float x, float y, int dir)      // an arrow up or down (0x460360, 0x4607e0)
@@ -842,7 +849,7 @@ void optmenu_panel(MapDrawFn draw, const char* t)
 	s_draw = draw;
 	panel();
 	if (t)
-		title(t);
+		title(opt_text(t));
 }
 
 #define LABEL_X 242.0f           // 303 of 640
@@ -906,7 +913,7 @@ static void draw_pc(void)
 	if (s_sel < s_n) {
 		const Setting* st = s_rows[s_sel];
 		char buf[200];
-		optmenu_help(st->help ? msg(st->help, "") : expand(st->what, buf, sizeof buf));
+		optmenu_help(st->help ? msg(st->help, "") : expand(opt_text(st->what), buf, sizeof buf));
 	}
 }
 

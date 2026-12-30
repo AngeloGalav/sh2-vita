@@ -44,6 +44,9 @@ FPS Cap to Gunshot Light, and shows Custom for any other mix (`optmenu.c` `PRESE
 | Advanced Filters, Lens Flare | On | On | On |
 | Gunshot Light | On | On | On |
 
+The port's own rows, the first run and the buttons' names are translated in `opttext.c`, in the words of the Enhanced
+Edition's menus; the Debug page and what is behind it are in English only. The PC's rows are the Enhanced Edition's texts.
+
 Extra Options is the port's: the camera, Heavy Attack, the cheats and, last, Debug.
 Rows with nothing to set on the Vita (Vibration, Screen Position, 3D Sound, High Res. Textures) are left out. One
 table in `optmenu.c` (`SETTINGS`) holds each setting: page, field, values, help, and when it is dim.
