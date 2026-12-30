@@ -272,6 +272,8 @@ void move_update(const MoveInput* in, float* yaw, float dt, MoveOut* out)
 	float limit = 600.0f * (in->hp_frac < 0.0f ? 0.0f : in->hp_frac > 1.0f ? 1.0f : in->hp_frac);
 	if (s_inf_stamina)
 		M.stam = 0.0f;               // Infinite Stamina: the run count never builds up
+	else if (M.stam > limit)
+		M.stam = limit;              // 0x5350d0, every frame: however long he ran, he is out of breath for as long
 
 	// 0x52e110 reads the stick as bytes, -127..127. The 3D type's cross dead zone: an axis tilted
 	// less than half the other (at most 64) reads 0, and past 31 the turn counts from that half.
